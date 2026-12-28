@@ -1,7 +1,7 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
-import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr } from './state.js';
+import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
 import { getCrewRace, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
@@ -9,6 +9,7 @@ import { getEquippedItem } from './inventory.js';
 import { getRemoteCrewList, getActiveDeckPings } from './net.js';
 
 function drawShipDoors(sx, sy, shipW, shipH) {
+  const pal = getStatusPalette();
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
     const rA = roomRects[d.a];
@@ -45,14 +46,14 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         ctx.fillRect(mx - gapW * 0.35, my - doorH * 0.46, gapW * 0.7, doorH * 0.92);
       }
       // Frame rails
-      ctx.strokeStyle = d.broken ? '#ee6f57' : isDamaged ? '#f2b45a' : 'rgba(212, 155, 84, 0.55)';
+      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : 'rgba(212, 155, 84, 0.55)';
       ctx.lineWidth = d.broken ? 1.5 : 1.2;
       ctx.strokeRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
       // Sliding door leaves (top & bottom retract symmetrically; scorched stubs if jammed open)
       ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
       ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.5, gapW * 0.84, leafH);
       ctx.fillRect(mx - gapW * 0.42, my + doorH * 0.5 - leafH, gapW * 0.84, leafH);
-      ctx.strokeStyle = d.broken ? '#ee6f57' : '#d49b54';
+      ctx.strokeStyle = d.broken ? pal.bad : '#d49b54';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - gapW * 0.42, my - doorH * 0.5 + leafH);
@@ -69,7 +70,7 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
         ctx.fillRect(bx, by, 3.2, bh);
         if (doorHpFrac > 0) {
-          ctx.fillStyle = doorHpFrac < 0.5 ? '#ee6f57' : '#f2b45a';
+          ctx.fillStyle = doorHpFrac < 0.5 ? pal.bad : pal.warn;
           ctx.fillRect(bx, by + bh * (1 - doorHpFrac), 3.2, bh * doorHpFrac);
         }
       }
@@ -102,14 +103,14 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.35, doorW * 0.92, gapH * 0.7);
       }
       // Frame rails
-      ctx.strokeStyle = d.broken ? '#ee6f57' : isDamaged ? '#f2b45a' : 'rgba(212, 155, 84, 0.55)';
+      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : 'rgba(212, 155, 84, 0.55)';
       ctx.lineWidth = d.broken ? 1.5 : 1.2;
       ctx.strokeRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
       // Sliding door leaves (left & right retract symmetrically; scorched stubs if jammed open)
       ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.fillRect(mx + doorW * 0.5 - leafW, my - gapH * 0.42, leafW, gapH * 0.84);
-      ctx.strokeStyle = d.broken ? '#ee6f57' : '#d49b54';
+      ctx.strokeStyle = d.broken ? pal.bad : '#d49b54';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - doorW * 0.5 + leafW, my - gapH * 0.42);
@@ -126,7 +127,7 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
         ctx.fillRect(bx, by, bw, 3.2);
         if (doorHpFrac > 0) {
-          ctx.fillStyle = doorHpFrac < 0.5 ? '#ee6f57' : '#f2b45a';
+          ctx.fillStyle = doorHpFrac < 0.5 ? pal.bad : pal.warn;
           ctx.fillRect(bx, by, bw * doorHpFrac, 3.2);
         }
       }
@@ -545,15 +546,16 @@ function drawWorldStations(sx, sy, shipW, shipH) {
   // Departure: Oakhaven Station anchored at world (0,0) just aft-left of starting ship position
   const oakOffX = (0 - state.shipX) * shipW - shipW * 0.5 - collarExtent - dockGap;
   const oakOffY = (0 - state.shipY) * shipW;
+  const palSt = getStatusPalette();
   if (Math.hypot(oakOffX, oakOffY) < shipW * 18) {
-    drawWorldStation(shipCx + oakOffX, shipCy + oakOffY, radius, '#58c0ae', CONFIG.originStation, 'right', timeSec);
+    drawWorldStation(shipCx + oakOffX, shipCy + oakOffY, radius, palSt.good, CONFIG.originStation, 'right', timeSec);
   }
 
   // Arrival: Kestrel Station anchored at world (span, 0)
   const kesOffX = (span - state.shipX) * shipW + shipW * 0.5 + collarExtent + dockGap;
   const kesOffY = (0 - state.shipY) * shipW;
   if (Math.hypot(kesOffX, kesOffY) < shipW * 18) {
-    drawWorldStation(shipCx + kesOffX, shipCy + kesOffY, radius, '#f2b45a', CONFIG.destStation, 'left', timeSec);
+    drawWorldStation(shipCx + kesOffX, shipCy + kesOffY, radius, palSt.warn, CONFIG.destStation, 'left', timeSec);
   }
 }
 
@@ -1954,7 +1956,8 @@ function render() {
     ctx.stroke();
     ctx.setLineDash([]);
     // Contact point marker on shield dome or hull perimeter
-    ctx.fillStyle = willDeflect ? '#7ee8d6' : '#ee6f57';
+    const palDef = getStatusPalette();
+    ctx.fillStyle = willDeflect ? palDef.deflect : palDef.bad;
     ctx.beginPath();
     ctx.arc(tx, ty, 3.2, 0, Math.PI * 2);
     ctx.fill();
@@ -2637,7 +2640,8 @@ function drawShipProps(sx, sy, shipW, shipH) {
       const barW = Math.max(22, pw - 10);
       const barY = below ? (py + ph + 4) : (py - 7);
       const maintFrac = Math.max(0, Math.min(1, sys.maint / 100));
-      const maintColor = hasFault ? '#ee6f57' : sys.maint <= CONFIG.acuteFailureThreshold ? '#f2b45a' : '#58c0ae';
+      const palM = getStatusPalette();
+      const maintColor = hasFault ? palM.bad : sys.maint <= CONFIG.acuteFailureThreshold ? palM.warn : palM.good;
       ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
       ctx.fillRect(cx - barW * 0.5, barY, barW, 3.5);
       ctx.fillStyle = maintColor;
@@ -2713,13 +2717,8 @@ function drawShipProps(sx, sy, shipW, shipH) {
 function drawDeckPings(sx, sy, shipW, shipH, textCounterRot = 0) {
   const pings = getActiveDeckPings();
   if (!pings || pings.length === 0) return;
-  const raceCols = {
-    human: '#f2b45a',
-    android: '#7ee8ff',
-    ooze: '#4be3a6',
-    basalt: '#ff9d57',
-    chitin: '#e08d58'
-  };
+  const pal = getStatusPalette();
+  const raceCols = pal.races;
   for (let i = 0; i < pings.length; i++) {
     const p = pings[i];
     const t = Math.max(0, Math.min(1, p.age / Math.max(0.1, p.maxAge)));
@@ -3515,7 +3514,8 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     const frac = Math.max(0, Math.min(1, aHp / aMaxHp));
     ctx.fillStyle = 'rgba(12, 16, 24, 0.85)';
     ctx.fillRect(-bw * 0.5, 15, bw, bh);
-    ctx.fillStyle = frac > 0.55 ? '#78d99c' : frac > 0.28 ? '#f2b45a' : '#ee6f57';
+    const palHp = getStatusPalette();
+    ctx.fillStyle = frac > 0.55 ? palHp.hpGood : frac > 28 / 100 ? palHp.warn : palHp.bad;
     ctx.fillRect(-bw * 0.5, 15, bw * frac, bh);
     ctx.restore();
   }

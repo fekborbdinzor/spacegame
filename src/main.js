@@ -2,7 +2,7 @@
 import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
+import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
@@ -177,6 +177,15 @@ const modalAudioToggle = document.getElementById('modalAudioToggle');
 if (modalAudioToggle) {
   modalAudioToggle.addEventListener('click', () => {
     ui.audioBtn.click();
+  });
+}
+const colorblindToggle = document.getElementById('colorblindToggle');
+if (colorblindToggle) {
+  colorblindToggle.addEventListener('click', () => {
+    setColorblindMode(!gameSettings.colorblind);
+    AudioEngine.playClick();
+    syncSettingsUI();
+    if (state) syncUI();
   });
 }
 document.querySelectorAll('.race-btn').forEach((btn) => {
@@ -1116,6 +1125,7 @@ function frame(now) {
 function boot() {
   if (booted) return;
   setBooted(true);
+  setColorblindMode(gameSettings.colorblind);
   setState(makeInitialState(false));
   initStars();
   resizeCanvas();

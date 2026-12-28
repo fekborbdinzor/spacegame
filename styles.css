@@ -3551,6 +3551,37 @@ body.map-open .log-overlay {
   color: #ffd1c7;
 }
 
+/* ---------- RED-GREEN COLORBLIND MODE (Okabe-Ito Blue / Yellow / Magenta) ---------- */
+body.colorblind {
+  --accent-teal: #56b4e9;
+  --accent-amber: #f5e050;
+  --accent-coral: #e04fa3;
+}
+
+body.colorblind #friendlyFireToggle.active {
+  border-color: #e04fa3;
+  background: rgba(224, 79, 163, 0.22);
+  color: #ffd6ee;
+}
+
+body.colorblind .log-entry.ok .log-msg {
+  color: #8fd4ff;
+}
+
+body.colorblind .log-entry.warn .log-msg {
+  color: #f5e050;
+}
+
+body.colorblind .log-entry.bad .log-msg {
+  color: #ff9dd6;
+}
+
+body.colorblind .setting-toggle.active {
+  border-color: #56b4e9;
+  background: rgba(86, 180, 233, 0.22);
+  color: #d6f0ff;
+}
+
 /* ---------- CREW RACE SELECTOR ---------- */
 .race-picker {
   padding: 10px 12px;

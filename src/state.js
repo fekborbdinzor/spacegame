@@ -81,8 +81,55 @@ export function setUiAccum(next) { uiAccum = next; }
 export let booted = false;
 export function setBooted(next) { booted = next; }
 
-// Persistent session/host settings (synced across restarts; ready for multiplayer lobby sync)
+function loadColorblindPref() {
+  try { return localStorage.getItem('ss_marigold_colorblind') === '1'; } catch { return false; }
+}
+
+// Persistent session/host settings (synced across restarts; colorblind is per-player local preference)
 export const gameSettings = {
   friendlyFire: false,
-  race: 'human'
+  race: 'human',
+  colorblind: loadColorblindPref()
 };
+
+export function setColorblindMode(on) {
+  gameSettings.colorblind = !!on;
+  try { localStorage.setItem('ss_marigold_colorblind', gameSettings.colorblind ? '1' : '0'); } catch {}
+  if (typeof document !== 'undefined' && document.body) {
+    document.body.classList.toggle('colorblind', gameSettings.colorblind);
+  }
+}
+
+export function getStatusPalette() {
+  if (gameSettings.colorblind) {
+    // Deuteranopia / protanopia-safe Okabe-Ito-inspired palette (Blue / Yellow / Magenta)
+    return {
+      good: '#56b4e9',
+      hpGood: '#56b4e9',
+      warn: '#f5e050',
+      bad: '#e04fa3',
+      deflect: '#7dd8ff',
+      races: {
+        human: '#f5e050',
+        android: '#7ee8ff',
+        ooze: '#2b8fff',
+        basalt: '#d9d9d9',
+        chitin: '#e04fa3'
+      }
+    };
+  }
+  return {
+    good: '#58c0ae',
+    hpGood: '#78d99c',
+    warn: '#f2b45a',
+    bad: '#ee6f57',
+    deflect: '#7ee8d6',
+    races: {
+      human: '#f2b45a',
+      android: '#7ee8ff',
+      ooze: '#4be3a6',
+      basalt: '#ff9d57',
+      chitin: '#e08d58'
+    }
+  };
+}

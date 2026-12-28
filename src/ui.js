@@ -2,7 +2,7 @@
 import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings } from './state.js';
+import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings, getStatusPalette } from './state.js';
 import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, makeShipDoors, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
@@ -66,7 +66,8 @@ function syncCoopUI() {
       chip.className = 'coop-peer-chip' + (p.isHost ? ' host' : '');
       const dot = document.createElement('span');
       dot.className = 'coop-race-dot';
-      dot.style.background = RACE_DOT_COLORS[p.race] || '#f2b45a';
+      const pal = getStatusPalette();
+      dot.style.background = pal.races[p.race] || pal.warn;
       const txt = document.createElement('span');
       const isMe = p.id === netState.playerId;
       txt.textContent = `${p.name}${isMe ? ' (You)' : ''}${p.isHost ? ' ★' : ''}`;
@@ -283,6 +284,13 @@ function syncSettingsUI() {
     audBtn.classList.toggle('active', on);
     audBtn.setAttribute('aria-checked', on ? 'true' : 'false');
   }
+  const cbBtn = document.getElementById('colorblindToggle');
+  if (cbBtn) {
+    const on = !!gameSettings.colorblind;
+    cbBtn.textContent = on ? 'R-G' : 'OFF';
+    cbBtn.classList.toggle('active', on);
+    cbBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
   syncCoopUI();
 }
 
@@ -480,7 +488,8 @@ function updateShieldLiveUI() {
   if (shdValEl) shdValEl.textContent = `${hpInt}/${maxHp}`;
   if (shdFillEl) {
     shdFillEl.style.width = `${pct}%`;
-    shdFillEl.style.backgroundColor = maxHp <= 0 ? '#3a4254' : pct > 50 ? '#6cb4ee' : pct > 25 ? '#f2b45a' : '#ee6f57';
+    const palShd = getStatusPalette();
+    shdFillEl.style.backgroundColor = maxHp <= 0 ? '#3a4254' : pct > 50 ? '#6cb4ee' : pct > 25 ? palShd.warn : palShd.bad;
   }
 
   const ctxShdHp = document.getElementById('ctxShdHp');
@@ -540,10 +549,11 @@ function syncUI() {
   syncStationBarOffset();
   const beltProxUI = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
 
+  const pal = getStatusPalette();
   const hullPct = Math.round(state.hull);
   ui.hullVal.textContent = `${hullPct}%`;
   ui.hullFill.style.width = `${hullPct}%`;
-  ui.hullFill.style.backgroundColor = hullPct > 55 ? '#58c0ae' : hullPct > 28 ? '#f2b45a' : '#ee6f57';
+  ui.hullFill.style.backgroundColor = hullPct > 55 ? pal.good : hullPct > 28 ? pal.warn : pal.bad;
 
   const crewHpVal = document.getElementById('crewHpVal');
   const crewHpFill = document.getElementById('crewHpFill');
@@ -554,7 +564,7 @@ function syncUI() {
     crewHpVal.textContent = downSec > 0 ? `DOWN ${Math.ceil(downSec)}s` : `${hp}/${maxHp}`;
     const frac = downSec > 0 ? 0 : Math.max(0, Math.min(100, (hp / maxHp) * 100));
     crewHpFill.style.width = `${frac}%`;
-    crewHpFill.style.backgroundColor = frac > 55 ? '#78d99c' : frac > 28 ? '#f2b45a' : '#ee6f57';
+    crewHpFill.style.backgroundColor = frac > 55 ? pal.hpGood : frac > 28 ? pal.warn : pal.bad;
   }
 
   const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));
@@ -773,7 +783,7 @@ function syncUI() {
       const fh = Math.abs(handleY - 62);
       throttleFillRectEl.setAttribute('y', (thrNav >= 0 ? handleY : 62).toFixed(1));
       throttleFillRectEl.setAttribute('height', fh.toFixed(1));
-      throttleFillRectEl.setAttribute('fill', thrNav > 0 ? '#58c0ae' : '#ee6f57');
+      throttleFillRectEl.setAttribute('fill', thrNav > 0 ? pal.good : pal.bad);
     }
   }
   if (throttleValEl) throttleValEl.textContent = thrNav > 0 ? `+${thrNav}%` : `${thrNav}%`;
@@ -875,7 +885,7 @@ function syncUI() {
     const pct = Math.round(s.maint);
     if (mFill) {
       mFill.style.width = `${pct}%`;
-      mFill.style.backgroundColor = s.fault ? '#ee6f57' : tending ? '#79e0ce' : pct <= CONFIG.acuteFailureThreshold ? '#f2b45a' : '#58c0ae';
+      mFill.style.backgroundColor = s.fault ? pal.bad : tending ? pal.deflect : pct <= CONFIG.acuteFailureThreshold ? pal.warn : pal.good;
       mFill.classList.toggle('tending', tending);
     }
     if (mVal) mVal.textContent = `${pct}%`;
