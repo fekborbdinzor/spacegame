@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, Z
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, getCrewRace, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 
@@ -1217,8 +1217,10 @@ function update(dt) {
   updateShipDoors(dt);
   updateWeaponsAndPulses(dt);
   const c = state.crew;
+  const race = getCrewRace();
+  const ignoreCol = !!race.ignoreCollisions;
   const walkAspect = shipWalkAspect || (355 / 780);
-  const speedNorm = CONFIG.crewWalkSpeed || 0.22; // constant uniform shipW-units/s
+  const speedNorm = (CONFIG.crewWalkSpeed || 0.22) * (Number(race.speedMult) || 1.0); // scaled by race speed trait
   const canManualWalk = state.mode === 'playing' && !state.stationed && !state.mapMode;
   const mwX = canManualWalk ? ((walkKeys.d ? 1 : 0) - (walkKeys.a ? 1 : 0)) : 0;
   const mwY = canManualWalk ? ((walkKeys.s ? 1 : 0) - (walkKeys.w ? 1 : 0)) : 0;
@@ -1239,19 +1241,19 @@ function update(dt) {
     const stepX = mwX !== 0 ? (mwX / uLen) * stepDist : 0;
     const stepY = mwY !== 0 ? ((mwY * walkAspect) / uLen) * (stepDist / walkAspect) : 0;
 
-    // Exact screen-space WASD with smooth wall sliding
+    // Exact screen-space WASD with smooth wall sliding (Ooze ignores walls, doors, and consoles)
     const tryX = c.x + stepX;
     const tryY = c.y + stepY;
-    if (isWalkableCrewNorm(tryX, tryY)) {
+    if (isWalkableCrewNorm(tryX, tryY, ignoreCol)) {
       c.x = tryX;
       c.y = tryY;
       movedThisFrame = true;
     } else {
-      if (stepX !== 0 && isWalkableCrewNorm(tryX, c.y)) {
+      if (stepX !== 0 && isWalkableCrewNorm(tryX, c.y, ignoreCol)) {
         c.x = tryX;
         movedThisFrame = true;
       }
-      if (stepY !== 0 && isWalkableCrewNorm(c.x, tryY)) {
+      if (stepY !== 0 && isWalkableCrewNorm(c.x, tryY, ignoreCol)) {
         c.y = tryY;
         movedThisFrame = true;
       }

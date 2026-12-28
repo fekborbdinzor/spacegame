@@ -1,5 +1,5 @@
 // Entry point: event listeners, pointer/keyboard controls, animation loop, and boot.
-import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
@@ -176,6 +176,16 @@ if (modalAudioToggle) {
     ui.audioBtn.click();
   });
 }
+document.querySelectorAll('.race-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const rId = btn.dataset.race;
+    if (!RACES[rId]) return;
+    gameSettings.race = rId;
+    if (state && state.crew) state.crew.race = rId;
+    AudioEngine.playClick();
+    syncSettingsUI();
+  });
+});
 
 ui.pauseBtn.addEventListener('click', togglePause);
 ui.restartTopBtn.addEventListener('click', startNewGame);

@@ -278,6 +278,37 @@ const TURRET_BARREL_LEN_H = 0.145;    // unrecoiled barrel length in shipH units
 const TURRET_BARREL_OFF_H = 0.022;    // half-spacing of twin barrels in shipH units
 const TURRET_ASPECT_FALLBACK = 0.455128; // 355 / 780 uniform ship aspect ratio
 
+/* ---------- CREW RACES (pure data, Node/multiplayer-compatible) ---------- */
+const RACES = {
+  human: {
+    id: 'human',
+    name: 'Human',
+    speedMult: 1.0,
+    ignoreCollisions: false,
+    ionVulnerable: false,
+    contactDamagePerSec: 0,
+    tagline: 'Balanced crew'
+  },
+  android: {
+    id: 'android',
+    name: 'Android',
+    speedMult: 1.0,
+    ignoreCollisions: false,
+    ionVulnerable: true,
+    contactDamagePerSec: 0,
+    tagline: 'Takes damage from ion weapons'
+  },
+  ooze: {
+    id: 'ooze',
+    name: 'Ooze',
+    speedMult: 0.62,
+    ignoreCollisions: true,
+    ionVulnerable: false,
+    contactDamagePerSec: 18,
+    tagline: 'Phases through walls/consoles · slower · passive contact dmg'
+  }
+};
+
 /* ---------- PLAYER INVENTORY & ITEM DEFINITIONS (Node-compatible) ---------- */
 const INVENTORY_CONFIG = {
   hotbarSize: 4,
@@ -340,6 +371,7 @@ export {
   TURRET_BARREL_LEN_H,
   TURRET_BARREL_OFF_H,
   TURRET_ASPECT_FALLBACK,
+  RACES,
   INVENTORY_CONFIG,
   ITEM_DEFS,
   ZOOM_MIN,

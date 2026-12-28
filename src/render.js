@@ -2,7 +2,7 @@
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr } from './state.js';
-import { sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -2746,10 +2746,179 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   // Top-down facing rotation (+X = forward toward visor/hands; 0 = nose-right)
   ctx.rotate(Number(state.crew.facingRad) || 0);
 
-  const outline = '#141922';
+  const race = getCrewRace();
+  const raceId = race.id;
+  const outline = raceId === 'ooze' ? '#0e3d2c' : '#141922';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
+  const equippedItem = getEquippedItem();
+  const holdingProp = !isOperating && (state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem);
+  const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
+  const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
+  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
+
+  if (raceId === 'ooze') {
+    // Translucent bioluminescent gelatinous Ooze (overhead morphing contour + nucleus + pseudopods)
+    const wobbleAmp = isWalkingAnim ? 1.55 : 0.72;
+    const wobbleFreq = isWalkingAnim ? 8.5 : 2.6;
+    const blobPts = 14;
+    ctx.fillStyle = 'rgba(63, 217, 155, 0.80)';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    for (let i = 0; i <= blobPts; i++) {
+      const a = (i / blobPts) * Math.PI * 2;
+      const rMod = 1 + Math.sin(a * 3 + nowSec * wobbleFreq) * 0.08 * wobbleAmp
+                     + Math.cos(a * 2 - nowSec * (wobbleFreq * 0.7)) * 0.06 * wobbleAmp;
+      const rx = (isWalkingAnim ? 9.6 : 9.0) * rMod;
+      const ry = (isWalkingAnim ? 8.6 : 9.0) * rMod;
+      const px = Math.cos(a) * rx;
+      const py = Math.sin(a) * ry;
+      if (i === 0) ctx.moveTo(px, py);
+      else ctx.lineTo(px, py);
+    }
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Squishy pseudopod "hands" reaching forward when operating a console or holding an item
+    if (isOperating || holdingProp || isWalkingAnim) {
+      ctx.fillStyle = 'rgba(92, 232, 174, 0.86)';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.1;
+      roundedRect(1.5 + reachLeft * 0.45, -10.2, 6.2 + Math.max(0, reachLeft * 0.5), 3.6, 1.8);
+      ctx.fill(); ctx.stroke();
+      roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
+      ctx.fill(); ctx.stroke();
+    }
+
+    // Inner glowing nucleus + floating micro-bubbles + glossy surface highlight
+    const nucG = ctx.createRadialGradient(1.2, 0, 1, 0.5, 0, 6.5);
+    nucG.addColorStop(0, 'rgba(218, 255, 210, 0.92)');
+    nucG.addColorStop(0.55, 'rgba(116, 240, 184, 0.55)');
+    nucG.addColorStop(1, 'rgba(63, 217, 155, 0)');
+    ctx.fillStyle = nucG;
+    ctx.beginPath();
+    ctx.arc(0.8, 0, 6.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Tiny adorable glowing eyes/spots facing forward (+X) so facing direction reads instantly
+    ctx.fillStyle = '#0e3d2c';
+    ctx.beginPath();
+    ctx.arc(4.6, -2.8, 1.35, 0, Math.PI * 2);
+    ctx.arc(4.6, 2.8, 1.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#dfffef';
+    ctx.beginPath();
+    ctx.arc(5.1, -3.1, 0.5, 0, Math.PI * 2);
+    ctx.arc(5.1, 2.5, 0.5, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Glossy jelly highlight arc
+    ctx.strokeStyle = 'rgba(230, 255, 242, 0.72)';
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(-0.5, -0.5, 6.2, -2.4, -1.35);
+    ctx.stroke();
+
+    // Subtle console interaction indicator when operating
+    if (isOperating) {
+      ctx.fillStyle = 'rgba(126, 232, 214, 0.58)';
+      ctx.beginPath();
+      ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (raceId === 'android') {
+    // Top-down Android / Robot: brushed slate-steel chassis, servo shoulders, battery pack, glowing cyan slit visor
+    if (isWalkingAnim) {
+      ctx.fillStyle = '#2a3342';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.1;
+      roundedRect(-2.0 + stride * 3.2, -7.8, 5.2, 3.4, 1.0);
+      ctx.fill(); ctx.stroke();
+      roundedRect(-2.0 - stride * 3.2, 4.4, 5.2, 3.4, 1.0);
+      ctx.fill(); ctx.stroke();
+    }
+    const torsoTwist = isWalkingAnim ? stride * 0.06 : 0;
+    ctx.save();
+    ctx.rotate(torsoTwist);
+
+    // Slate power-cell backpack with copper caps & blinking cyan LED
+    ctx.fillStyle = '#334054';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.3;
+    roundedRect(-10.0, -5.8, 5.2, 11.6, 1.4);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c98a4a';
+    ctx.fillRect(-9.2, -4.6, 3.6, 1.8);
+    ctx.fillRect(-9.2, 2.8, 3.6, 1.8);
+    ctx.fillStyle = (Math.sin(nowSec * 4.5) > 0) ? '#7ee8ff' : '#3a7f96';
+    ctx.beginPath();
+    ctx.arc(-7.4, 0, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Articulated metallic arms & claws
+    ctx.fillStyle = '#6b7a90';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.25;
+    roundedRect(-0.5 + reachLeft * 0.45, -10.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.6, 1.1);
+    ctx.fill(); ctx.stroke();
+    roundedRect(-0.5 + reachRight * 0.45, 7.2, 7.2 + Math.max(0, reachRight * 0.55), 3.6, 1.1);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#d49b54';
+    roundedRect(5.8 + reachLeft, -10.4, 2.6, 2.8, 0.8);
+    ctx.fill(); ctx.stroke();
+    roundedRect(5.8 + reachRight, 7.6, 2.6, 2.8, 0.8);
+    ctx.fill(); ctx.stroke();
+
+    if (isOperating) {
+      ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
+      ctx.beginPath();
+      ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = 'rgba(242, 180, 90, 0.42)';
+      ctx.beginPath();
+      ctx.arc(11.4, -4.4 + typeL * 0.6, 1.3, 0, Math.PI * 2);
+      ctx.arc(11.4, 4.4 + typeR * 0.6, 1.3, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Angular steel shoulder chassis + copper servo joints
+    ctx.fillStyle = '#8b9ab0';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.4;
+    roundedRect(-5.6, -9.8, 10.6, 19.6, 3.0);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#c98a4a';
+    ctx.beginPath();
+    ctx.arc(-0.4, -8.4, 2.0, 0, Math.PI * 2);
+    ctx.arc(-0.4, 8.4, 2.0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#2d3748';
+    ctx.fillRect(-3.8, -5.2, 6.4, 10.4);
+    ctx.restore();
+
+    // Squared bevelled metallic head dome + glowing cyan optic visor slit
+    ctx.fillStyle = '#b4c2d4';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.45;
+    roundedRect(-5.2, -5.8, 11.4, 11.6, 2.6);
+    ctx.fill(); ctx.stroke();
+    // Side ear-bolts
+    ctx.fillStyle = '#5c6b82';
+    ctx.fillRect(-1.2, -7.2, 3.2, 1.6);
+    ctx.fillRect(-1.2, 5.6, 3.2, 1.6);
+    // Dark recessed visor slot + bright cyan optic bar
+    ctx.fillStyle = '#15202b';
+    roundedRect(2.6, -4.4, 3.2, 8.8, 1.0);
+    ctx.fill();
+    ctx.fillStyle = '#7ee8ff';
+    ctx.fillRect(3.8, -3.5, 1.6, 7.0);
+    ctx.fillStyle = '#e6fbff';
+    ctx.fillRect(4.1, -2.0, 0.9, 2.6);
+  } else {
+  // Human: top-down cream-helmet / mustard-jumpsuit astronaut
   // Subtle alternating boot toes peeking out beneath shoulders while walking
   if (isWalkingAnim) {
     ctx.fillStyle = '#262f40';
@@ -2890,6 +3059,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.arc(-3.6, -4.4, 1.3, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  } // end race switch (human / android / ooze)
 
   // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
   if (state.crew.state === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {

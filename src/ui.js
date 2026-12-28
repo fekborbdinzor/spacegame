@@ -1,5 +1,5 @@
 // DOM HUD synchronization, overlays, Ship Log, modals, and player UI actions.
-import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings } from './state.js';
@@ -150,6 +150,16 @@ function continueNextSector() {
 }
 
 function syncSettingsUI() {
+  const activeRaceId = (gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human';
+  const raceDef = RACES[activeRaceId];
+  document.querySelectorAll('.race-btn').forEach((btn) => {
+    const on = btn.dataset.race === activeRaceId;
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
+  const rt = document.getElementById('raceTagline');
+  if (rt && raceDef) rt.textContent = raceDef.tagline;
+
   const ffBtn = document.getElementById('friendlyFireToggle');
   if (ffBtn) {
     const on = !!gameSettings.friendlyFire;

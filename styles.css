@@ -3545,3 +3545,79 @@ body.map-open .log-overlay {
   background: rgba(238, 111, 87, 0.22);
   color: #ffd1c7;
 }
+
+/* ---------- CREW RACE SELECTOR ---------- */
+.race-picker {
+  padding: 10px 12px;
+  border-radius: 10px;
+  background: rgba(12, 16, 24, 0.78);
+  border: 1px solid rgba(64, 74, 96, 0.65);
+}
+
+.race-picker-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 8px;
+  margin-bottom: 8px;
+}
+
+.race-tagline {
+  font-size: 10px;
+  font-weight: 600;
+  color: var(--accent-teal);
+  text-align: right;
+}
+
+.race-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 7px;
+}
+
+.race-btn {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  padding: 8px 6px;
+  border-radius: 9px;
+  border: 1.5px solid rgba(74, 86, 112, 0.75);
+  background: rgba(20, 26, 38, 0.9);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease, transform 0.08s ease;
+}
+
+.race-btn svg {
+  width: 34px;
+  height: 34px;
+  display: block;
+}
+
+.race-btn:hover {
+  border-color: rgba(242, 180, 90, 0.65);
+  color: var(--text-main);
+}
+
+.race-btn.active {
+  border-color: var(--accent-amber);
+  background: rgba(56, 43, 24, 0.88);
+  color: var(--text-main);
+  box-shadow: 0 0 0 1px rgba(242, 180, 90, 0.35);
+}
+
+.race-btn[data-race="android"].active {
+  border-color: #7ee8ff;
+  background: rgba(22, 48, 62, 0.88);
+  box-shadow: 0 0 0 1px rgba(126, 232, 255, 0.35);
+}
+
+.race-btn[data-race="ooze"].active {
+  border-color: #4be3a6;
+  background: rgba(18, 52, 40, 0.88);
+  box-shadow: 0 0 0 1px rgba(75, 227, 166, 0.35);
+}

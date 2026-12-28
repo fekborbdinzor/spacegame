@@ -1,8 +1,8 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
-import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys } from './state.js';
+import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
 import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
@@ -144,7 +144,27 @@ function isBlasterActiveOnDeck() {
   return !!(eq && eq.id === 'blaster');
 }
 
-function isWalkableCrewNorm(nx, ny) {
+function getCrewRace(raceId) {
+  const id = raceId || (state && state.crew && state.crew.race) || (gameSettings && gameSettings.race) || 'human';
+  return RACES[id] || RACES.human;
+}
+
+function isInsideShipDeckNorm(nx, ny) {
+  const padX = 0.012;
+  const padY = 0.026;
+  const x0 = SHIP_GRID.originX + padX;
+  const y0 = SHIP_GRID.originY + padY;
+  const midY = SHIP_GRID.originY + 2 * SHIP_GRID.tileH;
+  const y1 = SHIP_GRID.originY + 4 * SHIP_GRID.tileH - padY;
+  const topX1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - padX;
+  const botX1 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW - padX;
+  const inTopRow = nx >= x0 && nx <= topX1 && ny >= y0 && ny <= midY;
+  const inBotRow = nx >= x0 && nx <= botX1 && ny >= midY && ny <= y1;
+  return inTopRow || inBotRow;
+}
+
+function isWalkableCrewNorm(nx, ny, ignoreCollisions = false) {
+  if (ignoreCollisions) return isInsideShipDeckNorm(nx, ny);
   if (isBlockedBySolidProp(nx, ny)) return false;
   const padX = 0.012;
   const padY = 0.026;
@@ -476,7 +496,8 @@ function makeInitialState(keepStats = false) {
       walkCycle: 0,
       facingRad: 0, // 0 = facing right/bow (+X) in ship-local top-down space
       aimClientX: null,
-      aimClientY: null
+      aimClientY: null,
+      race: (gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'
     },
     inventory: makeInitialInventory(),
     logs: []
@@ -1101,6 +1122,8 @@ export {
   getNearbyDamagedDoor,
   isWrenchActiveOnDeck,
   isBlasterActiveOnDeck,
+  getCrewRace,
+  isInsideShipDeckNorm,
   isWalkableCrewNorm,
   findRoomContainingNorm,
   getDoorBetween,
