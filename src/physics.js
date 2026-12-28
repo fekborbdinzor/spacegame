@@ -473,7 +473,6 @@ function resolveAsteroid(targetKey, unseen = false, size = 2, contactPt = null, 
   const vDrop = applyCollisionMomentumLoss(size, absorbedFrac, angMult);
   state.shieldHp = 0;
   state.hull = Math.max(0, state.hull - hullDmg);
-  state.calm = Math.max(0, state.calm - (hullDmg >= 15 ? 14 : 7));
   state.shake = hullDmg >= 35 ? 20 : hullDmg >= 15 ? 15 : 8;
   state.damageFlash = hullDmg >= 35 ? 0.88 : hullDmg >= 15 ? 0.72 : 0.38;
   if (hadShield) {
@@ -611,7 +610,6 @@ function triggerVoyageArrival() {
     state.systems[k].maintaining = false;
   });
   clearAlertState();
-  state.calm = Math.min(100, state.calm + 18);
   state.mode = 'victory';
   AudioEngine.playChime([392, 523.25, 659.25, 783.99], 0.22, 0.09);
   addLog(`Docking clamps locked at ${CONFIG.destStation} (${CONFIG.destPlanet}). Welcome home!`, 'ok');
@@ -895,8 +893,6 @@ function update(dt) {
 
   state.elapsed += dt;
   state.alarmBlink += dt * 4.8;
-  if (state.coffeeCd > 0) state.coffeeCd = Math.max(0, state.coffeeCd - dt);
-  if (state.commsCd > 0) state.commsCd = Math.max(0, state.commsCd - dt);
 
   const faults = activeFaultCount();
   const inCrisis = faults > 0 || state.incomingAsteroid !== null;
@@ -970,10 +966,9 @@ function update(dt) {
   const shipCx = uSx + uW * 0.5;
   const shipCy = uSy + uH * 0.52;
   const span = CONFIG.stationTravelSpanRatio;
-  const calmFactorNow = state.calm < 25 ? 0.78 : 1.0;
   const worldScaleVel = span / CONFIG.totalJourneySecondsAtCruise;
-  const shipVxWorldPerSec = state.mode === 'playing' ? (Number(state.vx) || 0) * worldScaleVel * calmFactorNow : 0;
-  const shipVyWorldPerSec = state.mode === 'playing' ? (Number(state.vy) || 0) * worldScaleVel * calmFactorNow : 0;
+  const shipVxWorldPerSec = state.mode === 'playing' ? (Number(state.vx) || 0) * worldScaleVel : 0;
+  const shipVyWorldPerSec = state.mode === 'playing' ? (Number(state.vy) || 0) * worldScaleVel : 0;
   const headingNow = Number(state.heading) || 0;
   const cosNegH = Math.cos(-headingNow);
   const sinNegH = Math.sin(-headingNow);
@@ -1120,7 +1115,7 @@ function update(dt) {
   }
   state.incomingAsteroid = hasVisibleIncomingAsteroid() ? { active: true } : null;
 
-  // Temperature & Calm dynamics
+  // Temperature dynamics
   const coolant = state.systems.reactor.fault === null ? 4.4 : 0;
   const heatLoad = (state.systems.reactor.fault === 'surge' ? 9.5 : 0) +
                    (state.overcharge ? 5.5 : 0) +
@@ -1128,12 +1123,6 @@ function update(dt) {
                    (state.systems.engines.power === 3 ? 2.4 : 0.8);
   const targetTemp = Math.min(92, Math.max(18, 20 + heatLoad * 4.5 - coolant * 1.6));
   state.temp += (targetTemp - state.temp) * Math.min(1, dt * 1.4);
-
-  if (inCrisis) {
-    state.calm = Math.max(0, state.calm - (1.8 + faults * 2.1) * dt);
-  } else {
-    state.calm = Math.min(100, state.calm + 1.3 * dt);
-  }
 
   // Gradual maintenance wear per system — completely halted & passively restored when crew stands in the room!
   for (const k of sysKeys) {
@@ -1197,8 +1186,7 @@ function update(dt) {
   // True 2D position integration & distance-based progress toward Kestrel Station
   const speedMult = getEffectiveSpeedMult();
   if (speedMult > 0) {
-    const calmFactor = state.calm < 25 ? 0.78 : 1.0;
-    const unitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * calmFactor;
+    const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
     state.shipX = (Number(state.shipX) || 0) + (Number(state.vx) || 0) * unitsPerSec * dt;
     state.shipY = (Number(state.shipY) || 0) + (Number(state.vy) || 0) * unitsPerSec * dt;
   }
@@ -1363,7 +1351,7 @@ function update(dt) {
       } else {
         c.state = 'repair';
         const sys = state.systems[tr];
-        const repairSpeed = 0.28 + (state.systems.reactor.fault === null ? 0.16 : 0) + (state.calm > 60 ? 0.05 : 0);
+        const repairSpeed = 0.28 + (state.systems.reactor.fault === null ? 0.16 : 0);
         sys.repair = Math.min(1, sys.repair + repairSpeed * dt);
         if (Math.random() < dt * 8) {
           spawnRoomBurst(tr, 1, '#f7d082');
@@ -1376,7 +1364,6 @@ function update(dt) {
           sys.repair = 0;
           sys.maint = Math.min(100, sys.maint + CONFIG.faultMaintBoost);
           state.repairsDone++;
-          state.calm = Math.min(100, state.calm + 10);
           spawnRoomBurst(tr, 14, '#79e0ce');
           addLog(`Patched ${sys.name} (${oldFault}) · −${CONFIG.repairCost} part${CONFIG.repairCost === 1 ? '' : 's'} (+${CONFIG.faultMaintBoost}% maint).`, 'ok');
           if (tr === 'sensors') {
@@ -1426,20 +1413,6 @@ function update(dt) {
       state.cruiseLogTimer = CONFIG.flavorLogCooldownMin + Math.random() * Math.max(0, CONFIG.flavorLogCooldownMax - CONFIG.flavorLogCooldownMin);
       addLog(CRUISE_LINES[Math.floor(Math.random() * CRUISE_LINES.length)]);
     }
-  }
-
-  // Subtle ambient steam from galley coffee pot
-  if (roomRects.galley && Math.random() < dt * 2.2) {
-    const g = roomRects.galley;
-    spawnParticle(
-      g.x + g.w * 0.24,
-      g.y + g.h * 0.42,
-      (Math.random() - 0.5) * 6,
-      -18 - Math.random() * 14,
-      1.1,
-      2.5,
-      'rgba(245, 226, 196, 0.45)'
-    );
   }
 }
 

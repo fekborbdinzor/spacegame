@@ -82,7 +82,6 @@ const CONFIG = {
   bounceCooldownSec: 0.45,                // Post-bounce immunity cooldown (prevents instant re-collision)
   fragmentGraceSec: 0.55,                 // Newly split fragment immunity timer (prevents spawn double-hit)
   maxDynamicAsteroids: 2750,              // Cap on total asteroidField entries (2020 ring + open + shatter headroom)
-  startingCalm: 86,                       // Initial crew calm/morale (%)
   asteroidSizes: [1, 2, 3, 4],            // Discrete asteroid sizes: 1=Tiny, 2=Medium, 3=Large, 4=Massive
   asteroidDamageTable: {                  // Hull damage indexed by [0, 1, 2, 3] Shield pips
     1: [8, 0, 0, 0],                      // Size 1 (Tiny): negated at 1+ Shield pips
@@ -182,20 +181,6 @@ const CRUISE_LINES = [
   'Tea kettle ticked once and settled back down.'
 ];
 
-const COMMS_LINES = [
-  'Faint vinyl jazz echoing off a relay buoy.',
-  'Merchant barge "Copper Wren" wishes us smooth drift.',
-  'Caught an old weather bulletin from Ceres Dock.',
-  'Shortwave beacon humming on clear deep-rim bands.',
-  'Two haulers trading soup recipes on 142.8 MHz.'
-];
-
-const COFFEE_LINES = [
-  'Fresh mug poured. Warm cardamom & roasted haze.',
-  'Steam fogs the galley porthole. Calm restored.',
-  'Tiny ceramic mug wedged safely in its magnetic coaster.'
-];
-
 const RELIEF_LINES = [
   'Alarms quiet. Just the soft hum again.',
   'All green across the board. Coffee’s still warm.',
@@ -285,8 +270,6 @@ export {
   BASE_POWER_BUDGET,
   MAX_SYS_PIPS,
   CRUISE_LINES,
-  COMMS_LINES,
-  COFFEE_LINES,
   RELIEF_LINES,
   sysKeys,
   DOOR_APRON,

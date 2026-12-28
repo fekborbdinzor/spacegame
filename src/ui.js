@@ -1,5 +1,5 @@
 // DOM HUD synchronization, overlays, Ship Log, modals, and player UI actions.
-import { CONFIG, BASE_POWER_BUDGET, COMMS_LINES, COFFEE_LINES, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys } from './state.js';
@@ -120,7 +120,7 @@ function startNewGame() {
   ui.overlay.classList.add('hidden');
   ui.pauseBtn.textContent = '⏸ Pause';
   addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
-  addLog('All systems nominal. Coffee pot ready.', 'cozy');
+  addLog('All systems nominal.', 'cozy');
   AudioEngine.playChime([330, 440, 523.25], 0.14, 0.08);
   syncUI();
 }
@@ -128,12 +128,10 @@ function startNewGame() {
 function continueNextSector() {
   const prevJumps = state.jumpsCompleted;
   const prevRepairs = state.repairsDone;
-  const prevCoffees = state.coffeesBrewed;
   const prevHull = Math.min(100, state.hull + 20);
   setState(makeInitialState(false));
   state.jumpsCompleted = prevJumps;
   state.repairsDone = prevRepairs;
-  state.coffeesBrewed = prevCoffees;
   state.hull = prevHull;
   state.mode = 'playing';
   setParticles([]);
@@ -170,7 +168,6 @@ function showModal(kicker, title, body, btnLabel, showStats = false) {
   if (showStats) {
     ui.statSectors.textContent = `${Math.round(state.jump)}%`;
     ui.statRepairs.textContent = String(state.repairsDone);
-    ui.statCoffees.textContent = String(state.coffeesBrewed);
   }
   ui.overlay.classList.remove('hidden');
 }
@@ -297,36 +294,6 @@ function repairMostUrgent() {
   startRepair(lowestKey);
 }
 
-function brewCoffee() {
-  if (state.mode !== 'playing' || state.coffeeCd > 0) return;
-  state.coffeeCd = 11;
-  state.calm = Math.min(100, state.calm + 18);
-  state.temp = Math.max(19, state.temp - 2);
-  state.coffeesBrewed++;
-  sendCrewTo('galley');
-  state.crew.actionTimer = 2.4;
-  spawnRoomBurst('galley', 12, '#f5d9a8');
-  const line = COFFEE_LINES[Math.floor(Math.random() * COFFEE_LINES.length)];
-  addLog(line, 'cozy');
-  AudioEngine.playChime([523.25, 659.25], 0.13, 0.09);
-  syncUI();
-}
-
-function tuneComms() {
-  if (state.mode !== 'playing' || state.commsCd > 0) return;
-  state.commsCd = 13;
-  state.calm = Math.min(100, state.calm + 7);
-  if (state.hull < 100) state.hull = Math.min(100, state.hull + 3);
-  sendCrewTo('galley');
-  state.crew.actionTimer = 2.0;
-  spawnRoomBurst('galley', 10, '#72d5c4');
-  const line = COMMS_LINES[Math.floor(Math.random() * COMMS_LINES.length)];
-  addLog(line, 'ok');
-  AudioEngine.playChime([440, 587.3, 659.25], 0.1, 0.06);
-  syncUI();
-}
-
-
 function showGameOverModal() {
   showModal(
     'Hull Integrity Lost',
@@ -418,11 +385,6 @@ function syncUI() {
   ui.hullFill.style.width = `${hullPct}%`;
   ui.hullFill.style.backgroundColor = hullPct > 55 ? '#58c0ae' : hullPct > 28 ? '#f2b45a' : '#ee6f57';
 
-  const calmPct = Math.round(state.calm);
-  ui.calmVal.textContent = `${calmPct}%`;
-  ui.calmFill.style.width = `${calmPct}%`;
-  ui.calmFill.style.backgroundColor = calmPct > 50 ? '#f2b45a' : '#ee6f57';
-
   const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));
 
   ui.compVal.textContent = `${state.components}`;
@@ -449,16 +411,6 @@ function syncUI() {
     else pip.classList.add('used');
     ui.poolPips.appendChild(pip);
   }
-
-  // Cozy cooldown buttons
-  ui.coffeeBtn.disabled = state.mode !== 'playing' || state.coffeeCd > 0;
-  ui.coffeeBtn.innerHTML = state.coffeeCd > 0
-    ? `☕ Brewing (${Math.ceil(state.coffeeCd)}s)`
-    : `☕ Brew Coffee <kbd>C</kbd>`;
-  ui.commsBtn.disabled = state.mode !== 'playing' || state.commsCd > 0;
-  ui.commsBtn.innerHTML = state.commsCd > 0
-    ? `📡 Tuning (${Math.ceil(state.commsCd)}s)`
-    : `📡 Tune Comms <kbd>T</kbd>`;
 
   // System cards
   for (const key of sysKeys) {
@@ -595,7 +547,7 @@ function syncUI() {
     ui.stationOverlay.classList.toggle('weapons-mode', inWeaponsStation);
   }
   if (canvas) {
-    canvas.style.cursor = (inWeaponsStation && !state.mapMode) ? 'crosshair' : '';
+    canvas.style.cursor = (inWeaponsStation && !state.mapMode && getEffectiveWeaponPower() > 0) ? 'crosshair' : '';
   }
   updateLogOverlayUI();
 
@@ -614,7 +566,7 @@ function syncUI() {
   const thrNav = Math.round(state.throttle);
   const spdMultNav = getEffectiveSpeedMult();
   const mStateNav = getMotionState();
-  const pctPerSecNav = (100 / CONFIG.totalJourneySecondsAtCruise) * spdMultNav * (state.calm < 25 ? 0.78 : 1.0);
+  const pctPerSecNav = (100 / CONFIG.totalJourneySecondsAtCruise) * spdMultNav;
   const etaStrNav = jumpPct >= 100 ? 'DOCKED' : spdMultNav > 0.001 ? `ETA ${Math.ceil((100 - jumpPct) / pctPerSecNav)}s` : 'HOLDING';
   const spdLabelNav = `${spdMultNav.toFixed(2)}x / ${CONFIG.maxForwardSpeed.toFixed(2)}x`;
 
@@ -659,7 +611,7 @@ function syncUI() {
       navEtaPill.textContent = '';
     } else {
       navEtaPill.style.display = '';
-      const wpUnitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * spdMultNav * (state.calm < 25 ? 0.78 : 1.0);
+      const wpUnitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * spdMultNav;
       navEtaPill.textContent = wpNavPill.arrived ? 'WP ARRIVED' : wpUnitsPerSec > 0.001 ? `WP ETA ${Math.ceil(wpNavPill.dist / wpUnitsPerSec)}s` : 'HOLDING';
     }
   }
@@ -805,7 +757,10 @@ function syncUI() {
   }
   const aimDeg = ((Math.round((Number(state.turretAngleRad) || 0) * 180 / Math.PI) % 360) + 360) % 360;
   if (wAimVal) wAimVal.textContent = `${String(aimDeg).padStart(3, '0')}°`;
-  if (wAimSlider && document.activeElement !== wAimSlider) wAimSlider.value = String(aimDeg);
+  if (wAimSlider) {
+    wAimSlider.disabled = wPwr <= 0;
+    if (document.activeElement !== wAimSlider) wAimSlider.value = String(aimDeg);
+  }
   if (wFireBtn) {
     wFireBtn.disabled = wPwr <= 0 || !!state.weaponsOverheated;
     wFireBtn.classList.toggle('firing', !!(state.weaponFireHeld || (typeof weaponKeys !== 'undefined' && weaponKeys.space)) && !wFireBtn.disabled);
@@ -845,8 +800,6 @@ export {
   flashNoComponents,
   startRepair,
   repairMostUrgent,
-  brewCoffee,
-  tuneComms,
   showGameOverModal,
   updateShieldLiveUI,
   syncStationBarOffset,

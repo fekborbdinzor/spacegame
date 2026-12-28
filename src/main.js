@@ -7,7 +7,7 @@ import { findRoomContainingNorm, bfsRoomPath, worldCoordsToClient, makeInitialSt
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update } from './physics.js';
 import { resizeCanvas, render } from './render.js';
-import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, brewCoffee, tuneComms, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -162,8 +162,6 @@ ui.audioBtn.addEventListener('click', () => {
 
 ui.pauseBtn.addEventListener('click', togglePause);
 ui.restartTopBtn.addEventListener('click', startNewGame);
-ui.coffeeBtn.addEventListener('click', brewCoffee);
-ui.commsBtn.addEventListener('click', tuneComms);
 
 document.querySelectorAll('.step-btn').forEach(btn => {
   btn.addEventListener('click', () => {
@@ -193,7 +191,7 @@ if (ui.logCloseBtn) {
 const weaponAimSlider = document.getElementById('weaponAimSlider');
 if (weaponAimSlider) {
   weaponAimSlider.addEventListener('input', () => {
-    if (!state) return;
+    if (!state || getEffectiveWeaponPower() <= 0) return;
     setAimByKeyboard(true);
     state.turretAngleRad = normalizeAngleRad((Number(weaponAimSlider.value) || 0) * Math.PI / 180);
     syncUI();
@@ -564,12 +562,8 @@ function endCanvasPointer(e, isCancel) {
   for (const [key, r] of Object.entries(roomRects)) {
     if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
       if (key === 'galley') {
-        if (state.coffeeCd <= 0) brewCoffee();
-        else if (state.commsCd <= 0) tuneComms();
-        else {
-          sendCrewTo('galley');
-          AudioEngine.playClick();
-        }
+        sendCrewTo('galley');
+        AudioEngine.playClick();
       } else if (key === 'nav') {
         sendCrewTo('nav');
         AudioEngine.playClick();
@@ -736,8 +730,6 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'r') repairMostUrgent();
-  else if (k === 'c') brewCoffee();
-  else if (k === 't') tuneComms();
 });
 
 window.addEventListener('resize', resizeCanvas);

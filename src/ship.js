@@ -247,7 +247,6 @@ function makeInitialState(keepStats = false) {
     sector: 1,
     jumpsCompleted: keepStats && state ? state.jumpsCompleted : 0,
     repairsDone: keepStats && state ? state.repairsDone : 0,
-    coffeesBrewed: keepStats && state ? state.coffeesBrewed : 0,
     hull: CONFIG.startingHull,
     shieldHp: CONFIG.shieldMaxByPips[2],
     shieldBiasTargetActive: false,
@@ -256,7 +255,6 @@ function makeInitialState(keepStats = false) {
     shieldBiasAngle: 0,       // live slewing angle radians: 0=Fore(+X), -PI/2=Port(-Y), PI=Aft(-X), PI/2=Starboard(+Y)
     shieldBiasStrengthCur: 0, // live 0..CONFIG.shieldBiasStrength
     loggedHullMilestones: { 75: false, 50: false, 25: false },
-    calm: CONFIG.startingCalm,
     components: CONFIG.startingComponents,
     lastNoCompLog: -10,
     lastThrottleLog: -10,
@@ -286,8 +284,6 @@ function makeInitialState(keepStats = false) {
     faultCheckTimer: CONFIG.faultCheckCooldown,
     sensorGhostTimer: CONFIG.sensorGhostIntervalMin,
     cruiseLogTimer: CONFIG.flavorLogFirstDelay,
-    coffeeCd: 0,
-    commsCd: 0,
     jumpFlash: 0,
     jumpTimer: 0,
     shake: 0,

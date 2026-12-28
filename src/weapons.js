@@ -93,11 +93,10 @@ function computeTurretAimTarget() {
 function getShipWorldVelocity() {
   if (!state || state.mode !== 'playing') return { vx: 0, vy: 0 };
   const span = CONFIG.stationTravelSpanRatio;
-  const calmFactorNow = state.calm < 25 ? 0.78 : 1.0;
   const worldScaleVel = span / CONFIG.totalJourneySecondsAtCruise;
   return {
-    vx: (Number(state.vx) || 0) * worldScaleVel * calmFactorNow,
-    vy: (Number(state.vy) || 0) * worldScaleVel * calmFactorNow
+    vx: (Number(state.vx) || 0) * worldScaleVel,
+    vy: (Number(state.vy) || 0) * worldScaleVel
   };
 }
 
@@ -282,7 +281,7 @@ function computeFreelancerLeadPip(aimOpt) {
 
 
 function aimTurretAtClientPoint(clientX, clientY) {
-  if (!state || !isWeaponsStationed() || state.mapMode) return false;
+  if (!state || !isWeaponsStationed() || state.mapMode || getEffectiveWeaponPower() <= 0) return false;
   const pt = screenToWorld(clientX, clientY);
   const pivotX = lastShipGeom.sx + lastShipGeom.shipW * TURRET_PIVOT_FRAC_X;
   const pivotY = lastShipGeom.sy + lastShipGeom.shipH * TURRET_PIVOT_FRAC_Y;
@@ -356,7 +355,11 @@ function fireSingleWeaponPulse() {
 
 function updateWeaponsAndPulses(dt) {
   if (!state || state.mode !== 'playing') return;
-  if (isWeaponsStationed() && typeof weaponKeys !== 'undefined') {
+  const pwrNow = getEffectiveWeaponPower();
+  if (pwrNow <= 0) {
+    state.softLockedAsteroid = null;
+  }
+  if (isWeaponsStationed() && pwrNow > 0 && typeof weaponKeys !== 'undefined') {
     const turnDir = (weaponKeys.d ? 1 : 0) - (weaponKeys.a ? 1 : 0);
     if (turnDir !== 0) {
       setAimByKeyboard(true);

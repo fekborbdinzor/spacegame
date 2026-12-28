@@ -1277,8 +1277,7 @@ function drawTacticalMap(W, H) {
   // Live telemetry callout above live 2D ship marker
   const speedMult = getEffectiveSpeedMult();
   const mState = getMotionState();
-  const calmFactor = state.calm < 25 ? 0.78 : 1.0;
-  const unitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * speedMult * calmFactor;
+  const unitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * speedMult;
   const etaStr = mapWp
     ? (mapWp.arrived ? 'WP ARRIVED' : speedMult > 0.001 ? `WP ETA ${Math.ceil(mapWp.dist / unitsPerSec)}s` : 'HOLDING')
     : (speedMult > 0.001 ? 'OPEN SPACE' : 'HOLDING');
@@ -1676,7 +1675,7 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley / Comms hangout bay
+  // Draw Galley (empty deck bay)
   const g = roomRects.galley;
   ctx.fillStyle = '#24211f';
   ctx.strokeStyle = '#6f5c44';
@@ -1685,32 +1684,6 @@ function render() {
   ctx.fill();
   ctx.stroke();
   drawRoomTileGrid(g, 'galley');
-  // Warm overhead lamp glow
-  const lamp = ctx.createRadialGradient(g.x + g.w * 0.5, g.y + g.h * 0.3, 4, g.x + g.w * 0.5, g.y + g.h * 0.5, g.w * 0.45);
-  lamp.addColorStop(0, 'rgba(247, 198, 114, 0.22)');
-  lamp.addColorStop(1, 'rgba(247, 198, 114, 0)');
-  ctx.fillStyle = lamp;
-  ctx.fillRect(g.x, g.y, g.w, g.h);
-  // Tiny coffee machine icon
-  ctx.fillStyle = '#d49b54';
-  roundedRect(g.x + g.w * 0.16, g.y + g.h * 0.38, 16, 18, 3);
-  ctx.fill();
-  ctx.fillStyle = '#f5ead6';
-  ctx.fillRect(g.x + g.w * 0.16 + 3, g.y + g.h * 0.38 + 10, 10, 6);
-  // Potted fern
-  ctx.fillStyle = '#a86743';
-  ctx.fillRect(g.x + g.w * 0.49 - 5, g.y + g.h * 0.58, 10, 8);
-  ctx.fillStyle = '#5eb892';
-  ctx.beginPath();
-  ctx.arc(g.x + g.w * 0.49, g.y + g.h * 0.50, 7, 0, Math.PI * 2);
-  ctx.fill();
-  // Comms screen
-  ctx.fillStyle = '#14262c';
-  ctx.strokeStyle = '#58c0ae';
-  ctx.lineWidth = 1.2;
-  roundedRect(g.x + g.w * 0.72, g.y + g.h * 0.34, 24, 15, 3);
-  ctx.fill();
-  ctx.stroke();
   // Galley label (upright centered container inside room bounds at any angle)
   const shipTextCounterRot = -(getCameraRotation() + (Number(state.heading) || 0));
   {
@@ -2028,8 +2001,8 @@ function render() {
     ctx.restore();
   }
 
-  // Draw turret aim sightline + snapping target reticle & rim highlight (V83: Weapons station only)
-  if (isWeaponsStationed() && !state.mapMode) {
+  // Draw turret aim sightline + snapping target reticle & rim highlight (Weapons station, online only)
+  if (isWeaponsStationed() && !state.mapMode && getEffectiveWeaponPower() > 0) {
     const aim = computeTurretAimTarget();
     if (aim) {
       const aShipCx = lastShipGeom.sx + lastShipGeom.shipW * 0.5;

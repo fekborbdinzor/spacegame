@@ -8,8 +8,6 @@ const viewportWrap = document.getElementById('viewportWrap');
 const ui = {
   hullVal: document.getElementById('hullVal'),
   hullFill: document.getElementById('hullFill'),
-  calmVal: document.getElementById('calmVal'),
-  calmFill: document.getElementById('calmFill'),
   compChip: document.getElementById('compChip'),
   compVal: document.getElementById('compVal'),
   tempChip: document.getElementById('tempChip'),
@@ -25,8 +23,6 @@ const ui = {
   restartTopBtn: document.getElementById('restartTopBtn'),
   poolPips: document.getElementById('poolPips'),
   poolText: document.getElementById('poolText'),
-  coffeeBtn: document.getElementById('coffeeBtn'),
-  commsBtn: document.getElementById('commsBtn'),
   logList: document.getElementById('logList'),
   logCount: document.getElementById('logCount'),
   logOverlay: document.getElementById('logOverlay'),
@@ -42,7 +38,6 @@ const ui = {
   modalStats: document.getElementById('modalStats'),
   statSectors: document.getElementById('statSectors'),
   statRepairs: document.getElementById('statRepairs'),
-  statCoffees: document.getElementById('statCoffees'),
   modalPrimaryBtn: document.getElementById('modalPrimaryBtn')
 };
 

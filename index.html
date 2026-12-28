@@ -20,10 +20,6 @@
           <div class="meter-head"><span>SHD</span><span id="shdVal">40/40</span></div>
           <div class="meter-track"><div class="meter-fill" id="shdFill" style="width:100%; background:#6cb4ee;"></div></div>
         </div>
-        <div class="meter">
-          <div class="meter-head"><span>Calm</span><span id="calmVal">85%</span></div>
-          <div class="meter-track"><div class="meter-fill" id="calmFill" style="width:85%; background:#f2b45a;"></div></div>
-        </div>
         <span class="comp-chip" id="compChip" title="Repair Components consumed per room patch">🔧 <span id="compVal">8</span></span>
         <span class="temp-chip" id="tempChip">22°C</span>
       </div>
@@ -57,7 +53,6 @@
           <div class="stats-grid" id="modalStats" style="display:none;">
             <div class="stat-box"><div class="stat-val" id="statSectors">0</div><div class="stat-lbl">Progress %</div></div>
             <div class="stat-box"><div class="stat-val" id="statRepairs">0</div><div class="stat-lbl">Patches</div></div>
-            <div class="stat-box"><div class="stat-val" id="statCoffees">0</div><div class="stat-lbl">Coffees</div></div>
           </div>
           <button class="primary-btn" id="modalPrimaryBtn">Launch Ship</button>
         </div>
@@ -388,15 +383,11 @@
             </div>
           </div>
 
-          <!-- GALLEY: Crew Lounge Console -->
+          <!-- GALLEY: Empty Deck Bay -->
           <div class="ctx-pane" id="pane-galley">
             <div class="ctx-row">
               <div>
-                <div class="ctx-sub">Take a quiet breather—brew fresh coffee for Calm or tune deep-rim comms.</div>
-              </div>
-              <div class="hangout-btns">
-                <button class="cozy-btn" id="coffeeBtn" title="Brew coffee for +18 Calm (C)">☕ Brew Coffee <kbd>C</kbd></button>
-                <button class="cozy-btn comms" id="commsBtn" title="Tune comms for log flavor + calm boost (T)">📡 Tune Comms <kbd>T</kbd></button>
+                <div class="ctx-sub">Galley — empty deck bay.</div>
               </div>
             </div>
           </div>
