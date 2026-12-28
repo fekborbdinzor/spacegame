@@ -1143,7 +1143,8 @@ function update(dt) {
       state.crew.targetRoom === k &&
       sys.fault === null;
     if (sys.fault === null) {
-      if (crewPresentHere) {
+      const pauseWeaponsUpkeep = k === 'weapons' && state.weaponFireHeld;
+      if (crewPresentHere && !pauseWeaponsUpkeep) {
         sys.maint = Math.min(100, sys.maint + CONFIG.presenceUpkeepPerSec * dt);
       } else {
         let loadMult;

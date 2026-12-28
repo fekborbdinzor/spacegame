@@ -338,6 +338,11 @@ function fireSingleWeaponPulse() {
   state.turretFlash = 1.0;
   const heatAdd = CONFIG.weaponHeatPerShot || 7.0;
   state.weaponHeat = Math.min(100, (Number(state.weaponHeat) || 0) + heatAdd);
+  const wSys = state.systems.weapons;
+  const wearPerShot = Number(CONFIG.weaponMaintDecayPerShot) || 0;
+  if (wSys && wSys.fault === null && wearPerShot > 0) {
+    wSys.maint = Math.max(0, wSys.maint - wearPerShot);
+  }
   if (state.weaponHeat >= 100) {
     state.weaponHeat = 100;
     state.weaponsOverheated = true;
