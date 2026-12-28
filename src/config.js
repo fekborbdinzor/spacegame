@@ -102,7 +102,8 @@ const CONFIG = {
     reactor: 0.25,                        // halved from v83's 0.5 (both normal & Overcharge decay = 0.5x)
     shields: 0.25,
     engines: 0.5,                         // halved from v17's 1.0
-    sensors: 0.125
+    sensors: 0.125,
+    weapons: 0.1                          // 10x slower than default 1.0 fallback
   },
   presenceUpkeepPerSec: 4.0,              // Passive upkeep %/sec while crew stands in a healthy room
   faultMaintBoost: 45,                    // Maintenance % restored when patching an acute fault
