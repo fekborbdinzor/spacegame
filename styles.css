@@ -3710,6 +3710,46 @@ body.colorblind .setting-toggle.active {
   color: var(--accent-teal);
 }
 
+.coop-mode-tabs {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 4px;
+}
+
+.coop-mode-btn {
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(74, 86, 112, 0.75);
+  background: rgba(18, 23, 34, 0.9);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.coop-mode-btn:hover {
+  border-color: rgba(242, 180, 90, 0.65);
+  color: var(--text-main);
+}
+
+.coop-mode-btn.active {
+  border-color: var(--accent-teal);
+  background: rgba(28, 72, 68, 0.85);
+  color: #c8f9f0;
+}
+
+.coop-mode-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+#coopCustomUrlInput {
+  flex: 0 0 auto;
+  width: 100%;
+  box-sizing: border-box;
+}
+
 .coop-row {
   display: flex;
   align-items: center;

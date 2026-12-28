@@ -152,6 +152,12 @@
                 <span class="setting-label">Co-op Crew</span>
                 <span class="coop-status" id="coopStatus">Solo mode</span>
               </div>
+              <div class="coop-mode-tabs" id="coopModeTabs" role="tablist" aria-label="Connection mode">
+                <button class="coop-mode-btn active" type="button" data-conn-mode="local" role="tab" aria-selected="true" title="Connect to the server serving this page (localhost / LAN)">Local</button>
+                <button class="coop-mode-btn" type="button" data-conn-mode="online" role="tab" aria-selected="false" title="Connect to the permanent online Render server">Online</button>
+                <button class="coop-mode-btn" type="button" data-conn-mode="custom" role="tab" aria-selected="false" title="Paste a playit.gg, tunnel, or custom server URL">Custom</button>
+              </div>
+              <input class="coop-input" id="coopCustomUrlInput" type="text" placeholder="Server URL (e.g. https://your-app.onrender.com)" aria-label="Custom server URL" style="display:none;" />
               <div class="coop-row">
                 <input class="coop-input" id="coopNameInput" type="text" maxlength="16" placeholder="Callsign" aria-label="Player callsign" />
                 <button class="coop-btn primary" id="coopHostBtn" type="button">Host</button>

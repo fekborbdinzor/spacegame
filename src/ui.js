@@ -28,14 +28,31 @@ function syncCoopUI() {
   const joinBtn = document.getElementById('coopJoinBtn');
   const codeInput = document.getElementById('coopCodeInput');
   const nameInput = document.getElementById('coopNameInput');
+  const customUrlInput = document.getElementById('coopCustomUrlInput');
+  const modeTabs = document.getElementById('coopModeTabs');
   const hudBtn = document.getElementById('coopHudBtn');
   const hudText = document.getElementById('coopHudText');
 
   if (nameInput && document.activeElement !== nameInput && nameInput.value !== netState.callsign) {
     nameInput.value = netState.callsign;
   }
+  if (customUrlInput && document.activeElement !== customUrlInput && customUrlInput.value !== (netState.customServerUrl || '')) {
+    customUrlInput.value = netState.customServerUrl || '';
+  }
 
   const inRoom = isMultiplayer();
+  const activeMode = netState.connMode || 'local';
+  if (modeTabs) {
+    modeTabs.querySelectorAll('.coop-mode-btn').forEach((btn) => {
+      const on = btn.dataset.connMode === activeMode;
+      btn.classList.toggle('active', on);
+      btn.setAttribute('aria-selected', on ? 'true' : 'false');
+      btn.disabled = inRoom;
+    });
+  }
+  if (customUrlInput) {
+    customUrlInput.style.display = (!inRoom && activeMode === 'custom') ? '' : 'none';
+  }
   const count = inRoom ? Math.max(1, netState.peers.length) : 0;
 
   if (statusEl) {

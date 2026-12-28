@@ -1,0 +1,13 @@
+{
+  "name": "ss-marigold",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "FTL-inspired co-op spaceship hangout game (zero-dependency Node.js + WebSocket server)",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

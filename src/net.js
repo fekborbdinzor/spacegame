@@ -1,5 +1,5 @@
 // Zero-dependency WebSocket co-op client (host-authoritative room relay).
-import { RACES, SHIP_GRID, sysKeys } from './config.js';
+import { RACES, SHIP_GRID, ONLINE_SERVER_URL, sysKeys } from './config.js';
 import { state, shipDoors, asteroidField, gameSettings } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
@@ -7,6 +7,51 @@ const CREW_SEND_INTERVAL = 0.05;     // 20 Hz local crew pose updates
 const SNAPSHOT_SEND_INTERVAL = 0.085; // ~12 Hz host ship state snapshots
 const ASTEROID_SEND_INTERVAL = 0.16;  // ~6 Hz host nearby asteroid & turret pulse sync
 const STORAGE_NAME_KEY = 'ss_marigold_callsign';
+const STORAGE_CONN_MODE_KEY = 'ss_marigold_conn_mode';
+const STORAGE_CUSTOM_URL_KEY = 'ss_marigold_custom_url';
+
+function loadConnMode() {
+  try {
+    const m = localStorage.getItem(STORAGE_CONN_MODE_KEY);
+    if (m === 'local' || m === 'online' || m === 'custom') return m;
+  } catch {}
+  return 'local';
+}
+
+function loadCustomServerUrl() {
+  try {
+    return String(localStorage.getItem(STORAGE_CUSTOM_URL_KEY) || '').trim();
+  } catch {}
+  return '';
+}
+
+export function setConnMode(mode) {
+  const clean = (mode === 'online' || mode === 'custom') ? mode : 'local';
+  if (netState.connMode === clean) return clean;
+  if (isMultiplayer()) leaveRoom();
+  else if (ws) {
+    try { ws.close(); } catch {}
+    ws = null;
+  }
+  netState.connMode = clean;
+  netState.error = '';
+  try { localStorage.setItem(STORAGE_CONN_MODE_KEY, clean); } catch {}
+  notifyLobby();
+  return clean;
+}
+
+export function setCustomServerUrl(raw) {
+  const clean = String(raw || '').trim().replace(/\/+$/, '');
+  netState.customServerUrl = clean;
+  try { localStorage.setItem(STORAGE_CUSTOM_URL_KEY, clean); } catch {}
+  if (netState.connMode === 'custom' && ws) {
+    try { ws.close(); } catch {}
+    ws = null;
+  }
+  netState.error = '';
+  notifyLobby();
+  return clean;
+}
 
 function loadSavedCallsign() {
   try {
@@ -30,6 +75,8 @@ export function saveCallsign(name) {
 export const netState = {
   connected: false,
   connecting: false,
+  connMode: loadConnMode(),            // 'local' | 'online' | 'custom'
+  customServerUrl: loadCustomServerUrl(),
   role: 'solo',         // 'solo' | 'host' | 'guest'
   code: '',
   playerId: null,
@@ -122,9 +169,46 @@ export function pushLocalDeckPing(x, y, name, race = 'human') {
   if (netState.deckPings.length > 12) netState.deckPings.shift();
 }
 
-function wsUrl() {
+function normalizeToWsUrl(rawUrl) {
+  let s = String(rawUrl || '').trim().replace(/\/+$/, '');
+  if (!s) return null;
+  if (/^wss?:\/\//i.test(s)) {
+    return /\/ws$/i.test(s) ? s : `${s}/ws`;
+  }
+  if (/^https?:\/\//i.test(s)) {
+    return s.replace(/^http/i, 'ws') + (/\/ws$/i.test(s) ? '' : '/ws');
+  }
+  // Allow bare hostname or host:port (assume wss:// for public domains, ws:// for localhost/LAN IPs)
+  const isLocal = /^(localhost|127\.0\.0\.1|10\.|192\.168\.|172\.(1[6-9]|2\d|3[01])\.)/i.test(s);
+  return `${isLocal ? 'ws' : 'wss'}://${s}/ws`;
+}
+
+export function getActiveWsEndpoint() {
+  if (netState.connMode === 'online') {
+    return {
+      url: normalizeToWsUrl(ONLINE_SERVER_URL),
+      label: ONLINE_SERVER_URL ? 'Online (Render)' : 'Online (not configured yet)',
+      missing: !ONLINE_SERVER_URL
+    };
+  }
+  if (netState.connMode === 'custom') {
+    const u = normalizeToWsUrl(netState.customServerUrl);
+    return {
+      url: u,
+      label: u ? 'Custom server' : 'Custom (enter URL)',
+      missing: !u
+    };
+  }
   const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
-  return `${proto}//${location.host}/ws`;
+  return {
+    url: `${proto}//${location.host}/ws`,
+    label: 'Local / Same host',
+    missing: false
+  };
+}
+
+function wsUrl() {
+  return getActiveWsEndpoint().url;
 }
 
 function sendRaw(obj) {
@@ -138,6 +222,16 @@ function sendRaw(obj) {
 }
 
 function ensureSocket(onOpenAction) {
+  const ep = getActiveWsEndpoint();
+  if (!ep.url) {
+    netState.connecting = false;
+    netState.error = netState.connMode === 'online'
+      ? 'No online server URL set yet — paste one in Custom or deploy to Render!'
+      : 'Enter a server URL first (e.g. https://your-app.onrender.com).';
+    netState.status = '';
+    notifyLobby();
+    return;
+  }
   if (ws && ws.readyState === WebSocket.OPEN) {
     if (onOpenAction) onOpenAction();
     return;
@@ -151,10 +245,10 @@ function ensureSocket(onOpenAction) {
   notifyLobby();
 
   try {
-    ws = new WebSocket(wsUrl());
+    ws = new WebSocket(ep.url);
   } catch {
     netState.connecting = false;
-    netState.error = 'WebSocket unavailable — open via start.bat.';
+    netState.error = `Invalid server address: ${ep.url}`;
     netState.status = '';
     notifyLobby();
     return;

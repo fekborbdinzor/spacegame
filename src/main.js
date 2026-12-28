@@ -9,7 +9,7 @@ import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
-import { netState, isGuest, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
+import { netState, isGuest, setConnMode, setCustomServerUrl, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -408,12 +408,25 @@ canvas.addEventListener('contextmenu', (e) => {
 });
 
 const coopNameInput = document.getElementById('coopNameInput');
+const coopCustomUrlInput = document.getElementById('coopCustomUrlInput');
 const coopCodeInput = document.getElementById('coopCodeInput');
 const coopHostBtn = document.getElementById('coopHostBtn');
 const coopJoinBtn = document.getElementById('coopJoinBtn');
 const coopCopyBtn = document.getElementById('coopCopyBtn');
 const coopLeaveBtn = document.getElementById('coopLeaveBtn');
 const coopHudBtn = document.getElementById('coopHudBtn');
+
+document.querySelectorAll('.coop-mode-btn').forEach((btn) => {
+  btn.addEventListener('click', () => {
+    const mode = btn.dataset.connMode;
+    AudioEngine.playClick();
+    setConnMode(mode);
+  });
+});
+if (coopCustomUrlInput) {
+  coopCustomUrlInput.value = netState.customServerUrl || '';
+  coopCustomUrlInput.addEventListener('input', () => setCustomServerUrl(coopCustomUrlInput.value));
+}
 
 if (coopNameInput) {
   coopNameInput.value = netState.callsign;

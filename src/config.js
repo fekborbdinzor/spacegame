@@ -379,7 +379,13 @@ const ZOOM_MIN = CONFIG.zoomMin;
 const ZOOM_MAX = CONFIG.zoomMax;
 const ZOOM_STEP = CONFIG.zoomStep;
 
+/* ---------- MULTIPLAYER SERVER CONFIG (Node-compatible) ---------- */
+// Once deployed to Render/Railway/Fly.io, paste your permanent https:// URL here.
+// Leave empty ('') until then; players can also pick "Custom" in the Co-op panel.
+const ONLINE_SERVER_URL = '';
+
 export {
+  ONLINE_SERVER_URL,
   CONFIG,
   BASE_POWER_BUDGET,
   MAX_SYS_PIPS,
