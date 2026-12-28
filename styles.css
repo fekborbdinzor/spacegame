@@ -622,7 +622,7 @@ canvas#gameCanvas.map-cursor {
 
 .modal-card {
   width: 100%;
-  max-width: 440px;
+  max-width: 500px;
   background: linear-gradient(180deg, #1d2331, #141923);
   border: 1px solid var(--border-brass);
   border-radius: 16px;
@@ -3571,8 +3571,14 @@ body.map-open .log-overlay {
 
 .race-grid {
   display: grid;
-  grid-template-columns: repeat(4, 1fr);
+  grid-template-columns: repeat(5, 1fr);
   gap: 6px;
+}
+
+@media (max-width: 480px) {
+  .race-grid {
+    grid-template-columns: repeat(3, 1fr);
+  }
 }
 
 .race-btn {
@@ -3626,4 +3632,10 @@ body.map-open .log-overlay {
   border-color: #ff9d57;
   background: rgba(58, 34, 24, 0.9);
   box-shadow: 0 0 0 1px rgba(255, 157, 87, 0.35);
+}
+
+.race-btn[data-race="chitin"].active {
+  border-color: #e08d58;
+  background: rgba(56, 32, 22, 0.9);
+  box-shadow: 0 0 0 1px rgba(224, 141, 88, 0.35);
 }

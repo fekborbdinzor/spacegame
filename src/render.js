@@ -3012,6 +3012,167 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.arc(4.2, -2.5, 0.55, 0, Math.PI * 2);
     ctx.arc(4.2, 2.5, 0.55, 0, Math.PI * 2);
     ctx.fill();
+  } else if (raceId === 'chitin') {
+    // Top-down Chitin (ant-like bug race): segmented abdomen, swept wings, armored thorax, menacing curved mandibles
+    const chOutline = '#1e100a';
+    const legSwing = isWalkingAnim ? stride * 2.8 : 0;
+    const jawSnap = isWalkingAnim ? Math.abs(stride) * 0.14 : (Math.sin(nowSec * 2.2) * 0.04 + 0.04);
+
+    // Subtle skittering insect legs (back & mid pairs peeking out during walk)
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 2.6;
+    ctx.lineCap = 'round';
+    ctx.beginPath();
+    // Rear pair
+    ctx.moveTo(-4.5, -5.0); ctx.lineTo(-7.8 - legSwing * 0.7, -9.8);
+    ctx.moveTo(-4.5,  5.0); ctx.lineTo(-7.8 + legSwing * 0.7,  9.8);
+    // Mid pair
+    ctx.moveTo(-0.5, -5.8); ctx.lineTo(0.8 + legSwing * 0.9, -11.4);
+    ctx.moveTo(-0.5,  5.8); ctx.lineTo(0.8 - legSwing * 0.9,  11.4);
+    ctx.stroke();
+    ctx.strokeStyle = '#6e3722';
+    ctx.lineWidth = 1.3;
+    ctx.stroke();
+
+    // Segmented ant abdomen trailing behind (-X)
+    ctx.fillStyle = '#733822';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.ellipse(-7.8, 0, 5.2, 4.1, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Abdomen chitin segment stripes
+    ctx.strokeStyle = 'rgba(218, 148, 88, 0.55)';
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.arc(-6.6, 0, 3.6, 2.2, Math.PI * 2 - 2.2);
+    ctx.moveTo(-9.2, -3.4); ctx.quadraticCurveTo(-8.2, 0, -9.2, 3.4);
+    ctx.stroke();
+
+    // Swept-back translucent smoky bronze-teal wings (echoing the mothkin silhouette)
+    ctx.fillStyle = 'rgba(196, 178, 146, 0.50)';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(-2.4, -3.2);
+    ctx.bezierCurveTo(-7.5, -13.2, -13.8, -11.2, -12.4, -2.6);
+    ctx.quadraticCurveTo(-8.0, -1.0, -2.4, -2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.beginPath();
+    ctx.moveTo(-2.4, 3.2);
+    ctx.bezierCurveTo(-7.5, 13.2, -13.8, 11.2, -12.4, 2.6);
+    ctx.quadraticCurveTo(-8.0, 1.0, -2.4, 2.2);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Subtle teal eye-spots on wings
+    ctx.fillStyle = 'rgba(88, 192, 174, 0.65)';
+    ctx.beginPath();
+    ctx.arc(-9.0, -6.2, 1.4, 0, Math.PI * 2);
+    ctx.arc(-9.0,  6.2, 1.4, 0, Math.PI * 2);
+    ctx.fill();
+
+    // Forearms / raptorial front limbs reaching forward (+X)
+    ctx.fillStyle = '#9c5232';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.2;
+    roundedRect(-0.2 + reachLeft * 0.45, -9.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.4, 1.6);
+    ctx.fill(); ctx.stroke();
+    roundedRect(-0.2 + reachRight * 0.45, 6.4, 7.2 + Math.max(0, reachRight * 0.55), 3.4, 1.6);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#361c12';
+    ctx.beginPath();
+    ctx.arc(7.0 + reachLeft, -8.1, 1.8, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(7.0 + reachRight, 8.1, 1.8, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    if (isOperating) {
+      ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
+      ctx.beginPath();
+      ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Narrow armored chitin thorax
+    ctx.fillStyle = '#b36139';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.ellipse(-1.2, 0, 4.8, 6.4, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+
+    // Menacing curved mandibles / jaws protruding forward from the head (+X)
+    ctx.save();
+    ctx.translate(4.8, 0);
+    // Left mandible
+    ctx.save();
+    ctx.rotate(-jawSnap);
+    ctx.fillStyle = '#3b1d12';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, -3.2);
+    ctx.quadraticCurveTo(4.8, -5.8, 6.8, -1.5);
+    ctx.quadraticCurveTo(4.2, -3.0, 1.0, -1.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Sharp inner mandible tooth
+    ctx.fillStyle = '#e8d5ba';
+    ctx.beginPath();
+    ctx.moveTo(3.4, -3.2); ctx.lineTo(4.6, -2.0); ctx.lineTo(4.1, -3.5); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    // Right mandible
+    ctx.save();
+    ctx.rotate(jawSnap);
+    ctx.fillStyle = '#3b1d12';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.1;
+    ctx.beginPath();
+    ctx.moveTo(0, 3.2);
+    ctx.quadraticCurveTo(4.8, 5.8, 6.8, 1.5);
+    ctx.quadraticCurveTo(4.2, 3.0, 1.0, 1.6);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#e8d5ba';
+    ctx.beginPath();
+    ctx.moveTo(3.4, 3.2); ctx.lineTo(4.6, 2.0); ctx.lineTo(4.1, 3.5); ctx.closePath();
+    ctx.fill();
+    ctx.restore();
+    ctx.restore();
+
+    // Armored ant head capsule + glossy dark compound eyes
+    ctx.fillStyle = '#c47244';
+    ctx.strokeStyle = chOutline;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.ellipse(3.0, 0, 4.4, 4.8, 0, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+    // Specular head sheen
+    ctx.fillStyle = 'rgba(255, 224, 186, 0.34)';
+    ctx.beginPath();
+    ctx.ellipse(1.8, -1.5, 2.0, 1.1, -0.4, 0, Math.PI * 2);
+    ctx.fill();
+    // Glossy compound eyes
+    ctx.fillStyle = '#171216';
+    ctx.beginPath();
+    ctx.ellipse(4.8, -3.1, 1.7, 1.2, 0.35, 0, Math.PI * 2);
+    ctx.ellipse(4.8,  3.1, 1.7, 1.2, -0.35, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(242, 180, 90, 0.65)';
+    ctx.beginPath();
+    ctx.arc(5.1, -3.3, 0.5, 0, Math.PI * 2);
+    ctx.arc(5.1,  2.9, 0.5, 0, Math.PI * 2);
+    ctx.fill();
   } else {
   // Human: top-down cream-helmet / mustard-jumpsuit astronaut
   // Subtle alternating boot toes peeking out beneath shoulders while walking

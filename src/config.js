@@ -320,6 +320,18 @@ const RACES = {
     blasterDmgMult: 0.5,
     maxHpMult: 1.5,
     tagline: 'Heavy rock tank · slower · halves blaster dmg'
+  },
+  chitin: {
+    id: 'chitin',
+    name: 'Chitin',
+    speedMult: 1.25,
+    ignorePropCollisions: false,
+    ionVulnerable: false,
+    contactDamagePerSec: 0,
+    blasterDmgMult: 1.15,
+    maxHpMult: 0.85,
+    meleeDmgMult: 1.5,
+    tagline: 'Fast bug · menacing jaws · stronger melee'
   }
 };
 
