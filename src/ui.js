@@ -246,9 +246,26 @@ function syncSettingsUI() {
   const ffBtn = document.getElementById('friendlyFireToggle');
   if (ffBtn) {
     const on = !!gameSettings.friendlyFire;
+    const lockedInGame = !!(state && state.mode !== 'title');
+    const guestLocked = isGuest();
+    const disabled = lockedInGame || guestLocked;
     ffBtn.textContent = on ? 'ON' : 'OFF';
     ffBtn.classList.toggle('active', on);
+    ffBtn.disabled = disabled;
     ffBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+    ffBtn.title = guestLocked
+      ? 'Set by host before launch'
+      : lockedInGame
+        ? 'Locked once the game starts'
+        : 'Toggle Friendly Fire before starting';
+    const ffDesc = ffBtn.closest('.setting-row')?.querySelector('.setting-desc');
+    if (ffDesc) {
+      ffDesc.textContent = guestLocked
+        ? 'Set by host before launch (cannot be changed in game)'
+        : lockedInGame
+          ? 'Locked while in game — blaster bolts damage ship systems & crew'
+          : 'Blaster bolts damage ship systems (and crew on the same ship)';
+    }
   }
   const audBtn = document.getElementById('modalAudioToggle');
   if (audBtn) {
@@ -265,6 +282,7 @@ function togglePause() {
     state.mode = 'paused';
     AudioEngine.silenceBoosters(0.06);
     ui.pauseBtn.textContent = '▶ Resume';
+    syncSettingsUI();
     showModal('', 'Paused', '', 'Resume', false, true);
   } else if (state.mode === 'paused') {
     state.mode = 'playing';

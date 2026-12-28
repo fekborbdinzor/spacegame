@@ -3540,6 +3540,11 @@ body.map-open .log-overlay {
   color: #b7f5ea;
 }
 
+.setting-toggle:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
 #friendlyFireToggle.active {
   border-color: var(--accent-coral);
   background: rgba(238, 111, 87, 0.22);

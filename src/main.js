@@ -9,7 +9,7 @@ import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
-import { netState, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
+import { netState, isGuest, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -167,6 +167,7 @@ ui.audioBtn.addEventListener('click', () => {
 const friendlyFireToggle = document.getElementById('friendlyFireToggle');
 if (friendlyFireToggle) {
   friendlyFireToggle.addEventListener('click', () => {
+    if ((state && state.mode !== 'title') || isGuest()) return;
     gameSettings.friendlyFire = !gameSettings.friendlyFire;
     AudioEngine.playClick();
     syncSettingsUI();
@@ -192,7 +193,7 @@ document.querySelectorAll('.race-btn').forEach((btn) => {
 
 /* ---------- CO-OP LOBBY CONTROLS ---------- */
 registerNetCallbacks({
-  onLobbyChange: () => syncCoopUI(),
+  onLobbyChange: () => syncSettingsUI(),
   onSettingsSync: () => syncSettingsUI(),
   onLog: (msg, kind) => addLog(msg, kind),
   onRemoteStart: (seed) => {
