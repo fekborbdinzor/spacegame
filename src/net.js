@@ -1,0 +1,625 @@
+// Zero-dependency WebSocket co-op client (host-authoritative room relay).
+import { RACES, SHIP_GRID, sysKeys } from './config.js';
+import { state, shipDoors, gameSettings } from './state.js';
+import { getEquippedItem } from './inventory.js';
+
+const CREW_SEND_INTERVAL = 0.05;     // 20 Hz local crew pose updates
+const SNAPSHOT_SEND_INTERVAL = 0.085; // ~12 Hz host ship state snapshots
+const STORAGE_NAME_KEY = 'ss_marigold_callsign';
+
+function loadSavedCallsign() {
+  try {
+    const saved = localStorage.getItem(STORAGE_NAME_KEY);
+    if (saved && saved.trim()) return saved.trim().slice(0, 16);
+  } catch {}
+  return `Crew${Math.floor(Math.random() * 90 + 10)}`;
+}
+
+export function saveCallsign(name) {
+  const clean = String(name || '').replace(/[\r\n\t<>]/g, '').trim().slice(0, 16);
+  netState.callsign = clean || netState.callsign || 'Crew';
+  try { localStorage.setItem(STORAGE_NAME_KEY, netState.callsign); } catch {}
+  if (isConnected() && isMultiplayer()) {
+    sendRaw({ type: 'profile_update', name: netState.callsign, race: gameSettings.race || 'human' });
+  }
+  notifyLobby();
+  return netState.callsign;
+}
+
+export const netState = {
+  connected: false,
+  connecting: false,
+  role: 'solo',         // 'solo' | 'host' | 'guest'
+  code: '',
+  playerId: null,
+  callsign: loadSavedCallsign(),
+  error: '',
+  status: '',
+  peers: [],            // roster summary [{ id, name, race, isHost }]
+  remoteCrew: new Map() // id -> interpolated peer render object
+};
+
+let ws = null;
+let pendingAction = null;
+let crewSendAccum = 0;
+let snapSendAccum = 0;
+let lastCrewSig = '';
+
+const callbacks = {
+  onLobbyChange: null,
+  onRemoteStart: null,
+  onRemoteBolt: null,
+  onLog: null,
+  onSettingsSync: null
+};
+
+export function registerNetCallbacks(cbs) {
+  Object.assign(callbacks, cbs);
+}
+
+function notifyLobby() {
+  if (typeof callbacks.onLobbyChange === 'function') callbacks.onLobbyChange(netState);
+}
+
+function logNet(msg, kind = 'cozy') {
+  if (typeof callbacks.onLog === 'function' && state && state.mode === 'playing') {
+    callbacks.onLog(msg, kind);
+  }
+}
+
+export function isConnected() {
+  return !!(ws && ws.readyState === WebSocket.OPEN);
+}
+
+export function isMultiplayer() {
+  return netState.role === 'host' || netState.role === 'guest';
+}
+
+export function isHost() {
+  return netState.role === 'host';
+}
+
+export function isGuest() {
+  return netState.role === 'guest';
+}
+
+export function getRemoteCrewList() {
+  return Array.from(netState.remoteCrew.values());
+}
+
+function wsUrl() {
+  const proto = location.protocol === 'https:' ? 'wss:' : 'ws:';
+  return `${proto}//${location.host}/ws`;
+}
+
+function sendRaw(obj) {
+  if (!ws || ws.readyState !== WebSocket.OPEN) return false;
+  try {
+    ws.send(JSON.stringify(obj));
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+function ensureSocket(onOpenAction) {
+  if (ws && ws.readyState === WebSocket.OPEN) {
+    if (onOpenAction) onOpenAction();
+    return;
+  }
+  pendingAction = onOpenAction || null;
+  if (ws && ws.readyState === WebSocket.CONNECTING) return;
+
+  netState.connecting = true;
+  netState.error = '';
+  netState.status = 'Connecting…';
+  notifyLobby();
+
+  try {
+    ws = new WebSocket(wsUrl());
+  } catch {
+    netState.connecting = false;
+    netState.error = 'WebSocket unavailable — open via start.bat.';
+    netState.status = '';
+    notifyLobby();
+    return;
+  }
+
+  ws.addEventListener('open', () => {
+    netState.connected = true;
+    netState.connecting = false;
+    netState.error = '';
+    netState.status = '';
+    const act = pendingAction;
+    pendingAction = null;
+    if (act) act();
+    notifyLobby();
+  });
+
+  ws.addEventListener('message', (ev) => {
+    let msg = null;
+    try { msg = JSON.parse(String(ev.data)); } catch { return; }
+    handleServerMessage(msg);
+  });
+
+  ws.addEventListener('close', () => {
+    const wasInRoom = isMultiplayer();
+    ws = null;
+    netState.connected = false;
+    netState.connecting = false;
+    if (wasInRoom) {
+      netState.role = 'solo';
+      netState.code = '';
+      netState.playerId = null;
+      netState.peers = [];
+      netState.remoteCrew.clear();
+      netState.error = 'Disconnected from co-op server.';
+      netState.status = '';
+      logNet('Co-op connection lost — back in solo mode.', 'warn');
+    }
+    notifyLobby();
+  });
+
+  ws.addEventListener('error', () => {
+    netState.error = 'Could not reach co-op server (run start.bat).';
+    netState.status = '';
+    notifyLobby();
+  });
+}
+
+function defaultSpawnForPeer(id, name, race) {
+  return {
+    id,
+    name: name || 'Crew',
+    race: RACES[race] ? race : 'human',
+    x: SHIP_GRID.originX + 7.2 * SHIP_GRID.tileW,
+    y: SHIP_GRID.originY + 1.0 * SHIP_GRID.tileH,
+    tx: SHIP_GRID.originX + 7.2 * SHIP_GRID.tileW,
+    ty: SHIP_GRID.originY + 1.0 * SHIP_GRID.tileH,
+    facingRad: 0,
+    tfacing: 0,
+    walkCycle: 0,
+    moving: false,
+    stationed: false,
+    stationPropId: null,
+    crewState: 'idle',
+    equippedId: null,
+    blasterRecoil: 0,
+    blasterFlash: 0,
+    wrenchActive: false,
+    wrenchSwing: 0,
+    hasUpdate: false
+  };
+}
+
+function syncPeersMap(peers) {
+  netState.peers = Array.isArray(peers) ? peers : [];
+  const alive = new Set();
+  for (const p of netState.peers) {
+    if (!p || p.id === netState.playerId) continue;
+    alive.add(p.id);
+    const existing = netState.remoteCrew.get(p.id);
+    if (existing) {
+      existing.name = p.name || existing.name;
+      if (RACES[p.race]) existing.race = p.race;
+    } else {
+      netState.remoteCrew.set(p.id, defaultSpawnForPeer(p.id, p.name, p.race));
+    }
+  }
+  for (const id of Array.from(netState.remoteCrew.keys())) {
+    if (!alive.has(id)) netState.remoteCrew.delete(id);
+  }
+}
+
+function handleServerMessage(msg) {
+  if (!msg || typeof msg !== 'object') return;
+  switch (msg.type) {
+    case 'error_msg':
+      netState.error = msg.message || 'Server error.';
+      netState.status = '';
+      notifyLobby();
+      break;
+
+    case 'room_joined':
+      netState.role = msg.role === 'host' ? 'host' : 'guest';
+      netState.code = msg.code || '';
+      netState.playerId = msg.playerId || null;
+      netState.error = '';
+      netState.status = netState.role === 'host'
+        ? `Hosting room ${netState.code}`
+        : `Joined room ${netState.code}`;
+      netState.remoteCrew.clear();
+      syncPeersMap(msg.peers);
+      lastCrewSig = '';
+      sendCrewUpdateNow();
+      if (netState.role === 'host') {
+        sendShipSnapshotNow();
+      } else if (msg.started && state && state.mode === 'title' && typeof callbacks.onRemoteStart === 'function') {
+        callbacks.onRemoteStart();
+      }
+      logNet(
+        netState.role === 'host'
+          ? `Co-op room ${netState.code} open — share this code with crewmates.`
+          : `Joined co-op room ${netState.code}.`,
+        'ok'
+      );
+      notifyLobby();
+      break;
+
+    case 'room_left':
+      netState.role = 'solo';
+      netState.code = '';
+      netState.playerId = null;
+      netState.peers = [];
+      netState.remoteCrew.clear();
+      netState.error = '';
+      netState.status = '';
+      notifyLobby();
+      break;
+
+    case 'room_closed':
+      netState.role = 'solo';
+      netState.code = '';
+      netState.playerId = null;
+      netState.peers = [];
+      netState.remoteCrew.clear();
+      netState.error = msg.reason || 'Host closed the room.';
+      netState.status = '';
+      logNet(netState.error + ' Returned to solo.', 'warn');
+      notifyLobby();
+      break;
+
+    case 'peer_joined':
+      syncPeersMap(msg.peers);
+      if (msg.peer) {
+        logNet(`${msg.peer.name} came aboard (${RACES[msg.peer.race]?.label || 'Crew'}).`, 'ok');
+      }
+      // Push immediate pose & snapshot so the newcomer sees everyone instantly
+      lastCrewSig = '';
+      sendCrewUpdateNow();
+      if (isHost()) sendShipSnapshotNow();
+      notifyLobby();
+      break;
+
+    case 'peer_left':
+      syncPeersMap(msg.peers);
+      if (msg.name) logNet(`${msg.name} left the ship.`, 'cozy');
+      notifyLobby();
+      break;
+
+    case 'peers_update':
+      syncPeersMap(msg.peers);
+      notifyLobby();
+      break;
+
+    case 'crew_update': {
+      const id = msg.from;
+      const d = msg.data;
+      if (!id || id === netState.playerId || !d) return;
+      let peer = netState.remoteCrew.get(id);
+      if (!peer) {
+        peer = defaultSpawnForPeer(id, msg.name, msg.race);
+        netState.remoteCrew.set(id, peer);
+      }
+      if (msg.name) peer.name = msg.name;
+      if (RACES[msg.race]) peer.race = msg.race;
+      else if (RACES[d.race]) peer.race = d.race;
+      const nx = Number(d.x);
+      const ny = Number(d.y);
+      if (Number.isFinite(nx) && Number.isFinite(ny)) {
+        if (!peer.hasUpdate) {
+          peer.x = nx;
+          peer.y = ny;
+          peer.facingRad = Number(d.f) || 0;
+          peer.hasUpdate = true;
+        }
+        peer.tx = nx;
+        peer.ty = ny;
+      }
+      if (Number.isFinite(Number(d.f))) peer.tfacing = Number(d.f);
+      peer.moving = !!d.mv;
+      if (Number.isFinite(Number(d.wc))) {
+        if (peer.moving) peer.walkCycle = Number(d.wc);
+        else peer.walkCycle = 0;
+      }
+      peer.stationed = !!d.st;
+      peer.stationPropId = d.sp || null;
+      peer.crewState = d.cs || 'idle';
+      peer.equippedId = d.eq || null;
+      peer.blasterRecoil = Number(d.br) || 0;
+      peer.blasterFlash = Number(d.bf) || 0;
+      peer.wrenchActive = !!d.wa;
+      peer.wrenchSwing = Number(d.ws) || 0;
+      break;
+    }
+
+    case 'ship_snapshot':
+      if (isGuest() && msg.data) applyShipSnapshot(msg.data);
+      break;
+
+    case 'game_event':
+      handleGameEvent(msg.from, msg.event, msg.data);
+      break;
+  }
+}
+
+function handleGameEvent(fromId, event, data) {
+  if (event === 'start_game') {
+    if (isGuest() && typeof callbacks.onRemoteStart === 'function') {
+      callbacks.onRemoteStart();
+    }
+    return;
+  }
+  if (event === 'blaster_bolt' && data && typeof callbacks.onRemoteBolt === 'function') {
+    callbacks.onRemoteBolt(data, fromId);
+  }
+}
+
+/* ---------- PUBLIC ROOM ACTIONS ---------- */
+export function hostRoom(callsign, race) {
+  const name = saveCallsign(callsign || netState.callsign);
+  const r = RACES[race] ? race : (gameSettings.race || 'human');
+  ensureSocket(() => {
+    sendRaw({
+      type: 'create_room',
+      name,
+      race: r,
+      started: !!(state && state.mode === 'playing')
+    });
+  });
+}
+
+export function joinRoom(code, callsign, race) {
+  const cleanCode = String(code || '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
+  if (!cleanCode) {
+    netState.error = 'Enter a 4-character room code.';
+    notifyLobby();
+    return;
+  }
+  const name = saveCallsign(callsign || netState.callsign);
+  const r = RACES[race] ? race : (gameSettings.race || 'human');
+  ensureSocket(() => {
+    sendRaw({
+      type: 'join_room',
+      code: cleanCode,
+      name,
+      race: r
+    });
+  });
+}
+
+export function leaveRoom() {
+  if (ws && ws.readyState === WebSocket.OPEN && isMultiplayer()) {
+    sendRaw({ type: 'leave_room' });
+  }
+  netState.role = 'solo';
+  netState.code = '';
+  netState.playerId = null;
+  netState.peers = [];
+  netState.remoteCrew.clear();
+  netState.error = '';
+  netState.status = '';
+  notifyLobby();
+}
+
+export function notifyProfileChanged() {
+  if (!isMultiplayer() || !isConnected()) return;
+  sendRaw({
+    type: 'profile_update',
+    name: netState.callsign,
+    race: gameSettings.race || 'human'
+  });
+  sendCrewUpdateNow();
+}
+
+export function notifyHostGameStarted() {
+  if (!isHost() || !isConnected()) return;
+  sendRaw({ type: 'game_event', event: 'start_game', data: {} });
+  sendShipSnapshotNow();
+}
+
+export function broadcastBlasterBolt(bolt) {
+  if (!isMultiplayer() || !isConnected() || !bolt) return;
+  sendRaw({
+    type: 'game_event',
+    event: 'blaster_bolt',
+    data: {
+      nx: bolt.nx,
+      ny: bolt.ny,
+      vx: bolt.vx,
+      vy: bolt.vy,
+      ang: bolt.ang,
+      life: bolt.life
+    }
+  });
+}
+
+/* ---------- CREW & SHIP SYNC ---------- */
+function buildCrewPayload() {
+  if (!state || !state.crew) return null;
+  const c = state.crew;
+  const eq = getEquippedItem();
+  const wc = Number(c.walkCycle) || 0;
+  return {
+    x: Math.round(c.x * 10000) / 10000,
+    y: Math.round(c.y * 10000) / 10000,
+    f: Math.round((Number(c.facingRad) || 0) * 1000) / 1000,
+    wc: Math.round(wc * 100) / 100,
+    mv: wc > 0.001 && !state.stationed ? 1 : 0,
+    st: state.stationed ? 1 : 0,
+    sp: state.stationed ? (state.stationPropId || null) : null,
+    cs: c.state || 'idle',
+    eq: eq ? eq.id : null,
+    race: c.race || gameSettings.race || 'human',
+    br: Math.round((Number(state.blasterRecoil) || 0) * 100) / 100,
+    bf: Math.round((Number(state.blasterFlash) || 0) * 100) / 100,
+    wa: state.wrenchActive ? 1 : 0,
+    ws: Math.round((Number(state.wrenchSwing) || 0) * 100) / 100
+  };
+}
+
+export function sendCrewUpdateNow() {
+  if (!isMultiplayer() || !isConnected() || !state || !state.crew) return;
+  const payload = buildCrewPayload();
+  if (!payload) return;
+  const sig = JSON.stringify(payload);
+  lastCrewSig = sig;
+  sendRaw({
+    type: 'crew_update',
+    name: netState.callsign,
+    race: payload.race,
+    data: payload
+  });
+}
+
+function buildShipSnapshot() {
+  if (!state) return null;
+  const systems = {};
+  for (const k of sysKeys) {
+    const s = state.systems[k];
+    if (!s) continue;
+    systems[k] = {
+      p: s.power,
+      m: Math.round((Number(s.maint) || 0) * 10) / 10,
+      f: s.fault || null,
+      r: Math.round((Number(s.repair) || 0) * 100) / 100
+    };
+  }
+  const doors = shipDoors.map((d) => ({
+    id: d.id,
+    o: Math.round((Number(d.open) || 0) * 100) / 100,
+    hp: Math.round((Number(d.hp) || 0) * 10) / 10,
+    b: d.broken ? 1 : 0
+  }));
+  return {
+    mode: state.mode,
+    hull: Math.round((Number(state.hull) || 0) * 10) / 10,
+    shd: Math.round((Number(state.shieldHp) || 0) * 10) / 10,
+    comp: state.components,
+    temp: Math.round((Number(state.temp) || 22) * 10) / 10,
+    thr: Math.round((Number(state.throttle) || 0) * 10) / 10,
+    str: Math.round((Number(state.helmSteer) || 0) * 10) / 10,
+    hdg: Math.round((Number(state.heading) || 0) * 1000) / 1000,
+    sx: Math.round((Number(state.shipX) || 0) * 1000) / 1000,
+    sy: Math.round((Number(state.shipY) || 0) * 1000) / 1000,
+    vx: Math.round((Number(state.vx) || 0) * 1000) / 1000,
+    vy: Math.round((Number(state.vy) || 0) * 1000) / 1000,
+    vel: Math.round((Number(state.velocity) || 0) * 1000) / 1000,
+    oc: state.overcharge ? 1 : 0,
+    ta: Math.round((Number(state.turretAngleRad) || 0) * 1000) / 1000,
+    wh: Math.round((Number(state.weaponHeat) || 0) * 10) / 10,
+    wo: state.weaponsOverheated ? 1 : 0,
+    ff: gameSettings.friendlyFire ? 1 : 0,
+    sys: systems,
+    doors
+  };
+}
+
+export function sendShipSnapshotNow() {
+  if (!isHost() || !isConnected() || !state) return;
+  const snap = buildShipSnapshot();
+  if (!snap) return;
+  sendRaw({ type: 'ship_snapshot', data: snap });
+}
+
+function applyShipSnapshot(d) {
+  if (!state || !d) return;
+  if (d.mode === 'playing' && state.mode === 'title' && typeof callbacks.onRemoteStart === 'function') {
+    callbacks.onRemoteStart();
+  }
+  state.hull = Number.isFinite(d.hull) ? d.hull : state.hull;
+  state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;
+  state.components = Number.isFinite(d.comp) ? d.comp : state.components;
+  state.temp = Number.isFinite(d.temp) ? d.temp : state.temp;
+  state.throttle = Number.isFinite(d.thr) ? d.thr : state.throttle;
+  state.helmSteer = Number.isFinite(d.str) ? d.str : state.helmSteer;
+  state.heading = Number.isFinite(d.hdg) ? d.hdg : state.heading;
+  state.shipX = Number.isFinite(d.sx) ? d.sx : state.shipX;
+  state.shipY = Number.isFinite(d.sy) ? d.sy : state.shipY;
+  state.vx = Number.isFinite(d.vx) ? d.vx : state.vx;
+  state.vy = Number.isFinite(d.vy) ? d.vy : state.vy;
+  state.velocity = Number.isFinite(d.vel) ? d.vel : state.velocity;
+  state.overcharge = !!d.oc;
+  state.turretAngleRad = Number.isFinite(d.ta) ? d.ta : state.turretAngleRad;
+  state.weaponHeat = Number.isFinite(d.wh) ? d.wh : state.weaponHeat;
+  state.weaponsOverheated = !!d.wo;
+
+  const nextFf = !!d.ff;
+  if (gameSettings.friendlyFire !== nextFf) {
+    gameSettings.friendlyFire = nextFf;
+    if (typeof callbacks.onSettingsSync === 'function') callbacks.onSettingsSync();
+  }
+
+  if (d.sys && state.systems) {
+    for (const k of sysKeys) {
+      const src = d.sys[k];
+      const dst = state.systems[k];
+      if (!src || !dst) continue;
+      dst.power = src.p;
+      dst.maint = src.m;
+      dst.fault = src.f || null;
+      dst.repair = src.r || 0;
+    }
+  }
+
+  if (Array.isArray(d.doors)) {
+    for (const sd of d.doors) {
+      const localDoor = shipDoors.find((ld) => ld.id === sd.id);
+      if (!localDoor) continue;
+      localDoor.hp = Number.isFinite(sd.hp) ? sd.hp : localDoor.hp;
+      localDoor.broken = !!sd.b;
+      if (localDoor.broken) localDoor.open = 1;
+    }
+  }
+}
+
+function shortestDiff(a, b) {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return d;
+}
+
+export function tickMultiplayer(dt) {
+  if (!isMultiplayer()) return;
+
+  // Smoothly interpolate all remote crewmates at full display framerate
+  const posAlpha = Math.min(1, dt * 16);
+  const rotAlpha = Math.min(1, dt * 18);
+  for (const peer of netState.remoteCrew.values()) {
+    peer.x += (peer.tx - peer.x) * posAlpha;
+    peer.y += (peer.ty - peer.y) * posAlpha;
+    peer.facingRad += shortestDiff(peer.facingRad, peer.tfacing) * rotAlpha;
+    if (peer.blasterRecoil > 0) peer.blasterRecoil = Math.max(0, peer.blasterRecoil - dt * 6);
+    if (peer.blasterFlash > 0) peer.blasterFlash = Math.max(0, peer.blasterFlash - dt * 10);
+    if (peer.wrenchActive) peer.wrenchSwing += dt * 14;
+  }
+
+  if (!isConnected()) return;
+
+  crewSendAccum += dt;
+  if (crewSendAccum >= CREW_SEND_INTERVAL) {
+    crewSendAccum = 0;
+    const payload = buildCrewPayload();
+    if (payload) {
+      const sig = JSON.stringify(payload);
+      if (sig !== lastCrewSig) {
+        lastCrewSig = sig;
+        sendRaw({
+          type: 'crew_update',
+          name: netState.callsign,
+          race: payload.race,
+          data: payload
+        });
+      }
+    }
+  }
+
+  if (isHost()) {
+    snapSendAccum += dt;
+    if (snapSendAccum >= SNAPSHOT_SEND_INTERVAL) {
+      snapSendAccum = 0;
+      sendShipSnapshotNow();
+    }
+  }
+}

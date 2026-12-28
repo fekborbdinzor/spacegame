@@ -7,6 +7,7 @@ import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
 import { makeInitialInventory, getEquippedItem } from './inventory.js';
+import { getRemoteCrewList } from './net.js';
 
 function makeShipDoors() {
   const maxHp = Number(CONFIG.doorMaxHp) || 100;
@@ -369,7 +370,16 @@ function updateShipDoors(dt) {
         break;
       }
     }
-    const shouldOpen = dist < 0.125 || onUpcomingPath;
+    let remoteNear = false;
+    const remotes = getRemoteCrewList();
+    for (let r = 0; r < remotes.length; r++) {
+      const p = remotes[r];
+      if (p && Math.hypot(p.x - d.nx, p.y - d.ny) < 0.125) {
+        remoteNear = true;
+        break;
+      }
+    }
+    const shouldOpen = dist < 0.125 || onUpcomingPath || remoteNear;
     if (shouldOpen) {
       if (d.open < 0.05 && !d.sounded) {
         d.sounded = true;

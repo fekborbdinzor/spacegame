@@ -6,6 +6,7 @@ import { getCrewRace, sensorsOnline, getEffectiveShieldPower, getEffectiveEngine
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
+import { getRemoteCrewList } from './net.js';
 
 function drawShipDoors(sx, sy, shipW, shipH) {
   for (let i = 0; i < shipDoors.length; i++) {
@@ -1746,7 +1747,8 @@ function render() {
   // Draw physical interactive consoles & machinery attached to exact grid tiles
   drawShipProps(sx, sy, shipW, shipH);
 
-  // Draw top-down crewmate walking / interacting
+  // Draw remote co-op crewmates first, then local crewmate cleanly on top
+  drawRemoteCrewmates(sx, sy, shipW, shipH, shipTextCounterRot);
   drawCrewmate(sx, sy, shipW, shipH);
 
   // Draw ship-local Pulse Blaster bolts inside cutaway frame
@@ -2707,6 +2709,32 @@ function drawShipProps(sx, sy, shipW, shipH) {
   }
 }
 
+function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
+  const peers = getRemoteCrewList();
+  if (!peers || peers.length === 0) return;
+  for (let i = 0; i < peers.length; i++) {
+    const p = peers[i];
+    if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    drawCrewmateSprite({
+      x: p.x,
+      y: p.y,
+      facingRad: p.facingRad,
+      walkCycle: p.walkCycle,
+      stationed: !!p.stationed,
+      stationPropId: p.stationPropId,
+      crewState: p.crewState || 'idle',
+      raceId: p.race || 'human',
+      equippedId: p.equippedId || null,
+      recoil: Number(p.blasterRecoil) || 0,
+      flash: Number(p.blasterFlash) || 0,
+      wrenchActive: !!p.wrenchActive,
+      wrenchSwing: Number(p.wrenchSwing) || 0,
+      label: p.name || 'Crew',
+      textCounterRot
+    }, sx, sy, shipW, shipH);
+  }
+}
+
 function drawCrewmate(sx, sy, shipW, shipH) {
   const cx = sx + shipW * state.crew.x;
   const cy = sy + shipH * state.crew.y;
@@ -2723,19 +2751,42 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     throttle: Number(state.throttle) || 0,
     turnRate: Number(state.turnRateDegPerSec) || 0
   };
+  const eq = getEquippedItem();
+  drawCrewmateSprite({
+    x: state.crew.x,
+    y: state.crew.y,
+    facingRad: Number(state.crew.facingRad) || 0,
+    walkCycle: Number(state.crew.walkCycle) || 0,
+    stationed: !!state.stationed,
+    stationPropId: state.stationPropId || null,
+    crewState: state.crew.state || 'idle',
+    raceId: getCrewRace().id,
+    equippedId: eq ? eq.id : null,
+    recoil: Math.max(0, Number(state.blasterRecoil) || 0),
+    flash: Math.max(0, Number(state.blasterFlash) || 0),
+    wrenchActive: !!state.wrenchActive,
+    wrenchSwing: Number(state.wrenchSwing) || 0,
+    label: null,
+    textCounterRot: 0
+  }, sx, sy, shipW, shipH);
+}
+
+function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
+  const cx = sx + shipW * actor.x;
+  const cy = sy + shipH * actor.y;
   ctx.save();
   ctx.translate(cx, cy);
   ctx.scale(1.22, 1.22);
 
-  const wc = Number(state.crew.walkCycle) || 0;
-  const isWalkingAnim = wc > 0.001 && !state.stationed;
-  const isOperating = !!(state.stationed && state.stationPropId);
+  const wc = Number(actor.walkCycle) || 0;
+  const isWalkingAnim = wc > 0.001 && !actor.stationed;
+  const isOperating = !!(actor.stationed && actor.stationPropId);
   const stride = isWalkingAnim ? Math.sin(wc) : 0;
   const nowSec = performance.now() * 0.001;
   const typeL = isOperating ? Math.sin(nowSec * 9.0) * 1.1 : 0;
   const typeR = isOperating ? Math.sin(nowSec * 9.0 + 2.1) * 1.1 : 0;
-  const recoil = Math.max(0, Number(state.blasterRecoil) || 0);
-  const flash = Math.max(0, Number(state.blasterFlash) || 0);
+  const recoil = Math.max(0, Number(actor.recoil) || 0);
+  const flash = Math.max(0, Number(actor.flash) || 0);
 
   // Soft overhead contact shadow directly beneath the crewmate (no outer halo ring)
   ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
@@ -2744,16 +2795,16 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.fill();
 
   // Top-down facing rotation (+X = forward toward visor/hands; 0 = nose-right)
-  ctx.rotate(Number(state.crew.facingRad) || 0);
+  ctx.rotate(Number(actor.facingRad) || 0);
 
-  const race = getCrewRace();
+  const race = getCrewRace(actor.raceId);
   const raceId = race.id;
   const outline = raceId === 'ooze' ? '#0e3d2c' : '#141922';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  const equippedItem = getEquippedItem();
-  const holdingProp = !isOperating && (state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem);
+  const equippedItem = actor.equippedId ? { id: actor.equippedId } : null;
+  const holdingProp = !isOperating && (actor.crewState === 'repair' || actor.crewState === 'sip' || !!equippedItem);
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
@@ -3191,12 +3242,6 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.fillRect(-9.2, 2.4, 1.6, 2.0);
 
   // Forearms & gloved hands (walk stride, station operating pose, or holding equipped item)
-  const equippedItem = getEquippedItem();
-  const holdingProp = !isOperating && (state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem);
-  const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
-  const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
-  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
-
   ctx.fillStyle = '#e3a246';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.25;
@@ -3298,7 +3343,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   } // end race switch (human / android / ooze)
 
   // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
-  if (state.crew.state === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {
+  if (actor.crewState === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {
     ctx.fillStyle = '#fff0a6';
     ctx.strokeStyle = '#e09a38';
     ctx.lineWidth = 1.1;
@@ -3306,7 +3351,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.arc(11.6, 8.9, 2.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-  } else if (state.crew.state === 'sip') {
+  } else if (actor.crewState === 'sip') {
     ctx.fillStyle = '#f3e2c3';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.0;
@@ -3345,7 +3390,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     }
   } else if (!isOperating && equippedItem && equippedItem.id === 'wrench') {
     // Brass Deck Wrench held forward (+X), swinging cleanly while repairing
-    const swingAng = state.wrenchActive ? Math.sin(Number(state.wrenchSwing) || 0) * 0.55 : 0;
+    const swingAng = actor.wrenchActive ? Math.sin(Number(actor.wrenchSwing) || 0) * 0.55 : 0;
     ctx.save();
     ctx.translate(8.4, 8.9);
     ctx.rotate(swingAng);
@@ -3366,7 +3411,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
-    if (state.wrenchActive) {
+    if (actor.wrenchActive) {
       ctx.fillStyle = 'rgba(255, 240, 166, 0.75)';
       ctx.beginPath();
       ctx.arc(8.6, 0, 2.2, 0, Math.PI * 2);
@@ -3375,6 +3420,31 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.restore();
   }
   ctx.restore();
+
+  // Floating upright callsign tag above remote co-op crewmates
+  if (actor.label) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (actor.textCounterRot) ctx.rotate(actor.textCounterRot);
+    ctx.font = '700 8.5px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const text = String(actor.label).slice(0, 16);
+    const padX = 4;
+    const tw = ctx.measureText(text).width;
+    const bw = tw + padX * 2;
+    const bh = 12;
+    const by = -22;
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.80)';
+    ctx.strokeStyle = actor.stationed ? 'rgba(126, 232, 214, 0.75)' : 'rgba(242, 180, 90, 0.58)';
+    ctx.lineWidth = 1;
+    roundedRect(-bw * 0.5, by - bh * 0.5, bw, bh, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#f5efe6';
+    ctx.fillText(text, 0, by + 0.4);
+    ctx.restore();
+  }
 }
 
 
@@ -3509,5 +3579,7 @@ export {
   drawUprightText,
   drawRoom,
   drawCrewmate,
+  drawCrewmateSprite,
+  drawRemoteCrewmates,
   drawWingedChitinSprite
 };

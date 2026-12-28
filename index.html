@@ -30,6 +30,7 @@
           <button class="zoom-btn readout" id="zoomResetBtn" title="Reset zoom (0)">200%</button>
           <button class="zoom-btn" id="zoomInBtn" title="Zoom in (+)">+</button>
         </div>
+        <button class="icon-btn coop-hud-btn" id="coopHudBtn" type="button" style="display:none;" title="Co-op Room — click to manage">👥 <span id="coopHudText">1 · ----</span></button>
         <button class="icon-btn active" id="audioBtn" title="Toggle synthesized audio (M)">🔊 Sound On</button>
         <button class="icon-btn" id="pauseBtn" title="Pause / Resume (P)">⏸ Pause</button>
         <button class="icon-btn" id="restartTopBtn" title="Restart run">↺ Reset</button>
@@ -134,6 +135,29 @@
                 <div class="setting-desc">Synthesized ship engines, alerts &amp; blaster SFX</div>
               </div>
               <button class="setting-toggle active" id="modalAudioToggle" type="button" role="switch" aria-checked="true">ON</button>
+            </div>
+            <div class="coop-panel" id="coopPanel">
+              <div class="coop-head">
+                <span class="setting-label">Co-op Crew</span>
+                <span class="coop-status" id="coopStatus">Solo mode</span>
+              </div>
+              <div class="coop-row">
+                <input class="coop-input" id="coopNameInput" type="text" maxlength="16" placeholder="Callsign" aria-label="Player callsign" />
+                <button class="coop-btn primary" id="coopHostBtn" type="button">Host</button>
+                <input class="coop-input code" id="coopCodeInput" type="text" maxlength="8" placeholder="CODE" aria-label="Room code" />
+                <button class="coop-btn" id="coopJoinBtn" type="button">Join</button>
+              </div>
+              <div class="coop-active" id="coopActiveBox" style="display:none;">
+                <div class="coop-room-line">
+                  <span class="coop-room-code">Room <strong id="coopRoomCode">----</strong></span>
+                  <span class="coop-room-actions">
+                    <button class="coop-btn small" id="coopCopyBtn" type="button">Copy</button>
+                    <button class="coop-btn small danger" id="coopLeaveBtn" type="button">Leave</button>
+                  </span>
+                </div>
+                <div class="coop-roster" id="coopRoster"></div>
+              </div>
+              <div class="coop-error" id="coopError" style="display:none;"></div>
             </div>
           </div>
           <div class="stats-grid" id="modalStats" style="display:none;">

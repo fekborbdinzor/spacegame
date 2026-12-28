@@ -6,6 +6,7 @@ import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidFie
 import { isWalkableCrewNorm, getCrewRace, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
+import { broadcastBlasterBolt } from './net.js';
 
 function spawnParticles(x, y, count = 6, color = '#ffd08a') {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -1586,7 +1587,7 @@ function fireBlasterBolt() {
   const mx = c.x + (cosA * lx - sinA * ly) / sw;
   const my = c.y + (sinA * lx + cosA * ly) / sh;
   if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
-  state.blasterBolts.push({
+  const bolt = {
     nx: mx,
     ny: my,
     vx: cosA,
@@ -1594,7 +1595,9 @@ function fireBlasterBolt() {
     ang,
     life: 1.15,
     maxLife: 1.15
-  });
+  };
+  state.blasterBolts.push(bolt);
+  broadcastBlasterBolt(bolt);
   state.blasterCooldown = 0.18;
   state.blasterRecoil = 1.0;
   state.blasterFlash = 1.0;

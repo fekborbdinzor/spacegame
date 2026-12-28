@@ -8,6 +8,87 @@ import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
 import { syncInventoryUI } from './inventory.js';
+import { netState, isMultiplayer, notifyHostGameStarted } from './net.js';
+
+const RACE_DOT_COLORS = {
+  human: '#f2b45a',
+  android: '#7ee8ff',
+  ooze: '#4be3a6',
+  basalt: '#ff9d57',
+  chitin: '#e08d58'
+};
+
+function syncCoopUI() {
+  const statusEl = document.getElementById('coopStatus');
+  const activeBox = document.getElementById('coopActiveBox');
+  const roomCodeEl = document.getElementById('coopRoomCode');
+  const rosterEl = document.getElementById('coopRoster');
+  const errEl = document.getElementById('coopError');
+  const hostBtn = document.getElementById('coopHostBtn');
+  const joinBtn = document.getElementById('coopJoinBtn');
+  const codeInput = document.getElementById('coopCodeInput');
+  const nameInput = document.getElementById('coopNameInput');
+  const hudBtn = document.getElementById('coopHudBtn');
+  const hudText = document.getElementById('coopHudText');
+
+  if (nameInput && document.activeElement !== nameInput && nameInput.value !== netState.callsign) {
+    nameInput.value = netState.callsign;
+  }
+
+  const inRoom = isMultiplayer();
+  const count = inRoom ? Math.max(1, netState.peers.length) : 0;
+
+  if (statusEl) {
+    if (inRoom) {
+      statusEl.textContent = netState.role === 'host'
+        ? `Hosting · ${count} aboard`
+        : `Guest · ${count} aboard`;
+      statusEl.classList.add('online');
+    } else if (netState.connecting) {
+      statusEl.textContent = 'Connecting…';
+      statusEl.classList.remove('online');
+    } else {
+      statusEl.textContent = 'Solo mode';
+      statusEl.classList.remove('online');
+    }
+  }
+
+  if (activeBox) activeBox.style.display = inRoom ? '' : 'none';
+  if (roomCodeEl) roomCodeEl.textContent = netState.code || '----';
+  if (hostBtn) hostBtn.style.display = inRoom ? 'none' : '';
+  if (joinBtn) joinBtn.style.display = inRoom ? 'none' : '';
+  if (codeInput) codeInput.style.display = inRoom ? 'none' : '';
+
+  if (rosterEl && inRoom) {
+    rosterEl.innerHTML = '';
+    for (const p of netState.peers) {
+      const chip = document.createElement('span');
+      chip.className = 'coop-peer-chip' + (p.isHost ? ' host' : '');
+      const dot = document.createElement('span');
+      dot.className = 'coop-race-dot';
+      dot.style.background = RACE_DOT_COLORS[p.race] || '#f2b45a';
+      const txt = document.createElement('span');
+      const isMe = p.id === netState.playerId;
+      txt.textContent = `${p.name}${isMe ? ' (You)' : ''}${p.isHost ? ' ★' : ''}`;
+      chip.append(dot, txt);
+      rosterEl.appendChild(chip);
+    }
+  }
+
+  if (errEl) {
+    if (netState.error) {
+      errEl.textContent = netState.error;
+      errEl.style.display = '';
+    } else {
+      errEl.style.display = 'none';
+    }
+  }
+
+  if (hudBtn) {
+    hudBtn.style.display = inRoom ? '' : 'none';
+    if (hudText && inRoom) hudText.textContent = `${count} · ${netState.code}`;
+  }
+}
 
 function toggleLogExpanded(forceState) {
   if (!state) return;
@@ -124,6 +205,7 @@ function startNewGame() {
   addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
   addLog('All systems nominal.', 'cozy');
   AudioEngine.playChime([330, 440, 523.25], 0.14, 0.08);
+  notifyHostGameStarted();
   syncUI();
 }
 
@@ -174,6 +256,7 @@ function syncSettingsUI() {
     audBtn.classList.toggle('active', on);
     audBtn.setAttribute('aria-checked', on ? 'true' : 'false');
   }
+  syncCoopUI();
 }
 
 function togglePause() {
@@ -838,6 +921,7 @@ export {
   togglePause,
   showModal,
   syncSettingsUI,
+  syncCoopUI,
   adjustPower,
   setPowerExact,
   cyclePower,

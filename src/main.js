@@ -7,8 +7,9 @@ import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, i
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt } from './physics.js';
 import { resizeCanvas, render } from './render.js';
-import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
+import { netState, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -183,9 +184,97 @@ document.querySelectorAll('.race-btn').forEach((btn) => {
     gameSettings.race = rId;
     if (state && state.crew) state.crew.race = rId;
     AudioEngine.playClick();
+    notifyProfileChanged();
     syncSettingsUI();
   });
 });
+
+/* ---------- CO-OP LOBBY CONTROLS ---------- */
+registerNetCallbacks({
+  onLobbyChange: () => syncCoopUI(),
+  onSettingsSync: () => syncSettingsUI(),
+  onLog: (msg, kind) => addLog(msg, kind),
+  onRemoteStart: () => {
+    if (state && state.mode !== 'playing') startNewGame();
+  },
+  onRemoteBolt: (b) => {
+    if (!state || !b) return;
+    if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+    state.blasterBolts.push({
+      nx: Number(b.nx) || 0,
+      ny: Number(b.ny) || 0,
+      vx: Number(b.vx) || 0,
+      vy: Number(b.vy) || 0,
+      ang: Number(b.ang) || 0,
+      life: Math.min(1.2, Number(b.life) || 1.0),
+      maxLife: 1.15,
+      remote: true
+    });
+    AudioEngine.playBlaster();
+  }
+});
+
+const coopNameInput = document.getElementById('coopNameInput');
+const coopCodeInput = document.getElementById('coopCodeInput');
+const coopHostBtn = document.getElementById('coopHostBtn');
+const coopJoinBtn = document.getElementById('coopJoinBtn');
+const coopCopyBtn = document.getElementById('coopCopyBtn');
+const coopLeaveBtn = document.getElementById('coopLeaveBtn');
+const coopHudBtn = document.getElementById('coopHudBtn');
+
+if (coopNameInput) {
+  coopNameInput.value = netState.callsign;
+  coopNameInput.addEventListener('change', () => saveCallsign(coopNameInput.value));
+}
+if (coopHostBtn) {
+  coopHostBtn.addEventListener('click', () => {
+    AudioEngine.unlock();
+    AudioEngine.playClick();
+    hostRoom(coopNameInput ? coopNameInput.value : netState.callsign, gameSettings.race);
+  });
+}
+if (coopJoinBtn) {
+  coopJoinBtn.addEventListener('click', () => {
+    AudioEngine.unlock();
+    AudioEngine.playClick();
+    joinRoom(
+      coopCodeInput ? coopCodeInput.value : '',
+      coopNameInput ? coopNameInput.value : netState.callsign,
+      gameSettings.race
+    );
+  });
+}
+if (coopCodeInput) {
+  coopCodeInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') {
+      e.preventDefault();
+      if (coopJoinBtn) coopJoinBtn.click();
+    }
+  });
+}
+if (coopCopyBtn) {
+  coopCopyBtn.addEventListener('click', () => {
+    if (!netState.code) return;
+    const orig = coopCopyBtn.textContent;
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(netState.code).then(() => {
+        coopCopyBtn.textContent = 'Copied!';
+        setTimeout(() => { coopCopyBtn.textContent = orig; }, 1200);
+      }).catch(() => {});
+    }
+  });
+}
+if (coopLeaveBtn) {
+  coopLeaveBtn.addEventListener('click', () => {
+    AudioEngine.playClick();
+    leaveRoom();
+  });
+}
+if (coopHudBtn) {
+  coopHudBtn.addEventListener('click', () => {
+    if (state && state.mode === 'playing') togglePause();
+  });
+}
 
 ui.pauseBtn.addEventListener('click', togglePause);
 ui.restartTopBtn.addEventListener('click', startNewGame);
@@ -810,6 +899,7 @@ function frame(now) {
   setLastTime(now);
 
   update(dt);
+  tickMultiplayer(dt);
   render();
 
   setUiAccum(uiAccum + dt);
