@@ -6,6 +6,7 @@ import os from 'node:os';
 import crypto from 'node:crypto';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
+import { PROTOCOL_VERSION } from './src/config.js';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
@@ -165,6 +166,10 @@ function handleClientMessage(client, msg) {
   }
 
   if (type === 'create_room') {
+    if (Number(msg.version) !== PROTOCOL_VERSION) {
+      sendWsJson(client, { type: 'error_msg', message: 'New update live — please refresh the page to host!' });
+      return;
+    }
     leaveCurrentRoom(client, 'switched');
     client.name = sanitizeName(msg.name, 'Captain');
     client.race = sanitizeRace(msg.race);
@@ -189,6 +194,10 @@ function handleClientMessage(client, msg) {
   }
 
   if (type === 'join_room') {
+    if (Number(msg.version) !== PROTOCOL_VERSION) {
+      sendWsJson(client, { type: 'error_msg', message: 'New update live — please refresh the page to join!' });
+      return;
+    }
     const code = String(msg.code ?? '').toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 8);
     if (!code) {
       sendWsJson(client, { type: 'error_msg', message: 'Enter a 4-character room code.' });

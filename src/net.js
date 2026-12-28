@@ -1,5 +1,5 @@
 // Zero-dependency WebSocket co-op client (host-authoritative room relay).
-import { RACES, SHIP_GRID, ONLINE_SERVER_URL, sysKeys } from './config.js';
+import { RACES, SHIP_GRID, ONLINE_SERVER_URL, PROTOCOL_VERSION, sysKeys } from './config.js';
 import { state, shipDoors, asteroidField, gameSettings } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
@@ -534,6 +534,7 @@ export function hostRoom(callsign, race) {
   ensureSocket(() => {
     sendRaw({
       type: 'create_room',
+      version: PROTOCOL_VERSION,
       name,
       race: r,
       started: !!(state && state.mode === 'playing')
@@ -553,6 +554,7 @@ export function joinRoom(code, callsign, race) {
   ensureSocket(() => {
     sendRaw({
       type: 'join_room',
+      version: PROTOCOL_VERSION,
       code: cleanCode,
       name,
       race: r
