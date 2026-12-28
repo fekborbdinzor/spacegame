@@ -2,8 +2,8 @@
 import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys, gameSettings } from './state.js';
-import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
+import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings } from './state.js';
+import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, makeShipDoors, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
@@ -110,6 +110,7 @@ function renderLog() {
 /* ---------- GAME ACTIONS ---------- */
 function startNewGame() {
   setState(makeInitialState(false));
+  setShipDoors(makeShipDoors());
   setParticles([]);
   setAsteroids([]);
   generateAsteroidField();
@@ -135,6 +136,7 @@ function continueNextSector() {
   state.repairsDone = prevRepairs;
   state.hull = prevHull;
   state.mode = 'playing';
+  setShipDoors(makeShipDoors());
   setParticles([]);
   setAsteroids([]);
   generateAsteroidField();

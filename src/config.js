@@ -106,7 +106,11 @@ const CONFIG = {
     sensors: 0.125,
     weapons: 0.1                          // 10x slower than default 1.0 fallback
   },
-  presenceUpkeepPerSec: 4.0,              // Passive upkeep %/sec while crew stands in a healthy room
+  presenceUpkeepPerSec: 0,                // Disabled — use Deck Wrench (slot 2) to actively repair consoles & doors
+  wrenchRepairMaintPerSec: 20.0,          // Maint % restored per sec while holding left-click with Deck Wrench near a console
+  wrenchRepairDoorHpPerSec: 34.0,         // Door HP restored per sec while holding left-click with Deck Wrench near a door
+  doorMaxHp: 100,                         // Max integrity for each sliding bulkhead door
+  blasterDoorDmg: 25,                     // Damage per Pulse Blaster bolt hitting a shut door (Friendly Fire ON)
   faultMaintBoost: 45,                    // Maintenance % restored when patching an acute fault
   asteroidMaintWear: 12,                  // Extra maintenance % lost on unblocked asteroid hit
   faultCheckCooldown: 12,                 // Seconds between fault checks for systems <= 50%
@@ -296,7 +300,7 @@ const ITEM_DEFS = {
     kind: 'Tool',
     stackable: false,
     maxStack: 1,
-    desc: 'Trusty brass multi-wrench for shipboard upkeep and repairs.'
+    desc: 'Hold left-click near worn consoles or damaged doors to repair them.'
   },
   parts: {
     id: 'parts',

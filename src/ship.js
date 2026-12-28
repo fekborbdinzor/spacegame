@@ -9,6 +9,7 @@ import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } 
 import { makeInitialInventory, getEquippedItem } from './inventory.js';
 
 function makeShipDoors() {
+  const maxHp = Number(CONFIG.doorMaxHp) || 100;
   return DOOR_GRID_DEFS.map((d) => ({
     id: d.id,
     a: d.a,
@@ -19,7 +20,10 @@ function makeShipDoors() {
     nx: SHIP_GRID.originX + d.tx * SHIP_GRID.tileW,
     ny: SHIP_GRID.originY + d.ty * SHIP_GRID.tileH,
     open: 0,
-    sounded: false
+    sounded: false,
+    hp: maxHp,
+    maxHp,
+    broken: false
   }));
 }
 
@@ -80,8 +84,37 @@ function getNearbyInteractable(nx, ny) {
   return best;
 }
 
+function findClosedDoorAtNorm(nx, ny) {
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    if (d.broken || d.open >= 0.35) continue;
+    if (d.dir === 'v') {
+      if (Math.abs(nx - d.nx) <= 0.011 && Math.abs(ny - d.ny) <= 0.056) return d;
+    } else {
+      if (Math.abs(ny - d.ny) <= 0.018 && Math.abs(nx - d.nx) <= 0.026) return d;
+    }
+  }
+  return null;
+}
+
+function getNearbyDamagedDoor(nx, ny, maxTiles = 0.95) {
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    if (!d.broken && d.hp >= d.maxHp - 0.05) continue;
+    const distTiles = Math.hypot((nx - d.nx) / SHIP_GRID.tileW, (ny - d.ny) / SHIP_GRID.tileH);
+    if (distTiles <= maxTiles && distTiles < bestDist) {
+      bestDist = distTiles;
+      best = d;
+    }
+  }
+  return best;
+}
+
 function isBoltPassableNorm(nx, ny) {
   if (isBlockedBySolidProp(nx, ny)) return false;
+  if (findClosedDoorAtNorm(nx, ny)) return false;
   const keys = Object.keys(lastRoomNorms);
   for (let i = 0; i < keys.length; i++) {
     const r = lastRoomNorms[keys[i]];
@@ -89,7 +122,7 @@ function isBoltPassableNorm(nx, ny) {
   }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.open < 0.35) continue;
+    if (!d.broken && d.open < 0.35) continue;
     if (d.dir === 'v') {
       if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= 0.056) return true;
     } else {
@@ -97,6 +130,12 @@ function isBoltPassableNorm(nx, ny) {
     }
   }
   return false;
+}
+
+function isWrenchActiveOnDeck() {
+  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode || isExteriorView()) return false;
+  const eq = getEquippedItem();
+  return !!(eq && eq.id === 'wrench');
 }
 
 function isBlasterActiveOnDeck() {
@@ -298,6 +337,10 @@ function updateShipDoors(dt) {
   const path = state.crewPath || [];
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
+    if (d.broken) {
+      d.open = 1; // damaged out of HP -> jammed wide open until repaired with Deck Wrench
+      continue;
+    }
     const dist = Math.hypot(cx - d.nx, cy - d.ny);
     let onUpcomingPath = false;
     const lookLimit = Math.min(path.length, 3);
@@ -410,6 +453,9 @@ function makeInitialState(keepStats = false) {
     blasterCooldown: 0,
     blasterRecoil: 0,
     blasterFlash: 0,
+    wrenchActive: false,
+    wrenchSwing: 0,
+    wrenchTickCd: 0,
     systems: {
       reactor: { name: 'Reactor', power: 0, max: 0, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
       shields: { name: 'Shields', power: 2, max: MAX_SYS_PIPS, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
@@ -534,6 +580,7 @@ function setStationed(nextStationed) {
     }
     clearHeldNavKeys();
     state.blasterFireHeld = false;
+    state.wrenchActive = false;
     state.nearbyPropId = prop.id;
     state.stationPropId = prop.id;
     state.crew.targetRoom = prop.room;
@@ -1050,6 +1097,9 @@ export {
   isBlockedBySolidProp,
   getNearbyInteractable,
   isBoltPassableNorm,
+  findClosedDoorAtNorm,
+  getNearbyDamagedDoor,
+  isWrenchActiveOnDeck,
   isBlasterActiveOnDeck,
   isWalkableCrewNorm,
   findRoomContainingNorm,

@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, Z
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isBoltPassableNorm, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 
@@ -1124,39 +1124,30 @@ function update(dt) {
   const targetTemp = Math.min(92, Math.max(18, 20 + heatLoad * 4.5 - coolant * 1.6));
   state.temp += (targetTemp - state.temp) * Math.min(1, dt * 1.4);
 
-  // Gradual maintenance wear per system — completely halted & passively restored when crew stands in the room!
+  // Gradual maintenance wear per system (no automatic passive healing — use the Deck Wrench to repair!)
   for (const k of sysKeys) {
     const sys = state.systems[k];
-    const crewPresentHere =
-      state.crew.state !== 'walk' &&
-      (state.nearbyPropId === k || (state.stationed && state.stationPropId === k)) &&
-      sys.fault === null;
     if (sys.fault === null) {
-      const pauseWeaponsUpkeep = k === 'weapons' && state.weaponFireHeld;
-      if (crewPresentHere && !pauseWeaponsUpkeep) {
-        sys.maint = Math.min(100, sys.maint + CONFIG.presenceUpkeepPerSec * dt);
+      let loadMult;
+      if (k === 'reactor') {
+        loadMult = state.overcharge ? (CONFIG.overchargeDecayMult || 3.0) : 1.0;
+      } else if (k === 'sensors') {
+        const sTbl = CONFIG.sensorDecayMultByPips;
+        loadMult = Array.isArray(sTbl) && typeof sTbl[Math.min(sys.power, sTbl.length - 1)] === 'number'
+          ? sTbl[Math.min(sys.power, sTbl.length - 1)]
+          : (sys.power === 0 ? CONFIG.idleDecayMultiplier : 1.0);
+      } else if (k === 'shields') {
+        loadMult = getShieldDecayInfo().mult;
       } else {
-        let loadMult;
-        if (k === 'reactor') {
-          loadMult = state.overcharge ? (CONFIG.overchargeDecayMult || 3.0) : 1.0;
-        } else if (k === 'sensors') {
-          const sTbl = CONFIG.sensorDecayMultByPips;
-          loadMult = Array.isArray(sTbl) && typeof sTbl[Math.min(sys.power, sTbl.length - 1)] === 'number'
-            ? sTbl[Math.min(sys.power, sTbl.length - 1)]
-            : (sys.power === 0 ? CONFIG.idleDecayMultiplier : 1.0);
-        } else if (k === 'shields') {
-          loadMult = getShieldDecayInfo().mult;
-        } else {
-          loadMult = sys.power === 0
-            ? CONFIG.idleDecayMultiplier
-            : 1 + (sys.power - 1) * CONFIG.loadedDecayMultiplier;
-        }
-        const sysMult = (CONFIG.maintenanceDecayMultiplierBySystem && typeof CONFIG.maintenanceDecayMultiplierBySystem[k] === 'number')
-          ? CONFIG.maintenanceDecayMultiplierBySystem[k]
-          : 1.0;
-        const throttleDecayMult = k === 'engines' ? getEngineThrottleDecayMult() : 1.0;
-        sys.maint = Math.max(0, sys.maint - CONFIG.maintenanceDecayPerSec * loadMult * sysMult * throttleDecayMult * dt);
+        loadMult = sys.power === 0
+          ? CONFIG.idleDecayMultiplier
+          : 1 + (sys.power - 1) * CONFIG.loadedDecayMultiplier;
       }
+      const sysMult = (CONFIG.maintenanceDecayMultiplierBySystem && typeof CONFIG.maintenanceDecayMultiplierBySystem[k] === 'number')
+        ? CONFIG.maintenanceDecayMultiplierBySystem[k]
+        : 1.0;
+      const throttleDecayMult = k === 'engines' ? getEngineThrottleDecayMult() : 1.0;
+      sys.maint = Math.max(0, sys.maint - CONFIG.maintenanceDecayPerSec * loadMult * sysMult * throttleDecayMult * dt);
     }
   }
 
@@ -1393,23 +1384,39 @@ function update(dt) {
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
         if (!isBoltPassableNorm(nx, ny)) {
-          const hitProp = findPropAtNorm(nx, ny);
+          const hitDoor = findClosedDoorAtNorm(nx, ny);
+          const hitProp = hitDoor ? null : findPropAtNorm(nx, ny);
           const hitSys = (gameSettings.friendlyFire && hitProp && hitProp.station && hitProp.station !== 'nav')
             ? state.systems[hitProp.station]
             : null;
-          if (hitSys) {
+          let damagedSomething = false;
+          if (gameSettings.friendlyFire && hitDoor) {
+            damagedSomething = true;
+            const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
+            hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
+            if (hitDoor.hp <= 0 && !hitDoor.broken) {
+              hitDoor.broken = true;
+              hitDoor.open = 1;
+              AudioEngine.playAsteroidCrack();
+              addLog('Bulkhead door destroyed — jammed open!', 'warn');
+            } else {
+              AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+            }
+          } else if (hitSys) {
+            damagedSomething = true;
             const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
             hitSys.maint = Math.max(0, hitSys.maint - dmg);
             AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
           }
-          // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a console; teal otherwise)
+          // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a door/console; teal otherwise)
           const hx = lastShipGeom.sx + b.nx * sw;
           const hy = lastShipGeom.sy + b.ny * sh;
-          for (let k = 0; k < 6; k++) {
-            const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * 1.4;
-            const spd = 40 + Math.random() * 90;
-            const col = hitSys ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
-            spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.14, 1.8 + Math.random() * 1.4, col);
+          const sparkCount = (hitDoor && hitDoor.broken) ? 14 : 6;
+          for (let k = 0; k < sparkCount; k++) {
+            const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * (hitDoor && hitDoor.broken ? 2.4 : 1.4);
+            const spd = 40 + Math.random() * 105;
+            const col = damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+            spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
           }
           hit = true;
           break;
@@ -1430,61 +1437,110 @@ function update(dt) {
     syncUI();
   }
 
+  // Active Deck Wrench repair (left-click hold near a worn/faulted console or damaged/broken door)
+  if (state.wrenchTickCd > 0) state.wrenchTickCd = Math.max(0, state.wrenchTickCd - dt);
+  const usingWrench = isWrenchActiveOnDeck() && !!state.wrenchActive;
+  let wrenchRepaired = false;
+  if (usingWrench) {
+    const sw = Math.max(1, lastShipGeom.shipW || 780);
+    const sh = Math.max(1, lastShipGeom.shipH || 355);
+    const nearConsole = state.nearbyPropId ? getPropById(state.nearbyPropId) : null;
+    const nearSys = (nearConsole && nearConsole.station && nearConsole.station !== 'nav') ? state.systems[nearConsole.station] : null;
+    const consoleNeedsWork = !!(nearSys && (nearSys.fault !== null || nearSys.maint < 99.95));
+    const nearDoor = !consoleNeedsWork ? getNearbyDamagedDoor(c.x, c.y) : null;
+
+    if (consoleNeedsWork) {
+      wrenchRepaired = true;
+      const r = getPropNormRect(nearConsole);
+      const pcx = (r.x0 + r.x1) * 0.5;
+      const pcy = (r.y0 + r.y1) * 0.5;
+      c.facingRad = Math.atan2((pcy - c.y) * walkAspect, pcx - c.x);
+      state.wrenchSwing = (Number(state.wrenchSwing) || 0) + dt * 16;
+      const sxPt = lastShipGeom.sx + pcx * sw;
+      const syPt = lastShipGeom.sy + pcy * sh;
+      if (nearSys.fault !== null) {
+        if (state.components < CONFIG.repairCost) {
+          state.wrenchActive = false;
+          flashNoComponents();
+        } else {
+          const repairSpeed = 0.40 + (state.systems.reactor.fault === null ? 0.16 : 0);
+          nearSys.repair = Math.min(1, nearSys.repair + repairSpeed * dt);
+          if (Math.random() < dt * 10) spawnParticle(sxPt + (Math.random() - 0.5) * 18, syPt + (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 60, -25 - Math.random() * 40, 0.22, 2.2, '#f7d082');
+          if (state.wrenchTickCd <= 0) {
+            state.wrenchTickCd = 0.22;
+            AudioEngine.playRepairTick();
+          }
+          if (nearSys.repair >= 1) {
+            const oldFault = nearSys.fault;
+            state.components = Math.max(0, state.components - CONFIG.repairCost);
+            nearSys.fault = null;
+            nearSys.repair = 0;
+            nearSys.maint = Math.min(100, nearSys.maint + CONFIG.faultMaintBoost);
+            state.repairsDone++;
+            spawnRoomBurst(nearConsole.station, 14, '#79e0ce');
+            addLog(`Patched ${nearSys.name} (${oldFault}) with Deck Wrench · −${CONFIG.repairCost} part${CONFIG.repairCost === 1 ? '' : 's'}.`, 'ok');
+            if (nearConsole.station === 'sensors') setAsteroids(asteroids.filter(a => !a.ghost));
+            if (state.components === 0) {
+              addLog('No repair components left! Hold Shields or jump for salvage.', 'warn');
+            }
+            if (activeFaultCount() === 0 && !state.incomingAsteroid) {
+              clearAlertState();
+              addLog(RELIEF_LINES[Math.floor(Math.random() * RELIEF_LINES.length)], 'cozy');
+              AudioEngine.playChime([392, 493.9, 587.3], 0.13, 0.07);
+            } else {
+              AudioEngine.playChime([440, 554.4], 0.11, 0.06);
+            }
+            syncUI();
+          }
+        }
+      } else {
+        nearSys.maint = Math.min(100, nearSys.maint + (Number(CONFIG.wrenchRepairMaintPerSec) || 20) * dt);
+        if (Math.random() < dt * 9) spawnParticle(sxPt + (Math.random() - 0.5) * 18, syPt + (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 50, -20 - Math.random() * 35, 0.20, 2.0, '#f2b45a');
+        if (state.wrenchTickCd <= 0) {
+          state.wrenchTickCd = 0.24;
+          AudioEngine.playRepairTick();
+        }
+      }
+    } else if (nearDoor) {
+      wrenchRepaired = true;
+      c.facingRad = Math.atan2((nearDoor.ny - c.y) * walkAspect, nearDoor.nx - c.x);
+      state.wrenchSwing = (Number(state.wrenchSwing) || 0) + dt * 16;
+      const sxPt = lastShipGeom.sx + nearDoor.nx * sw;
+      const syPt = lastShipGeom.sy + nearDoor.ny * sh;
+      nearDoor.hp = Math.min(nearDoor.maxHp, nearDoor.hp + (Number(CONFIG.wrenchRepairDoorHpPerSec) || 34) * dt);
+      if (nearDoor.broken && nearDoor.hp >= nearDoor.maxHp * 0.5) {
+        nearDoor.broken = false;
+        AudioEngine.playChime([440, 587.3], 0.10, 0.06);
+        addLog('Bulkhead door repaired and back online.', 'ok');
+      }
+      if (Math.random() < dt * 9) spawnParticle(sxPt + (Math.random() - 0.5) * 10, syPt + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 55, -20 - Math.random() * 35, 0.20, 2.0, '#79e0ce');
+      if (state.wrenchTickCd <= 0) {
+        state.wrenchTickCd = 0.24;
+        AudioEngine.playRepairTick();
+      }
+    } else {
+      state.wrenchSwing = (Number(state.wrenchSwing) || 0) + dt * 12;
+    }
+  } else {
+    state.wrenchSwing = 0;
+  }
+
   if (movedThisFrame || hasManualInput) {
     c.bob = 0; // straight, steady walking — no wave/wobble offset
-    c.state = 'walk';
+    c.state = wrenchRepaired ? 'repair' : 'walk';
+  } else if (wrenchRepaired) {
+    c.bob = 0;
+    c.state = 'repair';
+  } else if (c.actionTimer > 0) {
+    c.actionTimer -= dt;
+    c.state = 'sip';
+    c.bob = 0;
   } else {
     if (state.crewPath) state.crewPath.length = 0;
     c.x = c.tx;
     c.y = c.ty;
-    const tr = state.nearbyPropId;
-    if (tr && state.systems[tr] && state.systems[tr].fault !== null) {
-      if (state.components < CONFIG.repairCost) {
-        c.state = 'idle';
-        c.targetRoom = null;
-        flashNoComponents();
-      } else {
-        c.state = 'repair';
-        const sys = state.systems[tr];
-        const repairSpeed = 0.28 + (state.systems.reactor.fault === null ? 0.16 : 0);
-        sys.repair = Math.min(1, sys.repair + repairSpeed * dt);
-        if (Math.random() < dt * 8) {
-          spawnRoomBurst(tr, 1, '#f7d082');
-          AudioEngine.playRepairTick();
-        }
-        if (sys.repair >= 1) {
-          const oldFault = sys.fault;
-          state.components = Math.max(0, state.components - CONFIG.repairCost);
-          sys.fault = null;
-          sys.repair = 0;
-          sys.maint = Math.min(100, sys.maint + CONFIG.faultMaintBoost);
-          state.repairsDone++;
-          spawnRoomBurst(tr, 14, '#79e0ce');
-          addLog(`Patched ${sys.name} (${oldFault}) · −${CONFIG.repairCost} part${CONFIG.repairCost === 1 ? '' : 's'} (+${CONFIG.faultMaintBoost}% maint).`, 'ok');
-          if (tr === 'sensors') {
-            setAsteroids(asteroids.filter(a => !a.ghost));
-          }
-          if (state.components === 0) {
-            addLog('No repair components left! Hold Shields or jump for salvage.', 'warn');
-          }
-          if (activeFaultCount() === 0 && !state.incomingAsteroid) {
-            clearAlertState();
-            addLog(RELIEF_LINES[Math.floor(Math.random() * RELIEF_LINES.length)], 'cozy');
-            AudioEngine.playChime([392, 493.9, 587.3], 0.13, 0.07);
-          } else {
-            AudioEngine.playChime([440, 554.4], 0.11, 0.06);
-          }
-          syncUI();
-        }
-      }
-    } else if (c.actionTimer > 0) {
-      c.actionTimer -= dt;
-      c.state = 'sip';
-      c.bob = 0;
-    } else {
-      c.state = 'idle';
-      c.bob = 0;
-    }
+    c.state = 'idle';
+    c.bob = 0;
   }
 
   // Periodic phantom/ghost asteroid reports while Sensors are in acute glitch fault

@@ -28,25 +28,30 @@ function drawShipDoors(sx, sy, shipW, shipH) {
       const gapW = Math.max(5.5, right.x - (left.x + left.w) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
       const doorH = Math.min(tilePx * 0.64, Math.min(left.h, right.h) * 0.44);
-      const leafH = (doorH * 0.5) * (1 - d.open * 0.88);
+      const leafH = d.broken ? 2.5 : (doorH * 0.5) * (1 - d.open * 0.88);
+      const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
+      const isDamaged = !d.broken && doorHpFrac < 0.995;
 
       // Recessed dark doorway frame
-      ctx.fillStyle = '#0d121a';
+      ctx.fillStyle = d.broken ? '#241214' : '#0d121a';
       ctx.fillRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
-      // Subtle warm amber threshold glow when open/opening
-      if (d.open > 0.05) {
+      // Subtle threshold glow when open/opening (coral warning if broken/jammed!)
+      if (d.broken) {
+        ctx.fillStyle = 'rgba(238, 111, 87, 0.26)';
+        ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.46, gapW * 0.84, doorH * 0.92);
+      } else if (d.open > 0.05) {
         ctx.fillStyle = `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - gapW * 0.35, my - doorH * 0.46, gapW * 0.7, doorH * 0.92);
       }
       // Frame rails
-      ctx.strokeStyle = 'rgba(212, 155, 84, 0.55)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = d.broken ? '#ee6f57' : isDamaged ? '#f2b45a' : 'rgba(212, 155, 84, 0.55)';
+      ctx.lineWidth = d.broken ? 1.5 : 1.2;
       ctx.strokeRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
-      // Sliding door leaves (top & bottom retract symmetrically)
-      ctx.fillStyle = '#4b566b';
+      // Sliding door leaves (top & bottom retract symmetrically; scorched stubs if jammed open)
+      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
       ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.5, gapW * 0.84, leafH);
       ctx.fillRect(mx - gapW * 0.42, my + doorH * 0.5 - leafH, gapW * 0.84, leafH);
-      ctx.strokeStyle = '#d49b54';
+      ctx.strokeStyle = d.broken ? '#ee6f57' : '#d49b54';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - gapW * 0.42, my - doorH * 0.5 + leafH);
@@ -54,6 +59,19 @@ function drawShipDoors(sx, sy, shipW, shipH) {
       ctx.moveTo(mx - gapW * 0.42, my + doorH * 0.5 - leafH);
       ctx.lineTo(mx + gapW * 0.42, my + doorH * 0.5 - leafH);
       ctx.stroke();
+
+      // Tiny vertical HP bar beside damaged/broken door
+      if (isDamaged || d.broken) {
+        const bx = mx + gapW * 0.5 + 3;
+        const bh = Math.max(14, doorH * 0.72);
+        const by = my - bh * 0.5;
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
+        ctx.fillRect(bx, by, 3.2, bh);
+        if (doorHpFrac > 0) {
+          ctx.fillStyle = doorHpFrac < 0.5 ? '#ee6f57' : '#f2b45a';
+          ctx.fillRect(bx, by + bh * (1 - doorHpFrac), 3.2, bh * doorHpFrac);
+        }
+      }
     } else {
       // Horizontal bulkhead seam centered cleanly inside a single tile edge
       const top = rA.y < rB.y ? rA : rB;
@@ -67,25 +85,30 @@ function drawShipDoors(sx, sy, shipW, shipH) {
       const gapH = Math.max(5.5, bot.y - (top.y + top.h) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
       const doorW = Math.min(tilePx * 0.64, Math.min(top.w, bot.w) * 0.44);
-      const leafW = (doorW * 0.5) * (1 - d.open * 0.88);
+      const leafW = d.broken ? 2.5 : (doorW * 0.5) * (1 - d.open * 0.88);
+      const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
+      const isDamaged = !d.broken && doorHpFrac < 0.995;
 
       // Recessed dark doorway frame
-      ctx.fillStyle = '#0d121a';
+      ctx.fillStyle = d.broken ? '#241214' : '#0d121a';
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
-      // Subtle warm amber threshold glow when open/opening
-      if (d.open > 0.05) {
+      // Subtle threshold glow when open/opening (coral warning if broken/jammed!)
+      if (d.broken) {
+        ctx.fillStyle = 'rgba(238, 111, 87, 0.26)';
+        ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.42, doorW * 0.92, gapH * 0.84);
+      } else if (d.open > 0.05) {
         ctx.fillStyle = `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.35, doorW * 0.92, gapH * 0.7);
       }
       // Frame rails
-      ctx.strokeStyle = 'rgba(212, 155, 84, 0.55)';
-      ctx.lineWidth = 1.2;
+      ctx.strokeStyle = d.broken ? '#ee6f57' : isDamaged ? '#f2b45a' : 'rgba(212, 155, 84, 0.55)';
+      ctx.lineWidth = d.broken ? 1.5 : 1.2;
       ctx.strokeRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
-      // Sliding door leaves (left & right retract symmetrically)
-      ctx.fillStyle = '#4b566b';
+      // Sliding door leaves (left & right retract symmetrically; scorched stubs if jammed open)
+      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.fillRect(mx + doorW * 0.5 - leafW, my - gapH * 0.42, leafW, gapH * 0.84);
-      ctx.strokeStyle = '#d49b54';
+      ctx.strokeStyle = d.broken ? '#ee6f57' : '#d49b54';
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - doorW * 0.5 + leafW, my - gapH * 0.42);
@@ -93,6 +116,19 @@ function drawShipDoors(sx, sy, shipW, shipH) {
       ctx.moveTo(mx + doorW * 0.5 - leafW, my - gapH * 0.42);
       ctx.lineTo(mx + doorW * 0.5 - leafW, my + gapH * 0.42);
       ctx.stroke();
+
+      // Tiny horizontal HP bar below damaged/broken door
+      if (isDamaged || d.broken) {
+        const bw = Math.max(16, doorW * 0.72);
+        const bx = mx - bw * 0.5;
+        const by = my + gapH * 0.5 + 3;
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
+        ctx.fillRect(bx, by, bw, 3.2);
+        if (doorHpFrac > 0) {
+          ctx.fillStyle = doorHpFrac < 0.5 ? '#ee6f57' : '#f2b45a';
+          ctx.fillRect(bx, by, bw * doorHpFrac, 3.2);
+        }
+      }
     }
     ctx.restore();
   }
@@ -2856,7 +2892,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.stroke();
 
   // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
-  if (state.crew.state === 'repair') {
+  if (state.crew.state === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {
     ctx.fillStyle = '#fff0a6';
     ctx.strokeStyle = '#e09a38';
     ctx.lineWidth = 1.1;
@@ -2902,12 +2938,16 @@ function drawCrewmate(sx, sy, shipW, shipH) {
       ctx.fill();
     }
   } else if (!isOperating && equippedItem && equippedItem.id === 'wrench') {
-    // Brass Deck Wrench held forward (+X)
+    // Brass Deck Wrench held forward (+X), swinging cleanly while repairing
+    const swingAng = state.wrenchActive ? Math.sin(Number(state.wrenchSwing) || 0) * 0.55 : 0;
+    ctx.save();
+    ctx.translate(8.4, 8.9);
+    ctx.rotate(swingAng);
     ctx.strokeStyle = outline;
     ctx.lineWidth = 3.2;
     ctx.beginPath();
-    ctx.moveTo(8.8, 8.9);
-    ctx.lineTo(15.2, 8.9);
+    ctx.moveTo(0.4, 0);
+    ctx.lineTo(6.8, 0);
     ctx.stroke();
     ctx.strokeStyle = '#d49b54';
     ctx.lineWidth = 1.8;
@@ -2916,10 +2956,17 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.strokeStyle = outline;
     ctx.lineWidth = 0.9;
     ctx.beginPath();
-    ctx.arc(15.6, 8.9, 2.0, 0.55, Math.PI * 2 - 0.55);
+    ctx.arc(7.2, 0, 2.0, 0.55, Math.PI * 2 - 0.55);
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    if (state.wrenchActive) {
+      ctx.fillStyle = 'rgba(255, 240, 166, 0.75)';
+      ctx.beginPath();
+      ctx.arc(8.6, 0, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
   }
   ctx.restore();
 }

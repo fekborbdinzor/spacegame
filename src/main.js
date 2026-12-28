@@ -3,7 +3,7 @@ import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TU
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt } from './physics.js';
 import { resizeCanvas, render } from './render.js';
@@ -503,6 +503,11 @@ canvas.addEventListener('pointerdown', (e) => {
     fireBlasterBolt();
     return;
   }
+  if (isWrenchActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.unlock();
+    state.wrenchActive = true;
+    return;
+  }
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
 
@@ -549,7 +554,12 @@ canvas.addEventListener('pointermove', (e) => {
     if (state.weaponFireHeld) return;
   }
   if (activePointers.has(e.pointerId)) {
-    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+    if (isWrenchActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.unlock();
+    state.wrenchActive = true;
+    return;
+  }
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   }
 
   if (activePointers.size >= 2 && pinchState && state && !state.mapMode) {
@@ -608,11 +618,11 @@ function endCanvasPointer(e, isCancel) {
   // Click-to-walk On Deck retired so left-click is free for player weapon/tool actions.
 }
 
-canvas.addEventListener('pointerup', (e) => { if (state) state.blasterFireHeld = false; endCanvasPointer(e, false); });
-canvas.addEventListener('pointercancel', (e) => { if (state) state.blasterFireHeld = false; endCanvasPointer(e, true); });
+canvas.addEventListener('pointerup', (e) => { if (state) { state.blasterFireHeld = false; state.wrenchActive = false; } endCanvasPointer(e, false); });
+canvas.addEventListener('pointercancel', (e) => { if (state) { state.blasterFireHeld = false; state.wrenchActive = false; } endCanvasPointer(e, true); });
 
 
-window.addEventListener('blur', () => { clearHeldKeys(); if (state) { state.weaponFireHeld = false; state.blasterFireHeld = false; } });
+window.addEventListener('blur', () => { clearHeldKeys(); if (state) { state.weaponFireHeld = false; state.blasterFireHeld = false; state.wrenchActive = false; } });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearHeldKeys();
 });
