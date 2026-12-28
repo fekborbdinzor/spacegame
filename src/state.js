@@ -1,4 +1,5 @@
 // Shared mutable simulation & runtime state containers with explicit setters for ES modules.
+import { ROOM_NORM_BOUNDS } from './config.js';
 
 export let state = null;
 export function setState(next) { state = next; }
@@ -33,15 +34,9 @@ export function setShipDoors(next) { shipDoors = next; }
 export let shipWalkAspect = 355 / 780; // updated live from shipH/shipW for constant visual walk speed
 export function setShipWalkAspect(next) { shipWalkAspect = next; }
 
-export let lastRoomNorms = {
-  galley:  { x0: 0.0700, y0: 0.190, x1: 0.3200, y1: 0.454 },
-  sensors: { x0: 0.3400, y0: 0.190, x1: 0.5900, y1: 0.454 },
-  nav:     { x0: 0.6100, y0: 0.190, x1: 0.8600, y1: 0.454 },
-  engines: { x0: 0.0700, y0: 0.475, x1: 0.2525, y1: 0.844 },
-  reactor: { x0: 0.2725, y0: 0.475, x1: 0.4550, y1: 0.844 },
-  weapons: { x0: 0.4750, y0: 0.475, x1: 0.6575, y1: 0.844 },
-  shields: { x0: 0.6775, y0: 0.475, x1: 0.8600, y1: 0.844 }
-};
+export let lastRoomNorms = Object.fromEntries(
+  Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { ...r }])
+);
 
 export let wasManualWalking = false;
 export function setWasManualWalking(next) { wasManualWalking = next; }

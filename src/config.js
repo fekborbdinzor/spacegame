@@ -206,16 +206,61 @@ const sysKeys = ['reactor', 'shields', 'engines', 'sensors', 'weapons'];
 /* ---------- V69 INTERIOR BULKHEAD DOORS & PERPENDICULAR DOORWAY PATHFINDING ---------- */
 const DOOR_APRON = 0.048; // orthogonal clearance inside each room along the door centerline
 
-// Exact normalized room centers synced to roomRects (1280x800 desktop shipW=780, shipH=355)
-const ROOM_STAND_NORM = {
-  galley:  { x: 0.195,   y: 0.322 },
-  sensors: { x: 0.465,   y: 0.322 },
-  nav:     { x: 0.735,   y: 0.322 },
-  engines: { x: 0.16125, y: 0.659 },
-  reactor: { x: 0.36375, y: 0.659 },
-  weapons: { x: 0.56625, y: 0.659 },
-  shields: { x: 0.76875, y: 0.659 }
+/* ---------- FTL-STYLE DECK GRID (9 cols x 4 rows, square tiles) ---------- */
+// Top row: 3 rooms of 2 rows x 3 cols (9 tiles wide total)
+// Bottom row: 4 rooms of 2 rows x 2 cols (8 tiles wide total, left-aligned so nav protrudes 1 tile forward)
+const SHIP_ASPECT = 355 / 780;
+const SHIP_GRID = {
+  cols: 9,
+  rows: 4,
+  originX: 0.115,
+  originY: 0.18,
+  tileH: 0.17,
+  tileW: 0.17 * SHIP_ASPECT
 };
+
+const ROOM_GRID = {
+  galley:  { c: 0, r: 0, w: 3, h: 2 },
+  sensors: { c: 3, r: 0, w: 3, h: 2 },
+  nav:     { c: 6, r: 0, w: 3, h: 2 },
+  engines: { c: 0, r: 2, w: 2, h: 2 },
+  reactor: { c: 2, r: 2, w: 2, h: 2 },
+  weapons: { c: 4, r: 2, w: 2, h: 2 },
+  shields: { c: 6, r: 2, w: 2, h: 2 }
+};
+
+function gridRectToNorm(g) {
+  const x0 = SHIP_GRID.originX + g.c * SHIP_GRID.tileW;
+  const y0 = SHIP_GRID.originY + g.r * SHIP_GRID.tileH;
+  return {
+    x0,
+    y0,
+    x1: x0 + g.w * SHIP_GRID.tileW,
+    y1: y0 + g.h * SHIP_GRID.tileH
+  };
+}
+
+// Single source of truth for normalized room bounds & stand centers
+const ROOM_NORM_BOUNDS = Object.fromEntries(
+  Object.entries(ROOM_GRID).map(([k, g]) => [k, gridRectToNorm(g)])
+);
+
+const ROOM_STAND_NORM = Object.fromEntries(
+  Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { x: (r.x0 + r.x1) * 0.5, y: (r.y0 + r.y1) * 0.5 }])
+);
+
+// 9 bulkhead doors aligned to exact shared tile edges (tx, ty in grid tile coordinates)
+const DOOR_GRID_DEFS = [
+  { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', tx: 3,   ty: 1 },
+  { id: 'sensors_nav',     a: 'sensors', b: 'nav',     dir: 'v', tx: 6,   ty: 1 },
+  { id: 'engines_reactor', a: 'engines', b: 'reactor', dir: 'v', tx: 2,   ty: 3 },
+  { id: 'reactor_weapons', a: 'reactor', b: 'weapons', dir: 'v', tx: 4,   ty: 3 },
+  { id: 'weapons_shields', a: 'weapons', b: 'shields', dir: 'v', tx: 6,   ty: 3 },
+  { id: 'galley_engines',  a: 'galley',  b: 'engines', dir: 'h', tx: 1,   ty: 2 },
+  { id: 'sensors_reactor', a: 'sensors', b: 'reactor', dir: 'h', tx: 3.5, ty: 2 },
+  { id: 'sensors_weapons', a: 'sensors', b: 'weapons', dir: 'h', tx: 5,   ty: 2 },
+  { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', tx: 7,   ty: 2 }
+];
 
 /* ---------- PARTICLE CAP ---------- */
 const MAX_PARTICLES = 400;
@@ -243,7 +288,12 @@ export {
   RELIEF_LINES,
   sysKeys,
   DOOR_APRON,
+  SHIP_ASPECT,
+  SHIP_GRID,
+  ROOM_GRID,
+  ROOM_NORM_BOUNDS,
   ROOM_STAND_NORM,
+  DOOR_GRID_DEFS,
   MAX_PARTICLES,
   TURRET_PIVOT_FRAC_X,
   TURRET_PIVOT_FRAC_Y,

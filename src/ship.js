@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys } from './state.js';
@@ -8,23 +8,24 @@ import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
 
 function makeShipDoors() {
-  return [
-    { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', nx: 0.330,   ny: 0.322, open: 0, sounded: false },
-    { id: 'sensors_nav',     a: 'sensors', b: 'nav',     dir: 'v', nx: 0.600,   ny: 0.322, open: 0, sounded: false },
-    { id: 'engines_reactor', a: 'engines', b: 'reactor', dir: 'v', nx: 0.2625,  ny: 0.659, open: 0, sounded: false },
-    { id: 'reactor_weapons', a: 'reactor', b: 'weapons', dir: 'v', nx: 0.4650,  ny: 0.659, open: 0, sounded: false },
-    { id: 'weapons_shields', a: 'weapons', b: 'shields', dir: 'v', nx: 0.6675,  ny: 0.659, open: 0, sounded: false },
-    { id: 'galley_engines',  a: 'galley',  b: 'engines', dir: 'h', nx: 0.16125, ny: 0.465, open: 0, sounded: false },
-    { id: 'sensors_reactor', a: 'sensors', b: 'reactor', dir: 'h', nx: 0.3975,  ny: 0.465, open: 0, sounded: false },
-    { id: 'sensors_weapons', a: 'sensors', b: 'weapons', dir: 'h', nx: 0.5325,  ny: 0.465, open: 0, sounded: false },
-    { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', nx: 0.76875, ny: 0.465, open: 0, sounded: false }
-  ];
+  return DOOR_GRID_DEFS.map((d) => ({
+    id: d.id,
+    a: d.a,
+    b: d.b,
+    dir: d.dir,
+    tx: d.tx,
+    ty: d.ty,
+    nx: SHIP_GRID.originX + d.tx * SHIP_GRID.tileW,
+    ny: SHIP_GRID.originY + d.ty * SHIP_GRID.tileH,
+    open: 0,
+    sounded: false
+  }));
 }
 
 
 function isWalkableCrewNorm(nx, ny) {
-  const padX = 0.014;
-  const padY = 0.028;
+  const padX = 0.012;
+  const padY = 0.026;
   const keys = Object.keys(lastRoomNorms);
   for (let i = 0; i < keys.length; i++) {
     const r = lastRoomNorms[keys[i]];
@@ -40,13 +41,13 @@ function isWalkableCrewNorm(nx, ny) {
     if (d.dir === 'v') {
       const left = rA.x0 < rB.x0 ? rA : rB;
       const right = rA.x0 < rB.x0 ? rB : rA;
-      if (nx >= left.x1 - padX - 0.005 && nx <= right.x0 + padX + 0.005 && Math.abs(ny - d.ny) <= 0.036) {
+      if (nx >= left.x1 - padX - 0.006 && nx <= right.x0 + padX + 0.006 && Math.abs(ny - d.ny) <= 0.045) {
         return true;
       }
     } else {
       const top = rA.y0 < rB.y0 ? rA : rB;
       const bot = rA.y0 < rB.y0 ? rB : rA;
-      if (ny >= top.y1 - padY - 0.005 && ny <= bot.y0 + padY + 0.005 && Math.abs(nx - d.nx) <= 0.022) {
+      if (ny >= top.y1 - padY - 0.006 && ny <= bot.y0 + padY + 0.006 && Math.abs(nx - d.nx) <= 0.022) {
         return true;
       }
     }
@@ -332,7 +333,7 @@ function makeInitialState(keepStats = false) {
     },
     crewPath: [],
     crew: {
-      x: 0.735, y: 0.322, // start centered in Navigation so Helm is right ahead on launch
+      x: ROOM_STAND_NORM.nav.x, y: ROOM_STAND_NORM.nav.y, // start centered in Navigation so Helm is right ahead on launch
       tx: 0.735, ty: 0.322,
       targetRoom: 'nav', // 'reactor' | 'shields' | 'engines' | 'sensors' | 'nav' | 'galley'
       state: 'idle', // idle | walk | repair | sip

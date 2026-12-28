@@ -1,5 +1,5 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr } from './state.js';
 import { sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
@@ -24,8 +24,9 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapW = Math.max(8, right.x - (left.x + left.w) + 6);
-      const doorH = Math.min(26, Math.min(left.h, right.h) * 0.42);
+      const gapW = Math.max(9, right.x - (left.x + left.w) + 9);
+      const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
+      const doorH = Math.min(tilePx * 0.48, Math.min(left.h, right.h) * 0.36);
       const leafH = (doorH * 0.5) * (1 - d.open * 0.88);
 
       // Recessed dark doorway frame
@@ -62,8 +63,9 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapH = Math.max(8, bot.y - (top.y + top.h) + 6);
-      const doorW = Math.min(30, Math.min(top.w, bot.w) * 0.36);
+      const gapH = Math.max(9, bot.y - (top.y + top.h) + 9);
+      const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
+      const doorW = Math.min(tilePx * 0.48, Math.min(top.w, bot.w) * 0.36);
       const leafW = (doorW * 0.5) * (1 - d.open * 0.88);
 
       // Recessed dark doorway frame
@@ -1587,9 +1589,41 @@ function render() {
   ctx.stroke();
 
   // Inner recessed floorplate
+  const gridLeftX = sx + shipW * SHIP_GRID.originX;
+  const gridTopY = sy + shipH * SHIP_GRID.originY;
+  const tileW = shipW * SHIP_GRID.tileW;
+  const tileH = shipH * SHIP_GRID.tileH;
+  const gridW = tileW * SHIP_GRID.cols;
+  const gridH = tileH * SHIP_GRID.rows;
   ctx.fillStyle = '#181d27';
-  roundedRect(sx + shipW * 0.05, sy + shipH * 0.17, shipW * 0.83, shipH * 0.70, 14);
+  roundedRect(gridLeftX - 8, gridTopY - 6, gridW + 16, gridH + 12, 10);
   ctx.fill();
+
+  // Structural plating bay filling the empty 1x2 space beneath Nav's protruding bow tile (col 8, rows 2..3)
+  {
+    const bayX = gridLeftX + 8 * tileW;
+    const bayY = gridTopY + 2 * tileH;
+    const bayW = tileW;
+    const bayH = 2 * tileH;
+    ctx.save();
+    ctx.fillStyle = '#141923';
+    ctx.strokeStyle = 'rgba(108, 120, 148, 0.28)';
+    ctx.lineWidth = 1.2;
+    ctx.fillRect(bayX, bayY, bayW, bayH);
+    ctx.strokeRect(bayX, bayY, bayW, bayH);
+    ctx.beginPath();
+    ctx.rect(bayX, bayY, bayW, bayH);
+    ctx.clip();
+    ctx.strokeStyle = 'rgba(168, 125, 75, 0.14)';
+    ctx.lineWidth = 1.2;
+    const step = Math.max(8, tileH * 0.28);
+    for (let d = -bayH; d < bayW + bayH; d += step) {
+      ctx.moveTo(bayX + d, bayY);
+      ctx.lineTo(bayX + d - bayH * 0.65, bayY + bayH);
+    }
+    ctx.stroke();
+    ctx.restore();
+  }
 
   // Cockpit observation glass at bow
   const glassGrad = ctx.createLinearGradient(sx + shipW * 0.88, sy + shipH * 0.3, sx + shipW * 0.97, sy + shipH * 0.7);
@@ -1604,23 +1638,18 @@ function render() {
   ctx.closePath();
   ctx.fill();
 
-  // Define clickable room rectangles
-  const pad = Math.max(4, shipW * 0.02);
-  const topH = shipH * 0.27;
-  const botY = sy + shipH * 0.17 + topH + pad * 0.8;
-  const botH = shipH * 0.70 - topH - pad * 1.4;
-  const roomW = (shipW * 0.83 - pad * 4) / 3;
-  const roomW4 = (shipW * 0.83 - pad * 5) / 4;
-
-  setRoomRects({
-    galley:  { x: sx + shipW * 0.05 + pad, y: sy + shipH * 0.19, w: roomW, h: topH - 2 },
-    sensors: { x: sx + shipW * 0.05 + pad * 2 + roomW, y: sy + shipH * 0.19, w: roomW, h: topH - 2 },
-    nav:     { x: sx + shipW * 0.05 + pad * 3 + roomW * 2, y: sy + shipH * 0.19, w: roomW, h: topH - 2 },
-    engines: { x: sx + shipW * 0.05 + pad, y: botY, w: roomW4, h: botH },
-    reactor: { x: sx + shipW * 0.05 + pad * 2 + roomW4, y: botY, w: roomW4, h: botH },
-    weapons: { x: sx + shipW * 0.05 + pad * 3 + roomW4 * 2, y: botY, w: roomW4, h: botH },
-    shields: { x: sx + shipW * 0.05 + pad * 4 + roomW4 * 3, y: botY, w: roomW4, h: botH }
-  });
+  // Define clickable room rectangles directly from the FTL-style 9x4 square tile grid
+  const rects = {};
+  for (const rk of Object.keys(ROOM_GRID)) {
+    const gr = ROOM_GRID[rk];
+    rects[rk] = {
+      x: gridLeftX + gr.c * tileW,
+      y: gridTopY + gr.r * tileH,
+      w: gr.w * tileW,
+      h: gr.h * tileH
+    };
+  }
+  setRoomRects(rects);
   if (shipW > 0 && shipH > 0) {
     for (const rk of Object.keys(roomRects)) {
       const rr = roomRects[rk];
@@ -1651,10 +1680,11 @@ function render() {
   const g = roomRects.galley;
   ctx.fillStyle = '#24211f';
   ctx.strokeStyle = '#6f5c44';
-  ctx.lineWidth = 1.5;
-  roundedRect(g.x, g.y, g.w, g.h, 8);
+  ctx.lineWidth = 1.6;
+  roundedRect(g.x, g.y, g.w, g.h, 4);
   ctx.fill();
   ctx.stroke();
+  drawRoomTileGrid(g, 'galley');
   // Warm overhead lamp glow
   const lamp = ctx.createRadialGradient(g.x + g.w * 0.5, g.y + g.h * 0.3, 4, g.x + g.w * 0.5, g.y + g.h * 0.5, g.w * 0.45);
   lamp.addColorStop(0, 'rgba(247, 198, 114, 0.22)');
@@ -1712,10 +1742,11 @@ function render() {
   const n = roomRects.nav;
   ctx.fillStyle = '#1b222e';
   ctx.strokeStyle = state.crew.targetRoom === 'nav' && state.crew.state !== 'walk' ? '#f2b45a' : '#6c624e';
-  ctx.lineWidth = state.crew.targetRoom === 'nav' && state.crew.state !== 'walk' ? 2.2 : 1.5;
-  roundedRect(n.x, n.y, n.w, n.h, 8);
+  ctx.lineWidth = state.crew.targetRoom === 'nav' && state.crew.state !== 'walk' ? 2.2 : 1.6;
+  roundedRect(n.x, n.y, n.w, n.h, 4);
   ctx.fill();
   ctx.stroke();
+  drawRoomTileGrid(n, 'nav');
   // Soft warm helm lamp glow
   const nLamp = ctx.createRadialGradient(n.x + n.w * 0.5, n.y + n.h * 0.42, 4, n.x + n.w * 0.5, n.y + n.h * 0.5, n.w * 0.5);
   nLamp.addColorStop(0, 'rgba(242, 180, 90, 0.20)');
@@ -2386,6 +2417,45 @@ function drawUprightText(text, x, y, counterRot, opts = null) {
   ctx.restore();
 }
 
+function drawRoomTileGrid(r, key) {
+  const gr = ROOM_GRID[key];
+  if (!gr) return;
+  const cw = r.w / gr.w;
+  const ch = r.h / gr.h;
+  ctx.save();
+  ctx.strokeStyle = 'rgba(243, 233, 216, 0.095)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  for (let c = 1; c < gr.w; c++) {
+    const x = r.x + c * cw;
+    ctx.moveTo(x, r.y + 1);
+    ctx.lineTo(x, r.y + r.h - 1);
+  }
+  for (let row = 1; row < gr.h; row++) {
+    const y = r.y + row * ch;
+    ctx.moveTo(r.x + 1, y);
+    ctx.lineTo(r.x + r.w - 1, y);
+  }
+  ctx.stroke();
+  // Subtle brass intersection ticks for crisp FTL deck tile readability
+  ctx.strokeStyle = 'rgba(242, 180, 90, 0.16)';
+  ctx.lineWidth = 1;
+  ctx.beginPath();
+  const tick = Math.min(4, cw * 0.08);
+  for (let c = 1; c < gr.w; c++) {
+    for (let row = 1; row < gr.h; row++) {
+      const ix = r.x + c * cw;
+      const iy = r.y + row * ch;
+      ctx.moveTo(ix - tick, iy);
+      ctx.lineTo(ix + tick, iy);
+      ctx.moveTo(ix, iy - tick);
+      ctx.lineTo(ix, iy + tick);
+    }
+  }
+  ctx.stroke();
+  ctx.restore();
+}
+
 function drawRoom(key, r) {
   const sys = state.systems[key];
   const hasFault = sys.fault !== null;
@@ -2400,10 +2470,11 @@ function drawRoom(key, r) {
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
     : isSel ? '#f2b45a' : isWorn ? 'rgba(242, 180, 90, 0.72)' : '#404a60';
-  ctx.lineWidth = hasFault || isSel ? 2.2 : 1.4;
-  roundedRect(r.x, r.y, r.w, r.h, 10);
+  ctx.lineWidth = hasFault || isSel ? 2.2 : 1.5;
+  roundedRect(r.x, r.y, r.w, r.h, 4);
   ctx.fill();
   ctx.stroke();
+  drawRoomTileGrid(r, key);
 
   // Subtle interior equipment silhouette
   const cx = r.x + r.w / 2;
