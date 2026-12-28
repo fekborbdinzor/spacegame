@@ -1,7 +1,7 @@
 @echo off
 if not "%~1"=="min" (
-  start "" /min "%~f0" min
-  exit /b
+  start "" /min "%ComSpec%" /c call "%~f0" min
+  exit
 )
 title SS Marigold Local Server
 cd /d "%~dp0"
@@ -14,9 +14,13 @@ if errorlevel 1 (
   ) else (
     echo Node.js was not found. Please install Node.js LTS from https://nodejs.org/
     pause
-    exit /b 1
+    exit 1
   )
 )
 
 "%NODE_EXE%" server.js --open --auto-exit
-if errorlevel 1 pause
+if errorlevel 1 (
+  pause
+  exit 1
+)
+exit 0
