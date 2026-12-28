@@ -3,6 +3,7 @@
 // (cloudflared if installed, otherwise built-in Windows ssh + localhost.run),
 // and automatically copies the shareable URL to the clipboard.
 import { spawn, execFileSync } from 'node:child_process';
+import fs from 'node:fs';
 import process from 'node:process';
 
 const PORT = Number(process.env.PORT) || 3000;
@@ -16,6 +17,18 @@ function hasCommand(cmd) {
   } catch {
     return false;
   }
+}
+
+function findCloudflared() {
+  if (hasCommand('cloudflared')) return 'cloudflared';
+  const candidates = [
+    'C:\\Program Files (x86)\\cloudflared\\cloudflared.exe',
+    'C:\\Program Files\\cloudflared\\cloudflared.exe'
+  ];
+  for (const p of candidates) {
+    if (fs.existsSync(p)) return p;
+  }
+  return null;
 }
 
 function copyToClipboard(text) {
@@ -96,13 +109,13 @@ async function main() {
     console.log(`  Local server ready at http://localhost:${PORT}/`);
   }
 
-  const useCloudflared = hasCommand('cloudflared');
+  const cloudflaredBin = findCloudflared();
   let urlRegex;
 
-  if (useCloudflared) {
+  if (cloudflaredBin) {
     console.log('  Opening Cloudflare Quick Tunnel (HTTPS + WebSockets)...');
     urlRegex = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
-    tunnelProc = spawn('cloudflared', ['tunnel', '--url', LOCAL_URL], {
+    tunnelProc = spawn(cloudflaredBin, ['tunnel', '--url', LOCAL_URL], {
       stdio: ['ignore', 'pipe', 'pipe']
     });
   } else if (hasCommand('ssh')) {
