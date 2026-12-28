@@ -24,9 +24,9 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapW = Math.max(9, right.x - (left.x + left.w) + 9);
+      const gapW = Math.max(5.5, right.x - (left.x + left.w) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorH = Math.min(tilePx * 0.48, Math.min(left.h, right.h) * 0.36);
+      const doorH = Math.min(tilePx * 0.64, Math.min(left.h, right.h) * 0.44);
       const leafH = (doorH * 0.5) * (1 - d.open * 0.88);
 
       // Recessed dark doorway frame
@@ -63,9 +63,9 @@ function drawShipDoors(sx, sy, shipW, shipH) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapH = Math.max(9, bot.y - (top.y + top.h) + 9);
+      const gapH = Math.max(5.5, bot.y - (top.y + top.h) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorW = Math.min(tilePx * 0.48, Math.min(top.w, bot.w) * 0.36);
+      const doorW = Math.min(tilePx * 0.64, Math.min(top.w, bot.w) * 0.44);
       const leafW = (doorW * 0.5) * (1 - d.open * 0.88);
 
       // Recessed dark doorway frame
@@ -2593,7 +2593,7 @@ function drawRoom(key, r) {
   // all inside one single counter-rotated upright container within the room's safe radius.
   const labelY = -Math.max(15, Math.min(19, roomMinDim * 0.24));
   const badgeY = labelY - 10.5;
-  const barY = Math.max(13, Math.min(16, roomMinDim * 0.21));
+  const barY = Math.max(24, Math.min(31, roomMinDim * 0.26));
 
   if (badgeText) {
     let bFont = 7.5;
@@ -2663,32 +2663,154 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     turnRate: Number(state.turnRateDegPerSec) || 0
   };
   ctx.save();
-  // Soft floor shadow
-  ctx.fillStyle = 'rgba(0,0,0,0.35)';
+  ctx.translate(cx, cy);
+  ctx.scale(1.12, 1.12);
+
+  // Subtle floor locator ring + soft contact shadow
+  ctx.strokeStyle = 'rgba(242, 180, 90, 0.36)';
+  ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.ellipse(cx, cy + 12, 8, 3.2, 0, 0, Math.PI * 2);
+  ctx.ellipse(0, 12.2, 9.8, 3.8, 0, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.beginPath();
+  ctx.ellipse(0, 12.2, 7.6, 2.9, 0, 0, Math.PI * 2);
   ctx.fill();
-  // Body jumpsuit (cozy mustard)
+
+  const outline = '#141922';
+  ctx.lineJoin = 'round';
+  ctx.lineCap = 'round';
+
+  // Oxygen / life-support backpack peeking behind shoulders
+  ctx.fillStyle = '#3f4d63';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.3;
+  roundedRect(-8.8, -1.5, 4.6, 9.2, 2);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#58c0ae';
+  ctx.beginPath();
+  ctx.arc(-6.6, 0.8, 1.0, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Boots / legs
+  ctx.fillStyle = '#2d3748';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.25;
+  roundedRect(-5.0, 7.8, 4.2, 4.8, 1.8);
+  ctx.fill();
+  ctx.stroke();
+  roundedRect(0.8, 7.8, 4.2, 4.8, 1.8);
+  ctx.fill();
+  ctx.stroke();
+
+  // Left arm & glove
+  ctx.fillStyle = '#e3a246';
+  roundedRect(-8.2, -0.5, 3.4, 7.0, 1.6);
+  ctx.fill();
+  ctx.stroke();
+  ctx.fillStyle = '#2d3748';
+  ctx.beginPath();
+  ctx.arc(-6.5, 6.2, 1.7, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Right arm & glove (raised slightly when sipping coffee or repairing)
+  const rightArmY = (state.crew.state === 'repair' || state.crew.state === 'sip') ? -2.2 : -0.5;
   ctx.fillStyle = '#f2b45a';
-  roundedRect(cx - 6, cy - 3, 12, 13, 4);
+  roundedRect(4.8, rightArmY, 3.4, 7.0, 1.6);
   ctx.fill();
-  // Head / visor
-  ctx.fillStyle = '#f5ead6';
+  ctx.stroke();
+  ctx.fillStyle = '#2d3748';
   ctx.beginPath();
-  ctx.arc(cx, cy - 7, 6, 0, Math.PI * 2);
+  ctx.arc(6.5, rightArmY + 6.7, 1.7, 0, Math.PI * 2);
   ctx.fill();
-  ctx.fillStyle = '#253142';
-  roundedRect(cx - 3.5, cy - 9, 7, 4, 2);
+  ctx.stroke();
+
+  // Jumpsuit torso (cozy Marigold mustard with shaded waist & teal badge)
+  ctx.fillStyle = '#f2b45a';
+  roundedRect(-5.5, -2.2, 11.0, 11.2, 3.6);
   ctx.fill();
-  // Little headlamp / tool glint when repairing
+  ctx.fillStyle = '#d18f38';
+  ctx.fillRect(-4.6, 5.2, 9.2, 2.8);
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.35;
+  roundedRect(-5.5, -2.2, 11.0, 11.2, 3.6);
+  ctx.stroke();
+  // Teal chest stripe / mission patch + belt buckle
+  ctx.fillStyle = '#58c0ae';
+  ctx.fillRect(-3.6, 0.2, 7.2, 1.8);
+  ctx.fillStyle = '#334055';
+  ctx.fillRect(-5.0, 6.0, 10.0, 1.7);
+  ctx.fillStyle = '#f7e4bc';
+  ctx.fillRect(-1.4, 5.9, 2.8, 1.9);
+
+  // Helmet collar ring
+  ctx.fillStyle = '#3a8c7e';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.1;
+  roundedRect(-5.2, -3.4, 10.4, 2.6, 1.2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Space helmet (crisp cream dome with subtle shading & dark ink outline)
+  ctx.fillStyle = '#f7eedc';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, -8.2, 6.8, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+  // Glossy dark-teal visor
+  ctx.fillStyle = '#1e3444';
+  ctx.strokeStyle = '#14202b';
+  ctx.lineWidth = 0.9;
+  roundedRect(-4.6, -11.0, 9.2, 5.4, 2.4);
+  ctx.fill();
+  ctx.stroke();
+  // Visor highlight glint
+  ctx.fillStyle = 'rgba(158, 240, 228, 0.72)';
+  roundedRect(-3.4, -10.0, 4.2, 1.5, 0.75);
+  ctx.fill();
+  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
+  ctx.beginPath();
+  ctx.arc(2.5, -9.2, 0.9, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Tiny helmet comms antenna
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.1;
+  ctx.beginPath();
+  ctx.moveTo(5.6, -11.8);
+  ctx.lineTo(7.0, -15.4);
+  ctx.stroke();
+  ctx.fillStyle = '#f2b45a';
+  ctx.beginPath();
+  ctx.arc(7.1, -15.7, 1.2, 0, Math.PI * 2);
+  ctx.fill();
+
+  // Little tool glow when repairing / steaming mug when sipping
   if (state.crew.state === 'repair') {
     ctx.fillStyle = '#fff0a6';
+    ctx.strokeStyle = '#e09a38';
+    ctx.lineWidth = 1;
     ctx.beginPath();
-    ctx.arc(cx + 8, cy + 2, 3, 0, Math.PI * 2);
+    ctx.arc(9.4, 3.0, 2.8, 0, Math.PI * 2);
     ctx.fill();
+    ctx.stroke();
   } else if (state.crew.state === 'sip') {
-    ctx.fillStyle = '#e6c38d';
-    ctx.fillRect(cx + 5, cy, 4, 5);
+    ctx.fillStyle = '#f3e2c3';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1;
+    roundedRect(7.4, 1.2, 3.8, 4.4, 1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.strokeStyle = 'rgba(255, 245, 225, 0.65)';
+    ctx.lineWidth = 0.8;
+    ctx.beginPath();
+    ctx.moveTo(8.8, 0.6);
+    ctx.lineTo(9.4, -1.6);
+    ctx.stroke();
   }
   ctx.restore();
 }

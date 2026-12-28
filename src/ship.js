@@ -41,13 +41,13 @@ function isWalkableCrewNorm(nx, ny) {
     if (d.dir === 'v') {
       const left = rA.x0 < rB.x0 ? rA : rB;
       const right = rA.x0 < rB.x0 ? rB : rA;
-      if (nx >= left.x1 - padX - 0.006 && nx <= right.x0 + padX + 0.006 && Math.abs(ny - d.ny) <= 0.042) {
+      if (nx >= left.x1 - padX - 0.006 && nx <= right.x0 + padX + 0.006 && Math.abs(ny - d.ny) <= 0.052) {
         return true;
       }
     } else {
       const top = rA.y0 < rB.y0 ? rA : rB;
       const bot = rA.y0 < rB.y0 ? rB : rA;
-      if (ny >= top.y1 - padY - 0.006 && ny <= bot.y0 + padY + 0.006 && Math.abs(nx - d.nx) <= 0.019) {
+      if (ny >= top.y1 - padY - 0.006 && ny <= bot.y0 + padY + 0.006 && Math.abs(nx - d.nx) <= 0.024) {
         return true;
       }
     }
