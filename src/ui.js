@@ -7,6 +7,7 @@ import { findRoomContainingNorm, buildCrewDoorwayPath, makeInitialState, getPowe
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
+import { syncInventoryUI } from './inventory.js';
 
 function toggleLogExpanded(forceState) {
   if (!state) return;
@@ -777,6 +778,7 @@ function syncUI() {
         : (thrE < 0 ? 'retro burn' : 'active burn');
     ctxEngLoad.textContent = `Load: ${loadPct}% (${label})`;
   }
+  syncInventoryUI();
 
 }
 

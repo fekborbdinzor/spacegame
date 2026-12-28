@@ -8,6 +8,7 @@ import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, compu
 import { initStars, update } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -187,6 +188,14 @@ if (ui.logToggleBtn) {
 }
 if (ui.logCloseBtn) {
   ui.logCloseBtn.addEventListener('click', () => toggleLogExpanded(false));
+}
+const invToggleBtn = document.getElementById('invToggleBtn');
+if (invToggleBtn) {
+  invToggleBtn.addEventListener('click', () => toggleInventoryOpen());
+}
+const invCloseBtn = document.getElementById('invCloseBtn');
+if (invCloseBtn) {
+  invCloseBtn.addEventListener('click', () => toggleInventoryOpen(false));
 }
 const weaponAimSlider = document.getElementById('weaponAimSlider');
 if (weaponAimSlider) {
@@ -612,6 +621,11 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   const k = e.key.toLowerCase();
+  if (k === 'tab' && state && state.mode === 'playing') {
+    e.preventDefault();
+    if (!e.repeat) toggleInventoryOpen();
+    return;
+  }
   // Weapons turret controls: A/D/Arrows rotate turret, Space fires (W/S do NOT destation)
   if (isWeaponsStationed() && state && state.mode === 'playing' && !state.mapMode) {
     if (k === 'a' || k === 'arrowleft') { weaponKeys.a = true; e.preventDefault(); return; }
@@ -695,6 +709,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'escape') {
+    if (state && state.inventory && state.inventory.open) { toggleInventoryOpen(false); return; }
     if (state && state.mapMode) { setMapMode(false); return; }
     if (state && state.stationed) { setStationed(false); return; }
     if (state && state.logExpanded) { toggleLogExpanded(false); return; }
@@ -727,6 +742,14 @@ window.addEventListener('keydown', (e) => {
       if (hereRoom) state.crew.targetRoom = hereRoom;
       setStationed(true);
     }
+    return;
+  }
+  if (k === 'q') {
+    quickSwapHolster();
+    return;
+  }
+  if (k === '1' || k === '2' || k === '3' || k === '4') {
+    selectHotbarSlot(Number(k) - 1);
     return;
   }
   if (k === 'r') repairMostUrgent();

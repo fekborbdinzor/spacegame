@@ -5,6 +5,7 @@ import { state, stars, particles, asteroids, asteroidField, shockwaves, fireball
 import { sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
+import { getEquippedItem } from './inventory.js';
 
 function drawShipDoors(sx, sy, shipW, shipH) {
   for (let i = 0; i < shipDoors.length; i++) {
@@ -2674,7 +2675,9 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.fillRect(-9.2, 2.4, 1.6, 2.0);
 
   // Forearms & gloved hands reaching slightly forward (+X)
-  const reachRight = (state.crew.state === 'repair' || state.crew.state === 'sip') ? 2.2 : 0;
+  const equippedItem = getEquippedItem();
+  const holdingProp = state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem;
+  const reachRight = holdingProp ? 2.2 : 0;
   ctx.fillStyle = '#e3a246';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.25;
@@ -2757,7 +2760,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.fill();
   ctx.stroke();
 
-  // Repair torch / coffee mug held cleanly ahead of the right glove
+  // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
   if (state.crew.state === 'repair') {
     ctx.fillStyle = '#fff0a6';
     ctx.strokeStyle = '#e09a38';
@@ -2778,6 +2781,39 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.beginPath();
     ctx.arc(10.8, 8.9, 1.3, 0, Math.PI * 2);
     ctx.fill();
+  } else if (equippedItem && equippedItem.id === 'blaster') {
+    // Compact brass-and-teal Pulse Blaster held forward (+X)
+    ctx.fillStyle = '#d49b54';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.0;
+    roundedRect(8.4, 7.1, 7.6, 3.4, 1.1);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#58c0ae';
+    ctx.fillRect(14.0, 7.7, 2.4, 2.2);
+    ctx.fillStyle = '#9ef0e4';
+    ctx.beginPath();
+    ctx.arc(16.6, 8.8, 1.05, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (equippedItem && equippedItem.id === 'wrench') {
+    // Brass Deck Wrench held forward (+X)
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 3.2;
+    ctx.beginPath();
+    ctx.moveTo(8.8, 8.9);
+    ctx.lineTo(15.2, 8.9);
+    ctx.stroke();
+    ctx.strokeStyle = '#d49b54';
+    ctx.lineWidth = 1.8;
+    ctx.stroke();
+    ctx.fillStyle = '#b8c2d4';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 0.9;
+    ctx.beginPath();
+    ctx.arc(15.6, 8.9, 2.0, 0.55, Math.PI * 2 - 0.55);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
   }
   ctx.restore();
 }

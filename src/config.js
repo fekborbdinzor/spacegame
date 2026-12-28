@@ -260,6 +260,40 @@ const TURRET_BARREL_LEN_H = 0.145;    // unrecoiled barrel length in shipH units
 const TURRET_BARREL_OFF_H = 0.022;    // half-spacing of twin barrels in shipH units
 const TURRET_ASPECT_FALLBACK = 0.455128; // 355 / 780 uniform ship aspect ratio
 
+/* ---------- PLAYER INVENTORY & ITEM DEFINITIONS (Node-compatible) ---------- */
+const INVENTORY_CONFIG = {
+  hotbarSize: 4,
+  bagCols: 4,
+  bagRows: 3
+};
+
+const ITEM_DEFS = {
+  blaster: {
+    id: 'blaster',
+    name: 'Pulse Blaster',
+    kind: 'Weapon',
+    stackable: false,
+    maxStack: 1,
+    desc: 'Compact sidearm for close-quarters defense. Press Q or 1 to draw/holster.'
+  },
+  wrench: {
+    id: 'wrench',
+    name: 'Deck Wrench',
+    kind: 'Tool',
+    stackable: false,
+    maxStack: 1,
+    desc: 'Trusty brass multi-wrench for shipboard upkeep and repairs.'
+  },
+  parts: {
+    id: 'parts',
+    name: 'Repair Parts',
+    kind: 'Material',
+    stackable: true,
+    maxStack: 99,
+    desc: 'Spare relays and bulkhead patches. Live-synced with the ship repair reserve.'
+  }
+};
+
 /* ---------- CAMERA ZOOM CONSTANTS ---------- */
 const ZOOM_MIN = CONFIG.zoomMin;
 const ZOOM_MAX = CONFIG.zoomMax;
@@ -286,6 +320,8 @@ export {
   TURRET_BARREL_LEN_H,
   TURRET_BARREL_OFF_H,
   TURRET_ASPECT_FALLBACK,
+  INVENTORY_CONFIG,
+  ITEM_DEFS,
   ZOOM_MIN,
   ZOOM_MAX,
   ZOOM_STEP

@@ -398,6 +398,27 @@
       <div class="station-bar" id="stationBar">
         <button class="station-toggle-btn" id="stationToggleBtn" type="button"><span id="stationToggleLabel">Station at Helm</span><kbd class="station-kbd" aria-hidden="true">E</kbd></button>
       </div>
+
+      <!-- COMPACT BOTTOM-RIGHT HOTBAR (On Deck only) -->
+      <div class="hotbar" id="hotbar" aria-label="Item hotbar">
+        <div class="hotbar-slots" id="hotbarSlots"></div>
+        <button class="inv-toggle-btn" id="invToggleBtn" type="button" title="Toggle Inventory (Tab)">
+          <span>Bag</span><kbd class="station-kbd" aria-hidden="true">Tab</kbd>
+        </button>
+      </div>
+
+      <!-- EXPANDABLE INVENTORY DRAWER -->
+      <div class="inventory-drawer" id="inventoryDrawer" role="dialog" aria-label="Inventory" aria-modal="false">
+        <div class="inv-header">
+          <div class="inv-title">Inventory <span class="inv-subtitle">Hotbar · Bag (12)</span></div>
+          <button class="inv-close-btn" id="invCloseBtn" type="button" title="Close Inventory (Tab / Esc)">×</button>
+        </div>
+        <div class="inv-section-label">Hotbar <span class="inv-hint">1–4 · Q draw/holster</span></div>
+        <div class="inv-grid" id="invHotbarGrid"></div>
+        <div class="inv-section-label">Bag</div>
+        <div class="inv-grid" id="invBagGrid"></div>
+        <div class="inv-detail" id="invItemDetail"></div>
+      </div>
     </main>
 
 

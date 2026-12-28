@@ -6,6 +6,7 @@ import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms
 import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
+import { makeInitialInventory } from './inventory.js';
 
 function makeShipDoors() {
   return DOOR_GRID_DEFS.map((d) => ({
@@ -337,6 +338,7 @@ function makeInitialState(keepStats = false) {
       bob: 0,
       facingRad: 0 // 0 = facing right/bow (+X) in ship-local top-down space
     },
+    inventory: makeInitialInventory(),
     logs: []
   };
 }
