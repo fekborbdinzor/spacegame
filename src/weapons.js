@@ -313,7 +313,12 @@ function fireSingleWeaponPulse(fromRemote = false) {
   const pwr = getEffectiveWeaponPower();
   if (pwr <= 0 || state.weaponsOverheated) return false;
   if (!fromRemote && isGuest()) {
+    // Guest requests authoritative fire from host; play snappy local muzzle feel only
     sendShipCmd('turret_fire', { angle: Number(state.turretAngleRad) || 0 });
+    state.turretRecoil = 1.0;
+    state.turretFlash = 1.0;
+    AudioEngine.playLaser(pwr, (Number(state.weaponHeat) || 0) / 100);
+    return true;
   }
   const geom = getTurretGeomWorld(0);
   const hAng = geom.hAng;
@@ -420,6 +425,7 @@ function updateWeaponsAndPulses(dt) {
       pulses.splice(i, 1);
       continue;
     }
+    if (isGuest()) continue; // Host runs authoritative pulse-vs-asteroid hits & splits
     const segDx = p.wx - prevWx;
     const segDy = p.wy - prevWy;
     const segLenSq = segDx * segDx + segDy * segDy;

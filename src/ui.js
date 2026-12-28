@@ -8,7 +8,7 @@ import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
 import { syncInventoryUI } from './inventory.js';
-import { netState, isMultiplayer, notifyHostGameStarted, getStationOccupant, isGuest, sendShipCmd } from './net.js';
+import { netState, isMultiplayer, isHost, notifyHostGameStarted, notifyHostReset, broadcastHostLog, getStationOccupant, isGuest, sendShipCmd } from './net.js';
 
 const RACE_DOT_COLORS = {
   human: '#f2b45a',
@@ -88,6 +88,11 @@ function syncCoopUI() {
     hudBtn.style.display = inRoom ? '' : 'none';
     if (hudText && inRoom) hudText.textContent = `${count} · ${netState.code}`;
   }
+  if (ui.restartTopBtn) {
+    const lockReset = isGuest();
+    ui.restartTopBtn.disabled = lockReset;
+    ui.restartTopBtn.title = lockReset ? 'Only the host can reset the run' : 'Restart run';
+  }
 }
 
 function toggleLogExpanded(forceState) {
@@ -159,11 +164,14 @@ function formatStamp() {
   return `${m}:${s}`;
 }
 
-function addLog(msg, kind = '') {
+function addLog(msg, kind = '', fromRemote = false) {
   state.logs.push({ time: formatStamp(), msg, kind });
   if (state.logs.length > 36) state.logs.shift();
   if (!state.logExpanded && state.mode === 'playing') {
     state.logUnread = Math.min(99, (Number(state.logUnread) || 0) + 1);
+  }
+  if (!fromRemote && isHost() && (kind === 'ok' || kind === 'warn' || kind === 'bad')) {
+    broadcastHostLog(msg, kind);
   }
   renderLog();
   updateLogOverlayUI();
@@ -189,7 +197,7 @@ function renderLog() {
 
 
 /* ---------- GAME ACTIONS ---------- */
-function startNewGame(overrideSeed = null) {
+function startNewGame(overrideSeed = null, isHostReset = false) {
   setState(makeInitialState(false));
   if (Number.isFinite(overrideSeed)) state.asteroidSeed = overrideSeed;
   setShipDoors(makeShipDoors());
@@ -203,10 +211,11 @@ function startNewGame(overrideSeed = null) {
   clearAlertState();
   ui.overlay.classList.add('hidden');
   ui.pauseBtn.textContent = '⏸ Pause';
-  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
+  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok', true);
   addLog('All systems nominal.', 'cozy');
   AudioEngine.playChime([330, 440, 523.25], 0.14, 0.08);
-  notifyHostGameStarted();
+  if (isHostReset) notifyHostReset(state.asteroidSeed);
+  else notifyHostGameStarted();
   syncUI();
 }
 
@@ -227,7 +236,7 @@ function continueNextSector() {
   setFireballs([]);
   setDebris([]);
   ui.overlay.classList.add('hidden');
-  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
+  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok', true);
   AudioEngine.playJump();
   syncUI();
 }

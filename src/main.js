@@ -7,7 +7,7 @@ import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, i
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
 import { resizeCanvas, render } from './render.js';
-import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
 import { netState, isGuest, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
@@ -198,6 +198,16 @@ registerNetCallbacks({
   onLog: (msg, kind) => addLog(msg, kind),
   onRemoteStart: (seed) => {
     if (state && state.mode !== 'playing') startNewGame(seed);
+  },
+  onRemoteReset: (seed) => {
+    startNewGame(seed);
+  },
+  onRemoteGameOver: () => {
+    showGameOverModal();
+    syncUI();
+  },
+  onHostLog: (msg, kind) => {
+    addLog(msg, kind, true);
   },
   onCrewDamage: (amount, kind, senderName) => {
     applyCrewDamage(amount, kind, senderName);
@@ -451,7 +461,10 @@ if (coopHudBtn) {
 }
 
 ui.pauseBtn.addEventListener('click', togglePause);
-ui.restartTopBtn.addEventListener('click', startNewGame);
+ui.restartTopBtn.addEventListener('click', () => {
+  if (isGuest()) return;
+  startNewGame(null, true);
+});
 
 document.querySelectorAll('.step-btn').forEach(btn => {
   btn.addEventListener('click', () => {

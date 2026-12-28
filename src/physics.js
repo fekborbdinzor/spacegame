@@ -972,32 +972,38 @@ function update(dt) {
     AudioEngine.alarmTimer = 0.5;
   }
 
-  // Update Sensors GLITCH phantom/ghost contacts
-  for (let i = asteroids.length - 1; i >= 0; i--) {
-    const a = asteroids[i];
-    a.time -= dt;
-    a.rot += a.vrot * dt;
-    if (a.ghost && a.time <= 0.25) {
-      const pt = computeAsteroidWorldPath(a, lastShipGeom);
-      asteroids.splice(i, 1);
-      spawnContactBurst(pt.ax, pt.ay, 12, 'rgba(138, 198, 245, 0.75)');
-      addLog('False contact — sensor glitch.', 'cozy');
-      continue;
-    }
-    if (a.time <= 0) {
-      asteroids.splice(i, 1);
+  const guestMode = isGuest();
+
+  // Update Sensors GLITCH phantom/ghost contacts (host/solo authoritative)
+  if (!guestMode) {
+    for (let i = asteroids.length - 1; i >= 0; i--) {
+      const a = asteroids[i];
+      a.time -= dt;
+      a.rot += a.vrot * dt;
+      if (a.ghost && a.time <= 0.25) {
+        const pt = computeAsteroidWorldPath(a, lastShipGeom);
+        asteroids.splice(i, 1);
+        spawnContactBurst(pt.ax, pt.ay, 12, 'rgba(138, 198, 245, 0.75)');
+        addLog('False contact — sensor glitch.', 'cozy');
+        continue;
+      }
+      if (a.time <= 0) {
+        asteroids.splice(i, 1);
+      }
     }
   }
 
   // Update persistent world-space drifting asteroid field + real physics collision + smart Sensors
-  // Regenerating Shield Energy Buffer (continuous when powered & online)
+  // Regenerating Shield Energy Buffer (continuous when powered & online — host/solo authoritative)
   const effShPipsRegen = getEffectiveShieldPower();
   const maxShHpNow = getMaxShieldHp();
-  if (effShPipsRegen <= 0 || maxShHpNow <= 0) {
-    state.shieldHp = 0;
-  } else {
-    state.shieldHp = Math.min(maxShHpNow, Math.max(0, Number(state.shieldHp) || 0));
-    state.shieldHp = Math.min(maxShHpNow, state.shieldHp + getShieldRegenRate() * dt);
+  if (!guestMode) {
+    if (effShPipsRegen <= 0 || maxShHpNow <= 0) {
+      state.shieldHp = 0;
+    } else {
+      state.shieldHp = Math.min(maxShHpNow, Math.max(0, Number(state.shieldHp) || 0));
+      state.shieldHp = Math.min(maxShHpNow, state.shieldHp + getShieldRegenRate() * dt);
+    }
   }
 
   // Physical slew/lag for 360° Shield Bias
@@ -1075,7 +1081,7 @@ function update(dt) {
 
     if (r.grace > 0) r.grace = Math.max(0, r.grace - dt);
 
-    if (r.grace <= 0 && Math.abs(dx) < uW * 0.68 && Math.abs(dy) < uH * 0.74) {
+    if (!guestMode && r.grace <= 0 && Math.abs(dx) < uW * 0.68 && Math.abs(dy) < uH * 0.74) {
       const hitAngle = getImpactAngle(dx, dy, uW * 0.56, uH * 0.63);
       const kin = computeImpactKinematics(dx, dy, rvxLocal, rvyLocal, uW * 0.56, uH * 0.63);
       const scaledRawDmg = Math.max(1, Math.round(getRawAsteroidDamage(r.size) * kin.relSpeedMult * kin.angleMult));
@@ -1128,7 +1134,7 @@ function update(dt) {
       } else {
         r.proxSeen = false;
       }
-    } else if (sensPips >= 2) {
+    } else if (!guestMode && sensPips >= 2) {
       const rawRockDmg = getRawAsteroidDamage(r.size);
       const curSh = Number(state.shieldHp) || 0;
       const dist2 = dx * dx + dy * dy;
@@ -1171,104 +1177,117 @@ function update(dt) {
       }
     }
   }
-  state.incomingAsteroid = hasVisibleIncomingAsteroid() ? { active: true } : null;
+  if (!guestMode) {
+    state.incomingAsteroid = hasVisibleIncomingAsteroid() ? { active: true } : null;
 
-  // Temperature dynamics
-  const coolant = state.systems.reactor.fault === null ? 4.4 : 0;
-  const heatLoad = (state.systems.reactor.fault === 'surge' ? 9.5 : 0) +
-                   (state.overcharge ? 5.5 : 0) +
-                   (state.systems.engines.fault === 'stall' ? 4.0 : 0) +
-                   (state.systems.engines.power === 3 ? 2.4 : 0.8);
-  const targetTemp = Math.min(92, Math.max(18, 20 + heatLoad * 4.5 - coolant * 1.6));
-  state.temp += (targetTemp - state.temp) * Math.min(1, dt * 1.4);
+    // Temperature dynamics
+    const coolant = state.systems.reactor.fault === null ? 4.4 : 0;
+    const heatLoad = (state.systems.reactor.fault === 'surge' ? 9.5 : 0) +
+                     (state.overcharge ? 5.5 : 0) +
+                     (state.systems.engines.fault === 'stall' ? 4.0 : 0) +
+                     (state.systems.engines.power === 3 ? 2.4 : 0.8);
+    const targetTemp = Math.min(92, Math.max(18, 20 + heatLoad * 4.5 - coolant * 1.6));
+    state.temp += (targetTemp - state.temp) * Math.min(1, dt * 1.4);
 
-  // Gradual maintenance wear per system (no automatic passive healing — use the Deck Wrench to repair!)
-  for (const k of sysKeys) {
-    const sys = state.systems[k];
-    if (sys.fault === null) {
-      let loadMult;
-      if (k === 'reactor') {
-        loadMult = state.overcharge ? (CONFIG.overchargeDecayMult || 3.0) : 1.0;
-      } else if (k === 'sensors') {
-        const sTbl = CONFIG.sensorDecayMultByPips;
-        loadMult = Array.isArray(sTbl) && typeof sTbl[Math.min(sys.power, sTbl.length - 1)] === 'number'
-          ? sTbl[Math.min(sys.power, sTbl.length - 1)]
-          : (sys.power === 0 ? CONFIG.idleDecayMultiplier : 1.0);
-      } else if (k === 'shields') {
-        loadMult = getShieldDecayInfo().mult;
-      } else {
-        loadMult = sys.power === 0
-          ? CONFIG.idleDecayMultiplier
-          : 1 + (sys.power - 1) * CONFIG.loadedDecayMultiplier;
+    // Gradual maintenance wear per system (no automatic passive healing — use the Deck Wrench to repair!)
+    for (const k of sysKeys) {
+      const sys = state.systems[k];
+      if (sys.fault === null) {
+        let loadMult;
+        if (k === 'reactor') {
+          loadMult = state.overcharge ? (CONFIG.overchargeDecayMult || 3.0) : 1.0;
+        } else if (k === 'sensors') {
+          const sTbl = CONFIG.sensorDecayMultByPips;
+          loadMult = Array.isArray(sTbl) && typeof sTbl[Math.min(sys.power, sTbl.length - 1)] === 'number'
+            ? sTbl[Math.min(sys.power, sTbl.length - 1)]
+            : (sys.power === 0 ? CONFIG.idleDecayMultiplier : 1.0);
+        } else if (k === 'shields') {
+          loadMult = getShieldDecayInfo().mult;
+        } else {
+          loadMult = sys.power === 0
+            ? CONFIG.idleDecayMultiplier
+            : 1 + (sys.power - 1) * CONFIG.loadedDecayMultiplier;
+        }
+        const sysMult = (CONFIG.maintenanceDecayMultiplierBySystem && typeof CONFIG.maintenanceDecayMultiplierBySystem[k] === 'number')
+          ? CONFIG.maintenanceDecayMultiplierBySystem[k]
+          : 1.0;
+        const throttleDecayMult = k === 'engines' ? getEngineThrottleDecayMult() : 1.0;
+        sys.maint = Math.max(0, sys.maint - CONFIG.maintenanceDecayPerSec * loadMult * sysMult * throttleDecayMult * dt);
       }
-      const sysMult = (CONFIG.maintenanceDecayMultiplierBySystem && typeof CONFIG.maintenanceDecayMultiplierBySystem[k] === 'number')
-        ? CONFIG.maintenanceDecayMultiplierBySystem[k]
-        : 1.0;
-      const throttleDecayMult = k === 'engines' ? getEngineThrottleDecayMult() : 1.0;
-      sys.maint = Math.max(0, sys.maint - CONFIG.maintenanceDecayPerSec * loadMult * sysMult * throttleDecayMult * dt);
     }
-  }
 
-  // Hull drain ONLY from Reactor ('surge') and Engines ('stall'); Sensors ('glitch') and Shields ('offline') do 0 hull damage!
-  let hullDrain = 0;
-  for (const k of sysKeys) {
-    const f = state.systems[k].fault;
-    if (f === 'surge') {
-      hullDrain += 1.4;
-      if (Math.random() < dt * 9) spawnRoomBurst(k, 1, '#f7c163');
-    } else if (f === 'stall') {
-      hullDrain += 0.65;
-      if (Math.random() < dt * 6) spawnRoomBurst(k, 1, '#ee6f57');
-    } else if (f === 'offline') {
-      if (Math.random() < dt * 4) spawnRoomBurst(k, 1, '#7ee8d6');
-    } else if (f === 'glitch') {
-      if (Math.random() < dt * 4) spawnRoomBurst(k, 1, '#6cb4ee');
+    // Hull drain ONLY from Reactor ('surge') and Engines ('stall'); Sensors ('glitch') and Shields ('offline') do 0 hull damage!
+    let hullDrain = 0;
+    for (const k of sysKeys) {
+      const f = state.systems[k].fault;
+      if (f === 'surge') {
+        hullDrain += 1.4;
+        if (Math.random() < dt * 9) spawnRoomBurst(k, 1, '#f7c163');
+      } else if (f === 'stall') {
+        hullDrain += 0.65;
+        if (Math.random() < dt * 6) spawnRoomBurst(k, 1, '#ee6f57');
+      } else if (f === 'offline') {
+        if (Math.random() < dt * 4) spawnRoomBurst(k, 1, '#7ee8d6');
+      } else if (f === 'glitch') {
+        if (Math.random() < dt * 4) spawnRoomBurst(k, 1, '#6cb4ee');
+      }
     }
-  }
-  if (state.temp > 58) hullDrain += (state.temp - 58) * 0.04;
-  if (hullDrain > 0) {
-    state.hull = Math.max(0, state.hull - hullDrain * dt);
-    checkHullMilestones();
-    checkGameOver();
-  }
+    if (state.temp > 58) hullDrain += (state.temp - 58) * 0.04;
+    if (hullDrain > 0) {
+      state.hull = Math.max(0, state.hull - hullDrain * dt);
+      checkHullMilestones();
+      checkGameOver();
+    }
 
-  // True 2D position integration & distance-based progress toward Kestrel Station
-  const speedMult = getEffectiveSpeedMult();
-  if (speedMult > 0) {
-    const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
-    state.shipX = (Number(state.shipX) || 0) + (Number(state.vx) || 0) * unitsPerSec * dt;
-    state.shipY = (Number(state.shipY) || 0) + (Number(state.vy) || 0) * unitsPerSec * dt;
-  }
-  const { dist: distToKestrel } = getDistAndBearingToDest();
-  state.jump = Math.max(0, Math.min(100, (1 - distToKestrel / CONFIG.stationTravelSpanRatio) * 100));
-  // Real 2D Euclidean proximity alert for the Kestrel asteroid ring (requires Sensors >= 1 pip, not GLITCH)
-  const beltProx = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
-  if (beltProx.distOutsideOuter > (CONFIG.beltSensorRearmMarginWorld || 24.0)) {
-    state.beltAlertArmed = true;
-  }
-  const sensorsReadyForBelt = sensorsOnline() && state.systems.sensors.power >= 1 && state.systems.sensors.fault !== 'glitch';
-  if (state.beltAlertArmed && beltProx.distOutsideOuter <= (CONFIG.beltSensorWarnMarginWorld || 14.0) && sensorsReadyForBelt) {
-    state.beltAlertArmed = false;
-    state.enteredDenseBelt = true;
-    addLog(`Sensors: Approaching dense asteroid ring around ${CONFIG.destStation}.`, 'warn');
-    AudioEngine.playBeltProximityCue();
-    syncUI();
-  }
-  if (!state.visitedKestrelLogged && distToKestrel <= (CONFIG.stationDockRadiusWorld || 1.85)) {
-    state.visitedKestrelLogged = true;
-    addLog(`Passing ${CONFIG.destStation} — open space ahead.`, 'ok');
-  }
-  if (state.waypoint) {
-    const wpDist = Math.hypot(
-      state.waypoint.x - (Number(state.shipX) || 0),
-      state.waypoint.y - (Number(state.shipY) || 0)
-    );
-    if (!state.waypoint.arrived && wpDist <= (CONFIG.waypointArrivalRadiusWorld || 2.0)) {
-      state.waypoint.arrived = true;
-      addLog(`Arrived at ${state.waypoint.label}.`, 'ok');
-      AudioEngine.playChime([523.25, 659.25], 0.14, 0.09);
+    // True 2D position integration & distance-based progress toward Kestrel Station
+    const speedMult = getEffectiveSpeedMult();
+    if (speedMult > 0) {
+      const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
+      state.shipX = (Number(state.shipX) || 0) + (Number(state.vx) || 0) * unitsPerSec * dt;
+      state.shipY = (Number(state.shipY) || 0) + (Number(state.vy) || 0) * unitsPerSec * dt;
+    }
+    const { dist: distToKestrel } = getDistAndBearingToDest();
+    state.jump = Math.max(0, Math.min(100, (1 - distToKestrel / CONFIG.stationTravelSpanRatio) * 100));
+    // Real 2D Euclidean proximity alert for the Kestrel asteroid ring (requires Sensors >= 1 pip, not GLITCH)
+    const beltProx = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
+    if (beltProx.distOutsideOuter > (CONFIG.beltSensorRearmMarginWorld || 24.0)) {
+      state.beltAlertArmed = true;
+    }
+    const sensorsReadyForBelt = sensorsOnline() && state.systems.sensors.power >= 1 && state.systems.sensors.fault !== 'glitch';
+    if (state.beltAlertArmed && beltProx.distOutsideOuter <= (CONFIG.beltSensorWarnMarginWorld || 14.0) && sensorsReadyForBelt) {
+      state.beltAlertArmed = false;
+      state.enteredDenseBelt = true;
+      addLog(`Sensors: Approaching dense asteroid ring around ${CONFIG.destStation}.`, 'warn');
+      AudioEngine.playBeltProximityCue();
       syncUI();
     }
+    if (!state.visitedKestrelLogged && distToKestrel <= (CONFIG.stationDockRadiusWorld || 1.85)) {
+      state.visitedKestrelLogged = true;
+      addLog(`Passing ${CONFIG.destStation} — open space ahead.`, 'ok');
+    }
+    if (state.waypoint) {
+      const wpDist = Math.hypot(
+        state.waypoint.x - (Number(state.shipX) || 0),
+        state.waypoint.y - (Number(state.shipY) || 0)
+      );
+      if (!state.waypoint.arrived && wpDist <= (CONFIG.waypointArrivalRadiusWorld || 2.0)) {
+        state.waypoint.arrived = true;
+        addLog(`Arrived at ${state.waypoint.label}.`, 'ok');
+        AudioEngine.playChime([523.25, 659.25], 0.14, 0.09);
+        syncUI();
+      }
+    }
+  } else {
+    // Visual spark ambience for active faults on guests (no authoritative damage/alerts!)
+    for (const k of sysKeys) {
+      const f = state.systems[k].fault;
+      if (f === 'surge' && Math.random() < dt * 9) spawnRoomBurst(k, 1, '#f7c163');
+      else if (f === 'stall' && Math.random() < dt * 6) spawnRoomBurst(k, 1, '#ee6f57');
+      else if (f === 'offline' && Math.random() < dt * 4) spawnRoomBurst(k, 1, '#7ee8d6');
+      else if (f === 'glitch' && Math.random() < dt * 4) spawnRoomBurst(k, 1, '#6cb4ee');
+    }
+    const { dist: distToKestrel } = getDistAndBearingToDest();
+    state.jump = Math.max(0, Math.min(100, (1 - distToKestrel / CONFIG.stationTravelSpanRatio) * 100));
   }
 
   // Crew movement along BFS doorway path (no diagonal clipping through walls) & auto sliding doors
@@ -1691,26 +1710,28 @@ function update(dt) {
     c.bob = 0;
   }
 
-  // Periodic phantom/ghost asteroid reports while Sensors are in acute glitch fault
-  if (state.systems.sensors.fault !== null) {
-    state.sensorGhostTimer -= dt;
-    if (state.sensorGhostTimer <= 0) {
-      triggerSensorGhost();
-      const gSpan = Math.max(0.5, CONFIG.sensorGhostIntervalMax - CONFIG.sensorGhostIntervalMin);
-      state.sensorGhostTimer = CONFIG.sensorGhostIntervalMin + Math.random() * gSpan;
+  // Periodic phantom/ghost asteroid reports & faults (host/solo authoritative)
+  if (!guestMode) {
+    if (state.systems.sensors.fault !== null) {
+      state.sensorGhostTimer -= dt;
+      if (state.sensorGhostTimer <= 0) {
+        triggerSensorGhost();
+        const gSpan = Math.max(0.5, CONFIG.sensorGhostIntervalMax - CONFIG.sensorGhostIntervalMin);
+        state.sensorGhostTimer = CONFIG.sensorGhostIntervalMin + Math.random() * gSpan;
+      }
     }
-  }
 
-  if (!inCrisis) {
-    state.faultCheckTimer -= dt;
-    if (state.faultCheckTimer <= 0) {
-      state.faultCheckTimer = CONFIG.faultCheckCooldown;
-      triggerMaintenanceFault();
-    }
-    state.cruiseLogTimer -= dt;
-    if (state.cruiseLogTimer <= 0) {
-      state.cruiseLogTimer = CONFIG.flavorLogCooldownMin + Math.random() * Math.max(0, CONFIG.flavorLogCooldownMax - CONFIG.flavorLogCooldownMin);
-      addLog(CRUISE_LINES[Math.floor(Math.random() * CRUISE_LINES.length)]);
+    if (!inCrisis) {
+      state.faultCheckTimer -= dt;
+      if (state.faultCheckTimer <= 0) {
+        state.faultCheckTimer = CONFIG.faultCheckCooldown;
+        triggerMaintenanceFault();
+      }
+      state.cruiseLogTimer -= dt;
+      if (state.cruiseLogTimer <= 0) {
+        state.cruiseLogTimer = CONFIG.flavorLogCooldownMin + Math.random() * Math.max(0, CONFIG.flavorLogCooldownMax - CONFIG.flavorLogCooldownMin);
+        addLog(CRUISE_LINES[Math.floor(Math.random() * CRUISE_LINES.length)]);
+      }
     }
   }
 }

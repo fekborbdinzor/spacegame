@@ -51,7 +51,10 @@ let lastCrewSig = '';
 const callbacks = {
   onLobbyChange: null,
   onRemoteStart: null,
+  onRemoteReset: null,
   onRemoteBolt: null,
+  onRemoteGameOver: null,
+  onHostLog: null,
   onLog: null,
   onSettingsSync: null,
   onShipCmd: null,
@@ -396,6 +399,16 @@ function handleGameEvent(fromId, event, data, senderName, senderRace) {
     }
     return;
   }
+  if (event === 'host_reset') {
+    if (isGuest() && typeof callbacks.onRemoteReset === 'function') {
+      callbacks.onRemoteReset(data && Number.isFinite(data.seed) ? data.seed : undefined);
+    }
+    return;
+  }
+  if (event === 'host_log' && data && data.msg && typeof callbacks.onHostLog === 'function') {
+    if (isGuest()) callbacks.onHostLog(data.msg, data.kind || '');
+    return;
+  }
   if (event === 'crew_damage' && data && typeof callbacks.onCrewDamage === 'function') {
     callbacks.onCrewDamage(Number(data.amount) || 0, data.kind || 'blaster', senderName || 'Crew');
     return;
@@ -483,6 +496,18 @@ export function notifyHostGameStarted() {
   sendRaw({ type: 'game_event', event: 'start_game', data: { seed } });
   sendShipSnapshotNow();
   sendAsteroidSyncNow();
+}
+
+export function notifyHostReset(seed) {
+  if (!isHost() || !isConnected()) return;
+  sendRaw({ type: 'game_event', event: 'host_reset', data: { seed } });
+  sendShipSnapshotNow();
+  sendAsteroidSyncNow();
+}
+
+export function broadcastHostLog(msg, kind = '') {
+  if (!isHost() || !isConnected() || !msg) return;
+  sendRaw({ type: 'game_event', event: 'host_log', data: { msg: String(msg).slice(0, 180), kind } });
 }
 
 export function sendCrewDamage(targetId, amount, kind = 'blaster') {
@@ -620,6 +645,9 @@ function buildShipSnapshot() {
     sbang: Math.round((Number(state.shieldBiasTargetAngle) || 0) * 1000) / 1000,
     wp: state.waypoint ? { x: Math.round(state.waypoint.x * 100) / 100, y: Math.round(state.waypoint.y * 100) / 100, label: state.waypoint.label, arrived: !!state.waypoint.arrived } : null,
     ff: gameSettings.friendlyFire ? 1 : 0,
+    inc: state.incomingAsteroid ? 1 : 0,
+    rd: Number(state.repairsDone) || 0,
+    jc: Number(state.jumpsCompleted) || 0,
     sys: systems,
     doors
   };
@@ -682,8 +710,19 @@ function applyShipSnapshot(d) {
   if (!state || !d) return;
   if (d.mode === 'playing' && state.mode === 'title' && typeof callbacks.onRemoteStart === 'function') {
     callbacks.onRemoteStart();
+  } else if (d.mode === 'exploding' && state.mode === 'playing') {
+    state.mode = 'exploding';
+    state.explosionTimer = 0;
+    state.blastStep = 0;
+    state.shipShattered = false;
+  } else if (d.mode === 'gameover' && state.mode !== 'gameover' && typeof callbacks.onRemoteGameOver === 'function') {
+    state.mode = 'gameover';
+    callbacks.onRemoteGameOver();
   }
   state.hull = Number.isFinite(d.hull) ? d.hull : state.hull;
+  if (Number.isFinite(d.rd)) state.repairsDone = d.rd;
+  if (Number.isFinite(d.jc)) state.jumpsCompleted = d.jc;
+  if (d.inc !== undefined) state.incomingAsteroid = d.inc ? { active: true } : null;
   state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;
   state.components = Number.isFinite(d.comp) ? d.comp : state.components;
   state.temp = Number.isFinite(d.temp) ? d.temp : state.temp;
