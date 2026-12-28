@@ -108,7 +108,7 @@ async function main() {
   } else if (hasCommand('ssh')) {
     console.log('  cloudflared not found — using built-in SSH tunnel (localhost.run)...');
     console.log('  Tip: For faster tunnels, run: winget install Cloudflare.cloudflared');
-    urlRegex = /https:\/\/[a-z0-9.-]+\.(?:lhr\.life|localhost\.run)/i;
+    urlRegex = /https:\/\/[a-z0-9-]+\.lhr\.life/i;
     tunnelProc = spawn('ssh', [
       '-o', 'StrictHostKeyChecking=accept-new',
       '-o', 'ServerAliveInterval=30',
