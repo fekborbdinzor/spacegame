@@ -1,0 +1,770 @@
+// Entry point: event listeners, pointer/keyboard controls, animation loop, and boot.
+import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { AudioEngine } from './audio.js';
+import { canvas, ui } from './dom.js';
+import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted } from './state.js';
+import { findRoomContainingNorm, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
+import { initStars, update } from './physics.js';
+import { resizeCanvas, render } from './render.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, brewCoffee, tuneComms, updateShieldLiveUI, syncUI } from './ui.js';
+
+/* ---------- EVENT LISTENERS ---------- */
+document.querySelectorAll('.bias-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    setShieldBiasPreset(btn.dataset.bias);
+  });
+});
+
+const shieldWheelWrap = document.getElementById('shieldWheelWrap');
+if (shieldWheelWrap) {
+  let wheelDragging = false;
+  let wheelStartedCenter = false;
+  const applyWheelPointer = (e, isDown) => {
+    const rect = shieldWheelWrap.getBoundingClientRect();
+    const wheelR = Math.min(rect.width, rect.height) * 0.5;
+    const dx = e.clientX - (rect.left + rect.width * 0.5);
+    const dy = e.clientY - (rect.top + rect.height * 0.5);
+    const dist = Math.hypot(dx, dy);
+    if (isDown && dist <= wheelR * 0.34) {
+      wheelStartedCenter = true;
+      setShieldBiasPreset('neutral');
+      return;
+    }
+    if (wheelStartedCenter) return;
+    state.shieldBiasTargetActive = true;
+    state.shieldBiasTargetAngle = Math.atan2(dy, dx);
+    if ((state.shieldBiasStrengthCur || 0) < 0.02) {
+      state.shieldBiasAngle = state.shieldBiasTargetAngle;
+    }
+    updateShieldLiveUI();
+  };
+  shieldWheelWrap.addEventListener('pointerdown', (e) => {
+    wheelDragging = true;
+    wheelStartedCenter = false;
+    try { shieldWheelWrap.setPointerCapture(e.pointerId); } catch (_) {}
+    applyWheelPointer(e, true);
+  });
+  shieldWheelWrap.addEventListener('pointermove', (e) => {
+    if (!wheelDragging) return;
+    applyWheelPointer(e, false);
+  });
+  const endWheelDrag = (e) => {
+    if (!wheelDragging) return;
+    wheelDragging = false;
+    wheelStartedCenter = false;
+    try { shieldWheelWrap.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  shieldWheelWrap.addEventListener('pointerup', endWheelDrag);
+  shieldWheelWrap.addEventListener('pointercancel', endWheelDrag);
+}
+
+const throttleLeverWrap = document.getElementById('throttleLeverWrap');
+if (throttleLeverWrap) {
+  let thrDragging = false;
+  const applyThrottlePointer = (e) => {
+    const rect = throttleLeverWrap.getBoundingClientRect();
+    const topPx = rect.top + rect.height * (18 / 124);
+    const botPx = rect.top + rect.height * (106 / 124);
+    const frac = Math.max(0, Math.min(1, (e.clientY - topPx) / Math.max(1, botPx - topPx)));
+    // UP (frac=0) => +100%, DOWN (frac=1) => -100%
+    const rawPct = Math.round(100 - frac * 200);
+    setThrottle(rawPct);
+  };
+  throttleLeverWrap.addEventListener('pointerdown', (e) => {
+    thrDragging = true;
+    if (e.cancelable) e.preventDefault();
+    try { throttleLeverWrap.setPointerCapture(e.pointerId); } catch (_) {}
+    applyThrottlePointer(e);
+  });
+  throttleLeverWrap.addEventListener('pointermove', (e) => {
+    if (!thrDragging) return;
+    applyThrottlePointer(e);
+  });
+  const endThrDrag = (e) => {
+    if (!thrDragging) return;
+    thrDragging = false;
+    try { throttleLeverWrap.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  throttleLeverWrap.addEventListener('pointerup', endThrDrag);
+  throttleLeverWrap.addEventListener('pointercancel', endThrDrag);
+  throttleLeverWrap.addEventListener('dblclick', () => setThrottle(0, true));
+}
+
+const helmWheelArcWrap = document.getElementById('helmWheelArcWrap');
+if (helmWheelArcWrap) {
+  let helmDragging = false;
+  const applyHelmPointer = (e) => {
+    const rect = helmWheelArcWrap.getBoundingClientRect();
+    const cx = rect.left + rect.width * 0.5;
+    const cy = rect.top + rect.height * (128 / 108);
+    const dx = e.clientX - cx;
+    const dy = e.clientY - cy;
+    let degFromTop = Math.atan2(dx, -dy) * (180 / Math.PI);
+    degFromTop = Math.max(-54, Math.min(54, degFromTop));
+    const rawSteer = Math.round((degFromTop / 54) * 100);
+    setHelmSteer(rawSteer);
+  };
+  helmWheelArcWrap.addEventListener('pointerdown', (e) => {
+    helmDragging = true;
+    if (e.cancelable) e.preventDefault();
+    try { helmWheelArcWrap.setPointerCapture(e.pointerId); } catch (_) {}
+    applyHelmPointer(e);
+  });
+  helmWheelArcWrap.addEventListener('pointermove', (e) => {
+    if (!helmDragging) return;
+    applyHelmPointer(e);
+  });
+  const endHelmDrag = (e) => {
+    if (!helmDragging) return;
+    helmDragging = false;
+    try { helmWheelArcWrap.releasePointerCapture(e.pointerId); } catch (_) {}
+  };
+  helmWheelArcWrap.addEventListener('pointerup', endHelmDrag);
+  helmWheelArcWrap.addEventListener('pointercancel', endHelmDrag);
+  helmWheelArcWrap.addEventListener('dblclick', () => setHelmSteer(0, true));
+}
+const helmCenterBtn = document.getElementById('helmCenterBtn');
+if (helmCenterBtn) {
+  helmCenterBtn.addEventListener('click', () => {
+    setHelmSteer(0, true);
+  });
+}
+document.querySelectorAll('.throttle-preset').forEach(btn => {
+  btn.addEventListener('click', () => {
+    setThrottle(btn.dataset.throttle);
+    AudioEngine.playTone(420, 0.045, 'triangle', 0.06);
+  });
+});
+
+ui.modalPrimaryBtn.addEventListener('click', () => {
+  if (state.mode === 'paused') togglePause();
+  else if (state.mode === 'victory') continueNextSector();
+  else startNewGame();
+});
+
+ui.audioBtn.addEventListener('click', () => {
+  const on = AudioEngine.toggle();
+  ui.audioBtn.textContent = on ? '🔊 Sound On' : '🔇 Sound Off';
+  ui.audioBtn.classList.toggle('active', on);
+});
+
+ui.pauseBtn.addEventListener('click', togglePause);
+ui.restartTopBtn.addEventListener('click', startNewGame);
+ui.coffeeBtn.addEventListener('click', brewCoffee);
+ui.commsBtn.addEventListener('click', tuneComms);
+
+document.querySelectorAll('.step-btn').forEach(btn => {
+  btn.addEventListener('click', () => {
+    adjustPower(btn.dataset.sys, Number(btn.dataset.delta));
+  });
+});
+
+document.querySelectorAll('.repair-btn').forEach(btn => {
+  btn.addEventListener('click', () => startRepair(btn.dataset.sys));
+});
+
+ui.zoomInBtn.addEventListener('click', stepZoomIn);
+ui.zoomOutBtn.addEventListener('click', stepZoomOut);
+ui.zoomResetBtn.addEventListener('click', resetZoom);
+if (ui.stationToggleBtn) {
+  ui.stationToggleBtn.addEventListener('click', () => {
+    if (!state || state.mode !== 'playing' || (state.crewPath && state.crewPath.length > 0)) return;
+    setStationed(!state.stationed);
+  });
+}
+if (ui.logToggleBtn) {
+  ui.logToggleBtn.addEventListener('click', () => toggleLogExpanded());
+}
+if (ui.logCloseBtn) {
+  ui.logCloseBtn.addEventListener('click', () => toggleLogExpanded(false));
+}
+const weaponAimSlider = document.getElementById('weaponAimSlider');
+if (weaponAimSlider) {
+  weaponAimSlider.addEventListener('input', () => {
+    if (!state) return;
+    setAimByKeyboard(true);
+    state.turretAngleRad = normalizeAngleRad((Number(weaponAimSlider.value) || 0) * Math.PI / 180);
+    syncUI();
+  });
+}
+const weaponFireBtn = document.getElementById('weaponFireBtn');
+if (weaponFireBtn) {
+  const startFire = (e) => {
+    if (e.cancelable) e.preventDefault();
+    if (!state || !isWeaponsStationed()) return;
+    AudioEngine.init();
+    state.weaponFireHeld = true;
+    syncUI();
+  };
+  const stopFire = () => {
+    if (!state) return;
+    state.weaponFireHeld = false;
+    syncUI();
+  };
+  weaponFireBtn.addEventListener('pointerdown', startFire);
+  window.addEventListener('pointerup', stopFire);
+  window.addEventListener('pointercancel', stopFire);
+  weaponFireBtn.addEventListener('mouseleave', stopFire);
+}
+window.__getWeaponsTelemetry = () => !state ? null : ({
+  turretAngleDeg: ((Math.round((Number(state.turretAngleRad) || 0) * 180 / Math.PI) % 360) + 360) % 360,
+  turretAngleRad: Number(state.turretAngleRad) || 0,
+  weaponHeat: Number(state.weaponHeat) || 0,
+  weaponsOverheated: !!state.weaponsOverheated,
+  weaponPower: getEffectiveWeaponPower(),
+  pulseCount: state.weaponPulses ? state.weaponPulses.length : 0,
+  asteroidCount: asteroidField.length,
+  stationed: !!state.stationed,
+  targetRoom: state.crew.targetRoom,
+  zoom: Number(state.zoom) || 1,
+  aimLock: (() => {
+    const a = isWeaponsStationed() ? computeTurretAimTarget() : null;
+    return a && a.hitRock ? { hitDist: +a.hitDist.toFixed(3), size: a.hitRock.size || 2, wx: +a.hitRock.wx.toFixed(3), wy: +a.hitRock.wy.toFixed(3) } : null;
+  })(),
+  sightlineActive: isWeaponsStationed() && !state.mapMode,
+  particleCount: particles.length,
+  turretGeom: (() => {
+    const g = getTurretGeomWorld(0);
+    const pivC = worldCoordsToClient(g.pivotWx, g.pivotWy);
+    const muzC = worldCoordsToClient(g.muzzleWx, g.muzzleWy);
+    const shipWRef = lastShipGeom.shipW || 780;
+    const shipHRef = lastShipGeom.shipH || (shipWRef * TURRET_ASPECT_FALLBACK);
+    const tipPxLocal = shipHRef * (TURRET_BARREL_START_H + TURRET_BARREL_LEN_H);
+    const rTipWx = state.shipX + Math.cos(g.heading) * (TURRET_PIVOT_FRAC_X - 0.5) + Math.cos(g.hAng) * (tipPxLocal / shipWRef);
+    const rTipWy = state.shipY + Math.sin(g.heading) * (TURRET_PIVOT_FRAC_X - 0.5) + Math.sin(g.hAng) * (tipPxLocal / shipWRef);
+    const rTipC = worldCoordsToClient(rTipWx, rTipWy);
+    return {
+      pivotWx: g.pivotWx, pivotWy: g.pivotWy,
+      muzzleWx: g.muzzleWx, muzzleWy: g.muzzleWy,
+      pivotClient: { x: +pivC.x.toFixed(3), y: +pivC.y.toFixed(3) },
+      muzzleClient: { x: +muzC.x.toFixed(3), y: +muzC.y.toFixed(3) },
+      renderedTipClient: { x: +rTipC.x.toFixed(3), y: +rTipC.y.toFixed(3) },
+      mismatchPx: +Math.hypot(muzC.x - rTipC.x, muzC.y - rTipC.y).toFixed(4)
+    };
+  })(),
+  softLocked: state.softLockedAsteroid ? {
+    wx: +state.softLockedAsteroid.wx.toFixed(5),
+    wy: +state.softLockedAsteroid.wy.toFixed(5),
+    size: state.softLockedAsteroid.size || 2
+  } : null,
+  leadPip: (() => {
+    const l = computeFreelancerLeadPip();
+    if (!l) return null;
+    const lc = worldCoordsToClient(l.leadWx, l.leadWy);
+    const rc = worldCoordsToClient(l.rock.wx, l.rock.wy);
+    return {
+      t: +l.t.toFixed(4),
+      leadWx: +l.leadWx.toFixed(5), leadWy: +l.leadWy.toFixed(5),
+      leadClient: { x: +lc.x.toFixed(2), y: +lc.y.toFixed(2) },
+      rockClient: { x: +rc.x.toFixed(2), y: +rc.y.toFixed(2) },
+      angOffDeg: l.angOffDeg,
+      leadAngErrDeg: l.leadAngErrDeg,
+      aligned: l.aligned,
+      softLocked: !!l.softLocked,
+      crosshairStyle: 'interlocking_x_plus',
+      rockWx: +l.rock.wx.toFixed(5), rockWy: +l.rock.wy.toFixed(5),
+      rockVx: +(l.rock.driftVx || 0).toFixed(5), rockVy: +(l.rock.driftVy || 0).toFixed(5)
+    };
+  })(),
+  shipWorldVel: getShipWorldVelocity(),
+  lastPulse: (state.weaponPulses && state.weaponPulses.length) ? (() => {
+    const p = state.weaponPulses[state.weaponPulses.length - 1];
+    const sc = (typeof p.spawnCenterWx === 'number') ? worldCoordsToClient(p.spawnCenterWx, p.spawnCenterWy) : null;
+    return {
+      vx: p.vx, vy: p.vy, muzzleVx: p.muzzleVx, muzzleVy: p.muzzleVy, ang: p.ang,
+      spawnCenterClient: sc ? { x: +sc.x.toFixed(3), y: +sc.y.toFixed(3) } : null
+    };
+  })() : null,
+  reactorDecayNormal: +(CONFIG.maintenanceDecayPerSec * 1.0 * CONFIG.maintenanceDecayMultiplierBySystem.reactor).toFixed(4),
+  reactorDecayOvercharge: +(CONFIG.maintenanceDecayPerSec * CONFIG.overchargeDecayMult * CONFIG.maintenanceDecayMultiplierBySystem.reactor).toFixed(4)
+});
+window.__setShipTestState = (opts = {}) => {
+  if (!state) return null;
+  if (typeof opts.vx === 'number') state.vx = opts.vx;
+  if (typeof opts.vy === 'number') state.vy = opts.vy;
+  if (typeof opts.sensorPower === 'number') state.systems.sensors.power = opts.sensorPower;
+  if ('sensorFault' in opts) state.systems.sensors.fault = opts.sensorFault;
+  if (typeof opts.heading === 'number') state.heading = opts.heading;
+  if (typeof opts.turretAngleRad === 'number') state.turretAngleRad = opts.turretAngleRad;
+  syncUI();
+  return getShipWorldVelocity();
+};
+window.__spawnMovingTestAsteroid = (wxOff, wyOff, driftVx, driftVy, size = 2) => {
+  if (!state) return null;
+  const rock = {
+    wx: state.shipX + wxOff, wy: state.shipY + wyOff,
+    r: size === 1 ? 10 : 18, size, rot: 0, vrot: 0,
+    driftVx, driftVy, shade: 1, shape: [1,1,1,1,1,1,1],
+    threat: false, proxSeen: false, grace: 0, hp: size === 1 ? 1 : 2
+  };
+  asteroidField.push(rock);
+  return { wx: rock.wx, wy: rock.wy, driftVx, driftVy };
+};
+window.__firePulseNow = () => fireSingleWeaponPulse();
+window.__simulateWeaponFire = (pips, seconds, dt = 0.02) => {
+  const fireRates = CONFIG.weaponFireRates || [0, 1.4, 3.2, 5.1];
+  const rate = fireRates[pips] || 0;
+  const hShot = CONFIG.weaponHeatPerShot || 7.0;
+  const cool = CONFIG.weaponCoolingPerSec || 18.0;
+  const unlock = CONFIG.weaponOverheatUnlockHeat || 25.0;
+  let heat = 0, cd = 0, over = false, maxHeat = 0, overheatAt = null, shots = 0;
+  for (let t = 0; t <= seconds; t += dt) {
+    cd = Math.max(0, cd - dt);
+    heat = Math.max(0, heat - cool * dt);
+    if (over && heat <= unlock) over = false;
+    if (rate > 0 && !over && cd <= 0) {
+      heat = Math.min(100, heat + hShot);
+      shots++;
+      cd = 1 / rate;
+      if (heat >= 100) {
+        over = true;
+        if (overheatAt === null) overheatAt = +t.toFixed(2);
+      }
+    }
+    if (heat > maxHeat) maxHeat = heat;
+  }
+  return { pips, rate, seconds, shots, maxHeat: +maxHeat.toFixed(2), overheatAt, finalHeat: +heat.toFixed(2), overheatedEnd: over };
+};
+window.__bfsAllPairsReachable = () => {
+  const rooms = Object.keys(ROOM_STAND_NORM);
+  for (const a of rooms) {
+    for (const b of rooms) {
+      const p = bfsRoomPath(a, b);
+      if (!p || p[0] !== a || p[p.length - 1] !== b) return { ok: false, a, b, p };
+    }
+  }
+  return { ok: true, rooms, doorCount: shipDoors.length };
+};
+window.__testWeaponsRoomFlow = (opts = {}) => {
+  if (!state) return null;
+  if (opts.goTo === 'weapons') {
+    state.crew.x = ROOM_STAND_NORM.weapons.x;
+    state.crew.y = ROOM_STAND_NORM.weapons.y;
+    state.crew.tx = state.crew.x;
+    state.crew.ty = state.crew.y;
+    state.crew.state = 'idle';
+    state.crew.targetRoom = 'weapons';
+    setStationed(true);
+  } else if (opts.goTo) {
+    state.crew.x = ROOM_STAND_NORM[opts.goTo].x;
+    state.crew.y = ROOM_STAND_NORM[opts.goTo].y;
+    state.crew.tx = state.crew.x;
+    state.crew.ty = state.crew.y;
+    state.crew.state = 'idle';
+    state.crew.targetRoom = opts.goTo;
+    setStationed(true);
+  }
+  if (typeof opts.maint === 'number' && state.systems[opts.goTo]) {
+    state.systems[opts.goTo].maint = opts.maint;
+  }
+  if (typeof opts.weaponPower === 'number') {
+    state.systems.weapons.power = opts.weaponPower;
+  }
+  syncUI();
+  return {
+    room: state.crew.targetRoom,
+    stationed: !!state.stationed,
+    statusReactor: document.getElementById('status-reactor')?.textContent,
+    ctxStatusSensors: document.getElementById('ctxStatus-sensors')?.textContent,
+    statusSensors: document.getElementById('status-sensors')?.textContent
+  };
+};
+window.__clearTestAsteroids = () => { asteroidField.length = 0; return asteroidField.length; };
+window.__spawnTestAsteroidAt = (distWorld, size = 1) => {
+  if (!state) return null;
+  const hAng = (Number(state.heading) || 0) + (Number(state.turretAngleRad) || 0);
+  const wx = state.shipX + Math.cos(hAng) * distWorld;
+  const wy = state.shipY + Math.sin(hAng) * distWorld;
+  const rock = {
+    wx, wy, r: size === 1 ? 10 : 18, size, rot: 0, vrot: 0, driftVx: 0, driftVy: 0,
+    shade: 1, shape: [1,1,1,1,1,1,1], threat: false, proxSeen: false, grace: 0, hp: size === 1 ? 1 : 2
+  };
+  asteroidField.push(rock);
+  return { wx, wy, beforeCount: asteroidField.length };
+};
+const navBrakeBtn = document.getElementById('navBrakeBtn');
+if (navBrakeBtn) {
+  const startBrake = (e) => {
+    if (!isCrewInNav()) return;
+    if (e.cancelable) e.preventDefault();
+    state.brakingHeld = true;
+    navBrakeBtn.classList.add('active');
+    syncUI();
+  };
+  const endBrake = () => {
+    if (!state) return;
+    state.brakingHeld = false;
+    navBrakeBtn.classList.remove('active');
+    syncUI();
+  };
+  navBrakeBtn.addEventListener('pointerdown', startBrake);
+  navBrakeBtn.addEventListener('pointerup', endBrake);
+  navBrakeBtn.addEventListener('pointercancel', endBrake);
+  navBrakeBtn.addEventListener('pointerleave', endBrake);
+}
+const overchargeToggleBtn = document.getElementById('overchargeToggleBtn');
+if (overchargeToggleBtn) {
+  overchargeToggleBtn.addEventListener('click', () => toggleOvercharge());
+}
+if (ui.navMapBtn) ui.navMapBtn.addEventListener('click', toggleMapMode);
+if (ui.mapCloseBtn) ui.mapCloseBtn.addEventListener('click', () => setMapMode(false));
+if (ui.mapClearWpBtn) ui.mapClearWpBtn.addEventListener('click', clearWaypoint);
+
+canvas.addEventListener('wheel', (e) => {
+  e.preventDefault();
+  if (state.mapMode) return;
+  const step = state.zoom <= 0.22 ? 0.025 : state.zoom <= 0.4 ? 0.04 : state.zoom <= 0.7 ? 0.06 : 0.1;
+  if (e.deltaY > 0) {
+    if (state.zoom <= ZOOM_MIN + 0.001) return;
+    setZoom(state.zoom - step);
+  } else {
+    if (state.zoom >= ZOOM_MAX - 0.001) return;
+    setZoom(state.zoom + step);
+  }
+}, { passive: false });
+
+// Block native browser pinch-zoom everywhere (iOS Safari gestures + multi-touch move)
+['gesturestart', 'gesturechange', 'gestureend'].forEach((evt) => {
+  document.addEventListener(evt, (e) => { e.preventDefault(); }, { passive: false });
+});
+document.addEventListener('touchmove', (e) => {
+  if (e.touches && e.touches.length >= 2) e.preventDefault();
+}, { passive: false });
+
+// Canvas-only 2-finger pinch-to-zoom + single-finger pan / tap
+
+function getPinchDistance() {
+  const pts = Array.from(activePointers.values());
+  if (pts.length < 2) return 0;
+  return Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+}
+
+canvas.addEventListener('pointerdown', (e) => {
+  if (isWeaponsStationed() && !state.mapMode && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.init();
+    setLastAimClientX(e.clientX);
+    setLastAimClientY(e.clientY);
+    setAimByKeyboard(false);
+    aimTurretAtClientPoint(e.clientX, e.clientY);
+    state.weaponFireHeld = true;
+    syncUI();
+    return;
+  }
+  activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
+
+  if (activePointers.size >= 2) {
+    const dist = getPinchDistance();
+    setPinchState({
+      startDist: Math.max(10, dist),
+      startZoom: state ? state.zoom : 1
+    });
+    setPinchSuppressTap(true);
+    setDragState(null);
+    return;
+  }
+
+  setPinchSuppressTap(false);
+  setDragState({
+    pointerId: e.pointerId,
+    startX: e.clientX,
+    startY: e.clientY,
+    origPanX: state.panX,
+    origPanY: state.panY,
+    moved: false
+  });
+});
+
+canvas.addEventListener('pointermove', (e) => {
+  if (isWeaponsStationed() && !state.mapMode && e.pointerType !== 'touch') {
+    const distMoved = (lastAimClientX === null || lastAimClientY === null)
+      ? Infinity
+      : Math.hypot(e.clientX - lastAimClientX, e.clientY - lastAimClientY);
+    if (!aimByKeyboard || distMoved >= 2.0) {
+      if (distMoved >= 2.0 || lastAimClientX === null) {
+        setLastAimClientX(e.clientX);
+        setLastAimClientY(e.clientY);
+        setAimByKeyboard(false);
+        aimTurretAtClientPoint(e.clientX, e.clientY);
+      }
+    }
+    if (state.weaponFireHeld) return;
+  }
+  if (activePointers.has(e.pointerId)) {
+    activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+  }
+
+  if (activePointers.size >= 2 && pinchState && state && !state.mapMode) {
+    const dist = getPinchDistance();
+    if (dist > 0) {
+      setZoom(pinchState.startZoom * (dist / pinchState.startDist));
+    }
+    return;
+  }
+
+  if (!dragState || e.pointerId !== dragState.pointerId || !state) return;
+  const dx = e.clientX - dragState.startX;
+  const dy = e.clientY - dragState.startY;
+  if (Math.hypot(dx, dy) > 5) dragState.moved = true;
+  // Standard On Deck view (not stationed at Helm) stays centered — ignore single-pointer pan drags
+  if (!isHelmStationed() || state.zoom <= 1) {
+    state.panX = 0;
+    state.panY = 0;
+    return;
+  }
+  if (dragState.moved) {
+    state.panX = dragState.origPanX + dx;
+    state.panY = dragState.origPanY + dy;
+    clampPan();
+  }
+});
+
+function endCanvasPointer(e, isCancel) {
+  activePointers.delete(e.pointerId);
+  try { canvas.releasePointerCapture(e.pointerId); } catch (_) {}
+
+  if (pinchState) {
+    if (activePointers.size < 2) {
+      setPinchState(null);
+      setDragState(null);
+    }
+    if (activePointers.size === 0) {
+      setPinchSuppressTap(false);
+    }
+    return;
+  }
+
+  const wasDrag = dragState && dragState.moved;
+  const wasSuppressed = pinchSuppressTap;
+  if (activePointers.size === 0) {
+    setDragState(null);
+    setPinchSuppressTap(false);
+  }
+  if (isCancel || wasDrag || wasSuppressed || activePointers.size > 0) return;
+  if (state.mode !== 'playing') return;
+  if (state.mapMode) {
+    setWaypointFromMapClick(e.clientX, e.clientY);
+    return;
+  }
+  if (isExteriorView()) return;
+
+  const pt = screenToWorld(e.clientX, e.clientY);
+  for (const [key, r] of Object.entries(roomRects)) {
+    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
+      if (key === 'galley') {
+        if (state.coffeeCd <= 0) brewCoffee();
+        else if (state.commsCd <= 0) tuneComms();
+        else {
+          sendCrewTo('galley');
+          AudioEngine.playClick();
+        }
+      } else if (key === 'nav') {
+        sendCrewTo('nav');
+        AudioEngine.playClick();
+        syncUI();
+      } else {
+        startRepair(key);
+      }
+      return;
+    }
+  }
+}
+
+canvas.addEventListener('pointerup', (e) => endCanvasPointer(e, false));
+canvas.addEventListener('pointercancel', (e) => endCanvasPointer(e, true));
+
+
+window.addEventListener('blur', () => { clearHeldKeys(); if (state) state.weaponFireHeld = false; });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden) clearHeldKeys();
+});
+
+window.addEventListener('keyup', (e) => {
+  const k = e.key.toLowerCase();
+  if (k in walkKeys) {
+    walkKeys[k] = false;
+  }
+  if (k === 'a' || k === 'arrowleft') weaponKeys.a = false;
+  if (k === 'd' || k === 'arrowright') weaponKeys.d = false;
+  if (k === ' ' || e.code === 'Space') weaponKeys.space = false;
+  if (k in keysHeld) {
+    keysHeld[k] = false;
+    if (k === 'a' || k === 'd') {
+      if (state) state.helmDetentPause = 0;
+    } else if (k === 'w' || k === 's') {
+      if (state) state.throttleDetentPause = 0;
+    } else if (k === 'b') {
+      syncUI();
+    }
+  }
+});
+
+window.addEventListener('keydown', (e) => {
+  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  const ae = document.activeElement;
+  if (ae && (ae.isContentEditable || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'range' && ae.type !== 'button'))) {
+    return;
+  }
+  const k = e.key.toLowerCase();
+  // Weapons turret controls: A/D/Arrows rotate turret, Space fires (W/S do NOT destation)
+  if (isWeaponsStationed() && state && state.mode === 'playing' && !state.mapMode) {
+    if (k === 'a' || k === 'arrowleft') { weaponKeys.a = true; e.preventDefault(); return; }
+    if (k === 'd' || k === 'arrowright') { weaponKeys.d = true; e.preventDefault(); return; }
+    if (k === ' ' || e.code === 'Space') { weaponKeys.space = true; e.preventDefault(); return; }
+    if (k === 'w' || k === 's') { return; }
+  }
+  if (k in walkKeys && state && state.mode === 'playing' && !state.mapMode) {
+    if (state.stationed && state.crew.targetRoom !== 'nav' && state.crew.targetRoom !== 'weapons') {
+      if (!e.repeat) {
+        setStationed(false);
+        walkKeys[k] = true;
+        if (state.crewPath && state.crewPath.length > 0) state.crewPath.length = 0;
+        state.crew.tx = state.crew.x;
+        state.crew.ty = state.crew.y;
+      }
+      return;
+    }
+    if (!state.stationed) {
+      if (!e.repeat) {
+        walkKeys[k] = true;
+        if (state.crewPath && state.crewPath.length > 0) state.crewPath.length = 0;
+        state.crew.tx = state.crew.x;
+        state.crew.ty = state.crew.y;
+      }
+      return;
+    }
+  }
+  if (k in keysHeld) {
+    if (!isCrewInNav()) return;
+    if (!e.repeat) {
+      keysHeld[k] = true;
+      if (k === 'b') {
+        syncUI();
+        return;
+      }
+      // Immediate crisp single-tap nudge (holding then ramps smoothly via update(dt))
+      if (k === 'w' || k === 's') {
+        const dir = k === 'w' ? 1 : -1;
+        const step = CONFIG.throttleKeyStepPct || 10;
+        const detent = Math.max(0, Number(CONFIG.throttleDetentPct) || 8);
+        const cur = Number(state.throttle) || 0;
+        let next = cur + dir * step;
+        if (cur === 0) next = dir * Math.max(step, detent + 2);
+        else if (Math.abs(next) <= detent || (Math.sign(cur) === -dir && Math.sign(next) === dir && Math.abs(cur) <= step * 1.5)) {
+          next = 0;
+        }
+        setThrottle(next, true);
+        state.throttleDetentPause = CONFIG.throttleDetentHoldSec || 0.16;
+      } else if (k === 'a' || k === 'd') {
+        const dir = k === 'd' ? 1 : -1;
+        const step = CONFIG.helmKeyStepPct || 10;
+        const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
+        const cur = Number(state.helmSteer) || 0;
+        let next = cur + dir * step;
+        if (cur === 0) next = dir * Math.max(step, detent + 2);
+        else if (Math.abs(next) <= detent || (Math.sign(cur) === -dir && Math.sign(next) === dir && Math.abs(cur) <= step * 1.5)) {
+          next = 0;
+        }
+        setHelmSteer(next, true);
+        state.helmDetentPause = CONFIG.helmDetentHoldSec || 0.16;
+      }
+    }
+    return;
+  }
+  if (e.repeat) return;
+  if (k === 'm') {
+    ui.audioBtn.click();
+    return;
+  }
+  if (k === '+' || k === '=') {
+    stepZoomIn();
+    return;
+  }
+  if (k === '-' || k === '_') {
+    stepZoomOut();
+    return;
+  }
+  if (k === '0') {
+    resetZoom();
+    return;
+  }
+  if (k === 'escape') {
+    if (state && state.mapMode) { setMapMode(false); return; }
+    if (state && state.stationed) { setStationed(false); return; }
+    if (state && state.logExpanded) { toggleLogExpanded(false); return; }
+    return;
+  }
+  if (k === 'p') {
+    togglePause();
+    return;
+  }
+  if (state.mode !== 'playing') {
+    if (k === 'enter' || k === ' ') {
+      e.preventDefault();
+      ui.modalPrimaryBtn.click();
+    }
+    return;
+  }
+  if (k === 'e') {
+    if (!state || state.mode !== 'playing' || state.mapMode) return;
+    if (state.stationed) {
+      setStationed(false);
+    } else {
+      // Stop any manual WASD hold cleanly so E can station immediately in the current room
+      walkKeys.w = false; walkKeys.a = false; walkKeys.s = false; walkKeys.d = false;
+      setWasManualWalking(false);
+      if (state.crewPath && state.crewPath.length > 0) return; // wait if auto-walking via click
+      state.crew.state = 'idle';
+      state.crew.tx = state.crew.x;
+      state.crew.ty = state.crew.y;
+      const hereRoom = findRoomContainingNorm(state.crew.x, state.crew.y);
+      if (hereRoom) state.crew.targetRoom = hereRoom;
+      setStationed(true);
+    }
+    return;
+  }
+  if (k === 'r') repairMostUrgent();
+  else if (k === 'c') brewCoffee();
+  else if (k === 't') tuneComms();
+});
+
+window.addEventListener('resize', resizeCanvas);
+
+/* ---------- MAIN LOOP ---------- */
+
+function frame(now) {
+  if (!lastTime) setLastTime(now);
+  const dt = Math.min(0.05, Math.max(0.001, (now - lastTime) / 1000));
+  setLastTime(now);
+
+  update(dt);
+  render();
+
+  setUiAccum(uiAccum + dt);
+  if (uiAccum >= 0.12) {
+    setUiAccum(0);
+    if (state.mode === 'playing' || state.mode === 'jump') syncUI();
+  }
+
+  setRafId(requestAnimationFrame(frame));
+}
+
+
+function boot() {
+  if (booted) return;
+  setBooted(true);
+  setState(makeInitialState(false));
+  initStars();
+  resizeCanvas();
+  addLog('Ready for launch. Press Launch Ship to begin.', 'cozy');
+  syncUI();
+  if (rafId) cancelAnimationFrame(rafId);
+  setRafId(requestAnimationFrame(frame));
+}
+
+if (document.readyState === 'loading') {
+  window.addEventListener('load', boot);
+} else {
+  boot();
+}

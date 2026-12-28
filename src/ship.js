@@ -1,0 +1,1013 @@
+// Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { AudioEngine } from './audio.js';
+import { canvas, viewportWrap, ui } from './dom.js';
+import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys } from './state.js';
+import { resetTurretMouseAnchor } from './weapons.js';
+import { render } from './render.js';
+import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
+
+function makeShipDoors() {
+  return [
+    { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', nx: 0.330,   ny: 0.322, open: 0, sounded: false },
+    { id: 'sensors_nav',     a: 'sensors', b: 'nav',     dir: 'v', nx: 0.600,   ny: 0.322, open: 0, sounded: false },
+    { id: 'engines_reactor', a: 'engines', b: 'reactor', dir: 'v', nx: 0.2625,  ny: 0.659, open: 0, sounded: false },
+    { id: 'reactor_weapons', a: 'reactor', b: 'weapons', dir: 'v', nx: 0.4650,  ny: 0.659, open: 0, sounded: false },
+    { id: 'weapons_shields', a: 'weapons', b: 'shields', dir: 'v', nx: 0.6675,  ny: 0.659, open: 0, sounded: false },
+    { id: 'galley_engines',  a: 'galley',  b: 'engines', dir: 'h', nx: 0.16125, ny: 0.465, open: 0, sounded: false },
+    { id: 'sensors_reactor', a: 'sensors', b: 'reactor', dir: 'h', nx: 0.3975,  ny: 0.465, open: 0, sounded: false },
+    { id: 'sensors_weapons', a: 'sensors', b: 'weapons', dir: 'h', nx: 0.5325,  ny: 0.465, open: 0, sounded: false },
+    { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', nx: 0.76875, ny: 0.465, open: 0, sounded: false }
+  ];
+}
+
+
+function isWalkableCrewNorm(nx, ny) {
+  const padX = 0.014;
+  const padY = 0.028;
+  const keys = Object.keys(lastRoomNorms);
+  for (let i = 0; i < keys.length; i++) {
+    const r = lastRoomNorms[keys[i]];
+    if (nx >= r.x0 + padX && nx <= r.x1 - padX && ny >= r.y0 + padY && ny <= r.y1 - padY) {
+      return true;
+    }
+  }
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    const rA = lastRoomNorms[d.a];
+    const rB = lastRoomNorms[d.b];
+    if (!rA || !rB) continue;
+    if (d.dir === 'v') {
+      const left = rA.x0 < rB.x0 ? rA : rB;
+      const right = rA.x0 < rB.x0 ? rB : rA;
+      if (nx >= left.x1 - padX - 0.005 && nx <= right.x0 + padX + 0.005 && Math.abs(ny - d.ny) <= 0.036) {
+        return true;
+      }
+    } else {
+      const top = rA.y0 < rB.y0 ? rA : rB;
+      const bot = rA.y0 < rB.y0 ? rB : rA;
+      if (ny >= top.y1 - padY - 0.005 && ny <= bot.y0 + padY + 0.005 && Math.abs(nx - d.nx) <= 0.022) {
+        return true;
+      }
+    }
+  }
+  return false;
+}
+
+function findRoomContainingNorm(nx, ny) {
+  const keys = Object.keys(lastRoomNorms);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const r = lastRoomNorms[k];
+    if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return k;
+  }
+  return findNearestRoomNorm(nx, ny);
+}
+
+function getDoorBetween(rA, rB) {
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    if ((d.a === rA && d.b === rB) || (d.a === rB && d.b === rA)) return d;
+  }
+  return null;
+}
+
+function findNearestRoomNorm(x, y) {
+  let best = 'nav';
+  let bestD = Infinity;
+  for (const rk of Object.keys(ROOM_STAND_NORM)) {
+    const p = ROOM_STAND_NORM[rk];
+    const dd = Math.hypot(x - p.x, y - p.y);
+    if (dd < bestD) { bestD = dd; best = rk; }
+  }
+  return best;
+}
+
+function bfsRoomPath(startRoom, destRoom) {
+  if (startRoom === destRoom) return [destRoom];
+  const adj = {};
+  for (const rk of Object.keys(ROOM_STAND_NORM)) adj[rk] = [];
+  for (const d of shipDoors) {
+    adj[d.a].push(d.b);
+    adj[d.b].push(d.a);
+  }
+  const queue = [[startRoom]];
+  const visited = new Set([startRoom]);
+  while (queue.length > 0) {
+    const path = queue.shift();
+    const cur = path[path.length - 1];
+    for (const nxt of adj[cur]) {
+      if (nxt === destRoom) return path.concat(nxt);
+      if (!visited.has(nxt)) {
+        visited.add(nxt);
+        queue.push(path.concat(nxt));
+      }
+    }
+  }
+  return [startRoom, destRoom];
+}
+
+function pushDoorAprons(waypoints, door, fromRoom, toRoom) {
+  // Orthogonal centerline pass-through: approach apron -> exact door center -> exit apron
+  const forward = (fromRoom === door.a && toRoom === door.b);
+  const sign = forward ? 1 : -1;
+  if (door.dir === 'v') {
+    waypoints.push({ x: door.nx - sign * DOOR_APRON, y: door.ny, doorId: door.id, roomId: fromRoom, apron: true });
+    waypoints.push({ x: door.nx, y: door.ny, doorId: door.id, roomId: toRoom, isDoorCenter: true });
+    waypoints.push({ x: door.nx + sign * DOOR_APRON, y: door.ny, doorId: door.id, roomId: toRoom, apron: true });
+  } else {
+    waypoints.push({ x: door.nx, y: door.ny - sign * DOOR_APRON, doorId: door.id, roomId: fromRoom, apron: true });
+    waypoints.push({ x: door.nx, y: door.ny, doorId: door.id, roomId: toRoom, isDoorCenter: true });
+    waypoints.push({ x: door.nx, y: door.ny + sign * DOOR_APRON, doorId: door.id, roomId: toRoom, apron: true });
+  }
+}
+
+function buildCrewDoorwayPath(fromX, fromY, destRoom) {
+  const startRoom = findNearestRoomNorm(fromX, fromY);
+  const waypoints = [];
+
+  // Mid-walk redirect safety: if currently right on top of a doorway seam, step straight out perpendicularly
+  let exitRoom = startRoom;
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    const offPerp = d.dir === 'v' ? Math.abs(fromX - d.nx) : Math.abs(fromY - d.ny);
+    const offAlong = d.dir === 'v' ? Math.abs(fromY - d.ny) : Math.abs(fromX - d.nx);
+    if (offPerp < 0.032 && offAlong < 0.045) {
+      // Choose the side of the door that matches startRoom so we exit perpendicularly into that room
+      const toA = (startRoom === d.a);
+      const sign = toA ? -1 : 1;
+      exitRoom = toA ? d.a : d.b;
+      waypoints.push({ x: d.nx, y: d.ny, doorId: d.id, roomId: exitRoom, isDoorCenter: true });
+      if (d.dir === 'v') {
+        waypoints.push({ x: d.nx + sign * DOOR_APRON, y: d.ny, doorId: d.id, roomId: exitRoom, apron: true });
+      } else {
+        waypoints.push({ x: d.nx, y: d.ny + sign * DOOR_APRON, doorId: d.id, roomId: exitRoom, apron: true });
+      }
+      break;
+    }
+  }
+
+  const rooms = bfsRoomPath(exitRoom, destRoom);
+  for (let i = 0; i < rooms.length - 1; i++) {
+    const rA = rooms[i];
+    const rB = rooms[i + 1];
+    const door = getDoorBetween(rA, rB);
+    if (door) {
+      pushDoorAprons(waypoints, door, rA, rB);
+    }
+    const st = ROOM_STAND_NORM[rB];
+    if (st) {
+      waypoints.push({ x: st.x, y: st.y, doorId: null, roomId: rB });
+    }
+  }
+  if (waypoints.length === 0 && ROOM_STAND_NORM[destRoom]) {
+    const st = ROOM_STAND_NORM[destRoom];
+    waypoints.push({ x: st.x, y: st.y, doorId: null, roomId: destRoom });
+  }
+  return waypoints;
+}
+
+
+function clientToWorldCoords(clientX, clientY) {
+  const pt = screenToWorld(clientX, clientY);
+  const shipCx = lastShipGeom.sx + lastShipGeom.shipW * 0.5;
+  const shipCy = lastShipGeom.sy + lastShipGeom.shipH * 0.52;
+  const shipWRef = Math.max(1, lastShipGeom.shipW || 780);
+  const lx = pt.x - shipCx;
+  const ly = pt.y - shipCy;
+  const h = Number(state && state.heading) || 0;
+  const ch = Math.cos(h);
+  const sh = Math.sin(h);
+  return {
+    wx: state.shipX + (lx * ch - ly * sh) / shipWRef,
+    wy: state.shipY + (lx * sh + ly * ch) / shipWRef
+  };
+}
+
+function worldCoordsToClient(wx, wy) {
+  const rect = canvas.getBoundingClientRect();
+  const W = rect.width;
+  const H = rect.height;
+  const shipCx = lastShipGeom.sx + lastShipGeom.shipW * 0.5;
+  const shipCy = lastShipGeom.sy + lastShipGeom.shipH * 0.52;
+  const shipWRef = Math.max(1, lastShipGeom.shipW || 780);
+  const px = shipCx + (wx - state.shipX) * shipWRef;
+  const py = shipCy + (wy - state.shipY) * shipWRef;
+  const camRot = getCameraRotation();
+  const c = Math.cos(camRot);
+  const s = Math.sin(camRot);
+  const rx = px - W / 2;
+  const ry = py - H / 2;
+  const vx = rx * c - ry * s;
+  const vy = rx * s + ry * c;
+  return {
+    x: rect.left + (W / 2 + state.panX) + vx * state.zoom,
+    y: rect.top + (H / 2 + state.panY) + vy * state.zoom
+  };
+}
+
+
+function updateShipDoors(dt) {
+  if (!state || !state.crew) return;
+  const cx = state.crew.x;
+  const cy = state.crew.y;
+  const path = state.crewPath || [];
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    const dist = Math.hypot(cx - d.nx, cy - d.ny);
+    let onUpcomingPath = false;
+    const lookLimit = Math.min(path.length, 3);
+    for (let k = 0; k < lookLimit; k++) {
+      if (path[k].doorId === d.id && dist < 0.22) {
+        onUpcomingPath = true;
+        break;
+      }
+    }
+    const shouldOpen = dist < 0.125 || onUpcomingPath;
+    if (shouldOpen) {
+      if (d.open < 0.05 && !d.sounded) {
+        d.sounded = true;
+        if (typeof AudioEngine !== 'undefined' && AudioEngine.playTone) {
+          AudioEngine.playTone(190, 0.06, 'sine', 0.025, 290);
+        }
+      }
+      d.open = Math.min(1, d.open + 7.5 * dt);
+    } else {
+      d.open = Math.max(0, d.open - 4.0 * dt);
+      if (d.open < 0.08) d.sounded = false;
+    }
+  }
+}
+
+
+function makeInitialState(keepStats = false) {
+  return {
+    mode: 'title', // title | playing | paused | jump | victory | gameover
+    sector: 1,
+    jumpsCompleted: keepStats && state ? state.jumpsCompleted : 0,
+    repairsDone: keepStats && state ? state.repairsDone : 0,
+    coffeesBrewed: keepStats && state ? state.coffeesBrewed : 0,
+    hull: CONFIG.startingHull,
+    shieldHp: CONFIG.shieldMaxByPips[2],
+    shieldBiasTargetActive: false,
+    shieldBiasTargetAngle: 0, // target radians commanded by player
+    shieldBiasActive: false,  // true while live bias strength > 0
+    shieldBiasAngle: 0,       // live slewing angle radians: 0=Fore(+X), -PI/2=Port(-Y), PI=Aft(-X), PI/2=Starboard(+Y)
+    shieldBiasStrengthCur: 0, // live 0..CONFIG.shieldBiasStrength
+    loggedHullMilestones: { 75: false, 50: false, 25: false },
+    calm: CONFIG.startingCalm,
+    components: CONFIG.startingComponents,
+    lastNoCompLog: -10,
+    lastThrottleLog: -10,
+    lastProxPing: -10,
+    temp: 22,
+    throttle: CONFIG.startingThrottle,
+    throttleFloat: CONFIG.startingThrottle,
+    throttleDetentPause: 0,
+    brakingHeld: false,
+    helmSteer: 0,
+    helmLeverFloat: 0,
+    helmDetentPause: 0,
+    turnRateDegPerSec: 0,
+    heading: 0,        // radians: 0 = facing +X (toward Kestrel Station, HDG 000°)
+    shipX: 0,          // world position in shipW units (Oakhaven = 0,0)
+    shipY: 0,
+    vx: 0,             // 2D Newtonian velocity components (in velocity multiplier units)
+    vy: 0,
+    velocity: 0,       // scalar speed magnitude = hypot(vx, vy)
+    jump: 0,           // derived 0..100% distance progress toward Kestrel Station
+    enteredDenseBelt: false,
+    beltAlertArmed: true,
+    elapsed: 0,
+    selectedSys: 'reactor',
+    crisisCooldown: CONFIG.firstCrisisDelay,
+    burstQueue: [],
+    faultCheckTimer: CONFIG.faultCheckCooldown,
+    sensorGhostTimer: CONFIG.sensorGhostIntervalMin,
+    cruiseLogTimer: CONFIG.flavorLogFirstDelay,
+    coffeeCd: 0,
+    commsCd: 0,
+    jumpFlash: 0,
+    jumpTimer: 0,
+    shake: 0,
+    alarmBlink: 0,
+    alarmLevel: 0,   // Smooth 0..1 crisis border intensity; decays cleanly to 0
+    damageFlash: 0,  // Short impact pulse; decays quickly to 0
+    zoom: CONFIG.onDeckZoom,
+    targetZoom: CONFIG.onDeckZoom,
+    zoomTransitioning: false,
+    stationed: false,
+    logExpanded: false,
+    logUnread: 0,
+    mapMode: false,
+    waypoint: null, // { x, y, label, arrived } or null on fresh game
+    visitedKestrelLogged: false,
+    cameraMode: 'side',
+    cameraRot: 0,
+    cameraTransitioning: false,
+    panX: 0,
+    panY: 0,
+    explosionTimer: 0,
+    explosionDuration: 2.45,
+    coreFlash: 0,
+    shipShattered: false,
+    blastStep: 0,
+    overcharge: false,
+    incomingAsteroid: null, // { timer, targetSys }
+    turretAngleRad: 0,       // Dorsal turret angle relative to ship nose (0 = forward/bow, full 360°)
+    turretRecoil: 0,         // 0..1 visual barrel recoil decay
+    turretFlash: 0,          // 0..1 muzzle flash decay
+    weaponHeat: 0,           // 0..100 heat gauge
+    weaponsOverheated: false,
+    weaponFireCooldown: 0,
+    weaponFireHeld: false,   // Space or Fire button hold
+    weaponPulses: [],        // World-space active energy pulses
+    softLockedAsteroid: null, // V86 sticky soft-lock target while stationed at Weapons
+    systems: {
+      reactor: { name: 'Reactor', power: 0, max: 0, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
+      shields: { name: 'Shields', power: 2, max: MAX_SYS_PIPS, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
+      engines: { name: 'Engines', power: 2, max: MAX_SYS_PIPS, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
+      sensors: { name: 'Sensors', power: 1, max: CONFIG.sensorsMaxPips, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
+      weapons: { name: 'Weapons', power: 1, max: CONFIG.weaponMaxPips, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false }
+    },
+    crewPath: [],
+    crew: {
+      x: 0.735, y: 0.322, // start centered in Navigation so Helm is right ahead on launch
+      tx: 0.735, ty: 0.322,
+      targetRoom: 'nav', // 'reactor' | 'shields' | 'engines' | 'sensors' | 'nav' | 'galley'
+      state: 'idle', // idle | walk | repair | sip
+      actionTimer: 0,
+      bob: 0
+    },
+    logs: []
+  };
+}
+
+
+function getPowerBudget() {
+  const base = (state && state.overcharge)
+    ? Math.round(BASE_POWER_BUDGET * (CONFIG.overchargePowerMult || 1.5))
+    : BASE_POWER_BUDGET;
+  return state.systems.reactor.fault === 'surge' ? Math.max(0, base - 2) : base;
+}
+
+function getUsedPower() {
+  return state.systems.shields.power + state.systems.engines.power + state.systems.sensors.power;
+}
+
+function toggleOvercharge(forceState) {
+  if (!state || state.mode !== 'playing') return;
+  const next = typeof forceState === 'boolean' ? forceState : !state.overcharge;
+  if (next === state.overcharge) return;
+  state.overcharge = next;
+  if (next) {
+    addLog(`Reactor Overcharge ON — ${getPowerBudget()} pips (+50%), 3× decay rate.`, 'warn');
+    AudioEngine.playTone(320, 0.14, 'triangle', 0.12, 480);
+  } else {
+    const before = getUsedPower();
+    enforcePowerBudget();
+    const shed = before - getUsedPower();
+    addLog(
+      shed > 0
+        ? `Reactor Overcharge OFF — ${shed} excess pip${shed === 1 ? '' : 's'} shed.`
+        : 'Reactor Overcharge OFF — power output nominal.',
+      'cozy'
+    );
+    AudioEngine.playTone(260, 0.11, 'sine', 0.1, 180);
+  }
+  syncUI();
+}
+
+function sensorsOnline() {
+  return state.systems.sensors.power >= 1 && state.systems.sensors.fault === null;
+}
+
+function getEffectiveShieldPower() {
+  return state.systems.shields.fault !== null ? 0 : state.systems.shields.power;
+}
+
+function getEffectiveEnginePower() {
+  return state.systems.engines.fault === 'stall' ? 0 : state.systems.engines.power;
+}
+
+function getEffectiveSpeedMult() {
+  return Math.max(0, Number(state.velocity) || 0);
+}
+
+function getEngineThrottleDecayMult() {
+  const idleMult = typeof CONFIG.engineIdleThrottleDecayMult === 'number' ? CONFIG.engineIdleThrottleDecayMult : 0.10;
+  const effEng = getEffectiveEnginePower();
+  const thr = Math.max(-100, Math.min(100, Number(state && state.throttle) || 0));
+  let thrustFrac = 0;
+  if (effEng > 0) {
+    if (thr > 0) thrustFrac = thr / 100;
+    else if (thr < 0 && (Number(state && state.velocity) || 0) > 0.001) thrustFrac = Math.abs(thr) / 100;
+  }
+  return idleMult + (1 - idleMult) * thrustFrac;
+}
+
+function isCrewInNav() {
+  return !!(state && state.mode === 'playing' && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'nav');
+}
+
+function clearHeldNavKeys() {
+  if (state) state.weaponFireHeld = false;
+  if (typeof weaponKeys !== 'undefined' && weaponKeys) { weaponKeys.a = false; weaponKeys.d = false; weaponKeys.space = false; }
+  if (typeof keysHeld !== 'undefined' && keysHeld) {
+    keysHeld.w = false;
+    keysHeld.a = false;
+    keysHeld.s = false;
+    keysHeld.d = false;
+    keysHeld.b = false;
+  }
+  if (state) {
+    state.brakingHeld = false;
+    state.helmDetentPause = 0;
+    state.throttleDetentPause = 0;
+  }
+  const navBrakeEl = document.getElementById('navBrakeBtn');
+  if (navBrakeEl) navBrakeEl.classList.remove('active');
+}
+
+function setStationed(nextStationed) {
+  if (!state) return;
+  if (nextStationed) {
+    if (state.mode !== 'playing' || state.crew.state === 'walk') return;
+    if (typeof walkKeys !== 'undefined') {
+      walkKeys.w = false; walkKeys.a = false; walkKeys.s = false; walkKeys.d = false;
+    }
+    state.stationed = true;
+    if (state.crew.targetRoom === 'nav') {
+      state.cameraMode = 'forward';
+      state.cameraTransitioning = true;
+      state.targetZoom = CONFIG.helmZoom;
+      state.zoomTransitioning = true;
+      state.panX = 0;
+      state.panY = 0;
+    } else if (state.crew.targetRoom === 'weapons') {
+      state.cameraMode = 'forward';
+      state.cameraTransitioning = true;
+      state.targetZoom = CONFIG.weaponsZoom;
+      state.zoomTransitioning = true;
+      state.panX = 0;
+      state.panY = 0;
+      if (typeof resetTurretMouseAnchor === 'function') resetTurretMouseAnchor();
+    } else {
+      state.softLockedAsteroid = null;
+      state.cameraMode = 'side';
+      state.cameraTransitioning = true;
+    }
+    AudioEngine.playClick();
+  } else {
+    clearHeldNavKeys();
+    state.stationed = false;
+    if (state.cameraMode !== 'side' || Math.abs((Number(state.targetZoom) || CONFIG.onDeckZoom) - CONFIG.onDeckZoom) > 0.005) {
+      state.cameraMode = 'side';
+      state.cameraTransitioning = true;
+      state.targetZoom = CONFIG.onDeckZoom;
+      state.zoomTransitioning = true;
+      state.panX = 0;
+      state.panY = 0;
+    }
+    AudioEngine.playClick();
+  }
+  syncUI();
+}
+
+
+function isBrakeActive() {
+  return !!(state && isCrewInNav() && (state.brakingHeld || keysHeld.b));
+}
+
+function getMotionState() {
+  const effEng = getEffectiveEnginePower();
+  const thr = Number(state.throttle) || 0;
+  const v = Number(state.velocity) || 0;
+  if (isBrakeActive() && effEng > 0 && v > 0.001) return 'BRAKING';
+  if (thr > 0 && effEng > 0 && v < CONFIG.maxForwardSpeed - 0.001) return 'ACCEL';
+  if (thr < 0 && effEng > 0 && v > 0.001) return 'BRAKING';
+  if (v <= 0.001) return 'STOPPED';
+  return 'COASTING';
+}
+
+function normalizeAngleRad(a) {
+  let r = a % (Math.PI * 2);
+  if (r > Math.PI) r -= Math.PI * 2;
+  if (r <= -Math.PI) r += Math.PI * 2;
+  return r;
+}
+
+function radToHeadingDeg(a) {
+  const d = ((a * 180 / Math.PI) % 360 + 360) % 360;
+  return Math.round(d) % 360;
+}
+
+function formatHeadingDeg(a) {
+  return String(radToHeadingDeg(a)).padStart(3, '0') + '°';
+}
+
+
+function getDistAndBearingToWaypoint() {
+  if (!state || !state.waypoint) return null;
+  const dx = state.waypoint.x - (Number(state.shipX) || 0);
+  const dy = state.waypoint.y - (Number(state.shipY) || 0);
+  return {
+    x: state.waypoint.x,
+    y: state.waypoint.y,
+    label: state.waypoint.label || 'Waypoint',
+    arrived: !!state.waypoint.arrived,
+    dist: Math.hypot(dx, dy),
+    bearingRad: Math.atan2(dy, dx)
+  };
+}
+
+function setWaypointFromMapClick(clientX, clientY) {
+  if (!state || !state.mapMode || !lastMapMetrics) return;
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  const m = lastMapMetrics;
+  const snap = CONFIG.mapStationSnapPx || 20;
+  if (Math.hypot(x - m.x1, y - m.cy) <= snap) {
+    state.waypoint = { x: CONFIG.stationTravelSpanRatio, y: 0, label: CONFIG.destStation, arrived: false };
+  } else if (Math.hypot(x - m.x0, y - m.cy) <= snap) {
+    state.waypoint = { x: 0, y: 0, label: CONFIG.originStation, arrived: false };
+  } else {
+    const wx = (x - m.x0) / m.mapPxPerWorld;
+    const wy = (y - m.cy) / m.mapPxPerWorld;
+    state.waypoint = { x: wx, y: wy, label: `WP (${Math.round(wx)}, ${Math.round(wy)})`, arrived: false };
+  }
+  AudioEngine.playClick();
+  syncUI();
+  render();
+}
+
+function clearWaypoint() {
+  if (!state || !state.waypoint) return;
+  state.waypoint = null;
+  AudioEngine.playClick();
+  syncUI();
+  render();
+}
+
+function getDistAndBearingToDest() {
+  const span = CONFIG.stationTravelSpanRatio;
+  const dx = span - (Number(state && state.shipX) || 0);
+  const dy = -(Number(state && state.shipY) || 0);
+  return {
+    dist: Math.hypot(dx, dy),
+    bearingRad: Math.atan2(dy, dx)
+  };
+}
+
+function setHelmSteer(val, playSnap = true) {
+  const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
+  const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
+  const maxTurn = Number(CONFIG.maxTurnDegPerSec) || 38;
+  const wasNonZero = (Number(state.helmSteer) || 0) !== 0;
+
+  if (Math.abs(raw) <= detent) {
+    state.helmSteer = 0;
+    state.helmLeverFloat = 0;
+    state.turnRateDegPerSec = 0;
+    if (playSnap && wasNonZero) {
+      AudioEngine.playTone(620, 0.032, 'triangle', 0.05);
+    }
+  } else {
+    const sign = raw < 0 ? -1 : 1;
+    const frac = (Math.abs(raw) - detent) / Math.max(1, 100 - detent);
+    state.helmSteer = raw;
+    state.helmLeverFloat = raw;
+    state.turnRateDegPerSec = sign * frac * maxTurn;
+  }
+  syncUI();
+}
+
+function setThrottle(val, playSnap = true) {
+  const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
+  const detent = Math.max(0, Number(CONFIG.throttleDetentPct) || 8);
+  const wasNonZero = (Number(state.throttle) || 0) !== 0;
+
+  if (Math.abs(raw) <= detent) {
+    state.throttle = 0;
+    state.throttleFloat = 0;
+    if (playSnap && wasNonZero) {
+      AudioEngine.playTone(620, 0.032, 'triangle', 0.05);
+    }
+    AudioEngine.updateBooster(0, getEffectiveEnginePower(), Number(state.velocity) || 0, state.mode === 'playing');
+    syncUI();
+    return;
+  }
+
+  state.throttleFloat = raw;
+  if (state.throttle === raw) return;
+  state.throttle = raw;
+  AudioEngine.updateBooster(raw, getEffectiveEnginePower(), Number(state.velocity) || 0, state.mode === 'playing');
+  syncUI();
+}
+
+function getAsteroidRateMultiplier() {
+  const eff = getEffectiveEnginePower();
+  const tbl = CONFIG.asteroidRateByEnginePips;
+  return Array.isArray(tbl) && typeof tbl[Math.min(eff, tbl.length - 1)] === 'number'
+    ? tbl[Math.min(eff, tbl.length - 1)]
+    : 1.0;
+}
+
+function enforcePowerBudget() {
+  const budget = getPowerBudget();
+  let used = getUsedPower();
+  const order = ['sensors', 'engines', 'shields'];
+  while (used > budget) {
+    let reduced = false;
+    for (const k of order) {
+      if (state.systems[k].power > 0 && !(k === 'reactor' && state.systems[k].power <= 0)) {
+        state.systems[k].power--;
+        used--;
+        reduced = true;
+        break;
+      }
+    }
+    if (!reduced) break;
+  }
+}
+
+function activeFaultCount() {
+  return sysKeys.filter(k => state.systems[k].fault !== null).length;
+}
+
+function hasVisibleIncomingAsteroid() {
+  return asteroids.some(a => a.visible) || (sensorsOnline() && state.systems.sensors.power >= 2 && asteroidField.some(r => r.threat));
+}
+
+function getMaxShieldHp() {
+  const p = getEffectiveShieldPower();
+  const tbl = CONFIG.shieldMaxByPips;
+  return Array.isArray(tbl) && typeof tbl[Math.min(p, tbl.length - 1)] === 'number'
+    ? tbl[Math.min(p, tbl.length - 1)] : 0;
+}
+
+function getShieldRegenRate() {
+  const p = getEffectiveShieldPower();
+  const tbl = CONFIG.shieldRegenByPips;
+  return Array.isArray(tbl) && typeof tbl[Math.min(p, tbl.length - 1)] === 'number'
+    ? tbl[Math.min(p, tbl.length - 1)] : 0;
+}
+
+function getShieldDecayInfo() {
+  const effShPips = getEffectiveShieldPower();
+  if (effShPips <= 0) {
+    return { mult: CONFIG.idleDecayMultiplier, isRegen: false, sharePct: 0 };
+  }
+  const maxShHp = getMaxShieldHp();
+  const curShHp = Math.max(0, Number(state && state.shieldHp) || 0);
+  const share = typeof CONFIG.shieldRegenDecayShare === 'number' ? CONFIG.shieldRegenDecayShare : 0.50;
+  const linearLevel = effShPips / 2; // 1->0.5x, 2->1.0x, 3->1.5x linear scaling
+  const isRegen = curShHp < maxShHp - 0.01;
+  const activeFactor = (1 - share) + (isRegen ? share : 0);
+  return {
+    mult: linearLevel * activeFactor,
+    isRegen,
+    sharePct: Math.round(activeFactor * 100)
+  };
+}
+
+function getRawAsteroidDamage(size) {
+  return CONFIG.asteroidBaseDamage[size] || CONFIG.asteroidBaseDamage[2] || 14;
+}
+
+function getImpactAngle(dx, dy, rx = 1, ry = 1) {
+  return Math.atan2(dy / Math.max(1e-3, ry), dx / Math.max(1e-3, rx));
+}
+
+function getShieldDrainMultAtAngle(impactAngle) {
+  if (!state) return 1.0;
+  const s = Math.max(0, Number(state.shieldBiasStrengthCur) || 0);
+  if (s <= 0.001) return 1.0;
+  return 1.0 - s * Math.cos(impactAngle - state.shieldBiasAngle);
+}
+
+function shortestAngleDiff(fromRad, toRad) {
+  const diff = toRad - fromRad;
+  return Math.atan2(Math.sin(diff), Math.cos(diff));
+}
+
+function formatBiasDeg(rad) {
+  let deg = Math.round(((rad * 180) / Math.PI) % 360);
+  if (deg < 0) deg += 360;
+  return String(deg).padStart(3, '0') + '°';
+}
+
+function getActiveBiasPreset() {
+  if (!state || !state.shieldBiasTargetActive) return 'neutral';
+  const norm = ((state.shieldBiasTargetAngle % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+  const eps = 0.06;
+  if (norm < eps || norm > Math.PI * 2 - eps) return 'fore';
+  if (Math.abs(norm - Math.PI * 0.5) < eps) return 'starboard';
+  if (Math.abs(norm - Math.PI) < eps) return 'aft';
+  if (Math.abs(norm - Math.PI * 1.5) < eps) return 'port';
+  return null;
+}
+
+function setShieldBiasPreset(preset) {
+  if (preset === 'neutral') {
+    state.shieldBiasTargetActive = false;
+  } else if (preset === 'fore') {
+    state.shieldBiasTargetActive = true;
+    state.shieldBiasTargetAngle = 0;
+  } else if (preset === 'port') {
+    state.shieldBiasTargetActive = true;
+    state.shieldBiasTargetAngle = -Math.PI * 0.5;
+  } else if (preset === 'aft') {
+    state.shieldBiasTargetActive = true;
+    state.shieldBiasTargetAngle = Math.PI;
+  } else if (preset === 'starboard') {
+    state.shieldBiasTargetActive = true;
+    state.shieldBiasTargetAngle = Math.PI * 0.5;
+  } else {
+    return;
+  }
+  if (state.shieldBiasTargetActive && (state.shieldBiasStrengthCur || 0) < 0.02) {
+    state.shieldBiasAngle = state.shieldBiasTargetAngle;
+  }
+  AudioEngine.playTone(preset === 'neutral' ? 420 : 510, 0.055, 'triangle', 0.07);
+  updateShieldLiveUI();
+}
+
+
+function getAsteroidDamage(size) {
+  const raw = getRawAsteroidDamage(size);
+  const shHp = Math.max(0, Number(state && state.shieldHp) || 0);
+  return Math.max(0, raw - shHp);
+}
+
+
+function clearAlertState() {
+  if (!state) return;
+  state.alarmLevel = 0;
+  state.alarmBlink = 0;
+  state.damageFlash = 0;
+  state.shake = 0;
+  if (ui.compChip) ui.compChip.classList.remove('flash');
+}
+
+
+function isHelmStationed() {
+  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'nav');
+}
+
+function isWeaponsStationed() {
+  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'weapons');
+}
+
+function isExteriorZoomStation() {
+  return isHelmStationed() || isWeaponsStationed();
+}
+
+function getExteriorBlend(z = state ? state.zoom : 1) {
+  if (isExteriorZoomStation()) return 1;
+  const t = CONFIG.exteriorViewThreshold;
+  const high = t + 0.06;
+  const low = t - 0.02;
+  if (z >= high) return 0;
+  if (z <= low) return 1;
+  return (high - z) / (high - low);
+}
+
+function isExteriorView() {
+  return !!(state && (state.mapMode || isExteriorZoomStation() || state.zoom <= CONFIG.exteriorViewThreshold + 0.001));
+}
+
+function getZoomStepFor(z, dir) {
+  if (dir < 0) {
+    if (z <= 0.36) return 0.05;
+    return ZOOM_STEP;
+  } else {
+    if (z < 0.34) return 0.05;
+    return ZOOM_STEP;
+  }
+}
+
+function setMapMode(active) {
+  if (!state) return;
+  state.mapMode = !!active;
+  updateZoomUI();
+}
+
+function toggleMapMode() {
+  if (!state) return;
+  setMapMode(!state.mapMode);
+}
+
+function stepZoomOut() {
+  if (!state || state.mapMode) return;
+  if (state.zoom <= ZOOM_MIN + 0.001) return;
+  const step = getZoomStepFor(state.zoom, -1);
+  setZoom(state.zoom - step);
+}
+
+function stepZoomIn() {
+  if (!state || state.mapMode) return;
+  if (state.zoom >= ZOOM_MAX - 0.001) return;
+  const step = getZoomStepFor(state.zoom, 1);
+  setZoom(state.zoom + step);
+}
+
+function clampPan() {
+  const W = viewportWrap.clientWidth || 800;
+  const H = viewportWrap.clientHeight || 400;
+  const maxPanX = Math.max(0, (W * (state.zoom - 1)) * 0.5 + (state.zoom > 1 ? 60 : 0));
+  const maxPanY = Math.max(0, (H * (state.zoom - 1)) * 0.5 + (state.zoom > 1 ? 40 : 0));
+  if (state.zoom <= 1 || !isExteriorZoomStation()) {
+    state.panX = 0;
+    state.panY = 0;
+  } else {
+    state.panX = Math.max(-maxPanX, Math.min(maxPanX, state.panX));
+    state.panY = Math.max(-maxPanY, Math.min(maxPanY, state.panY));
+  }
+}
+
+function setZoom(nextZoom) {
+  if (!state || state.mapMode) return;
+  state.zoomTransitioning = false;
+  state.zoom = Math.max(ZOOM_MIN, Math.min(ZOOM_MAX, Math.round(nextZoom * 100) / 100));
+  state.targetZoom = state.zoom;
+  clampPan();
+  updateZoomUI();
+}
+
+function resetZoom() {
+  if (!state) return;
+  state.mapMode = false;
+  const defZ = (state.stationed && state.crew && state.crew.targetRoom === 'nav') ? CONFIG.helmZoom : (state.stationed && state.crew && state.crew.targetRoom === 'weapons') ? CONFIG.weaponsZoom : CONFIG.onDeckZoom;
+  state.zoomTransitioning = false;
+  state.zoom = defZ;
+  state.targetZoom = defZ;
+  state.panX = 0;
+  state.panY = 0;
+  updateZoomUI();
+}
+
+
+function getCameraTargetRotation() {
+  const h = Number(state && state.heading) || 0;
+  if (!state) return 0;
+  if (state.cameraMode === 'forward') return -Math.PI / 2 - h;
+  if (state.cameraMode === 'side') return -h;
+  return 0;
+}
+
+function getCameraRotation() {
+  return Number(state && state.cameraRot) || 0;
+}
+
+
+function setCameraMode(mode) {
+  if (!state) return;
+  if (mode !== 'free' && mode !== 'forward' && mode !== 'side') return;
+  if (state.cameraMode === mode) {
+    updateCameraModeUI();
+    return;
+  }
+  state.cameraMode = mode;
+  if (state.mode === 'playing') {
+    state.cameraTransitioning = true;
+  } else {
+    state.cameraRot = getCameraTargetRotation();
+    state.cameraTransitioning = false;
+  }
+  updateCameraModeUI();
+  render();
+}
+
+function screenToWorld(clientX, clientY) {
+  const rect = canvas.getBoundingClientRect();
+  const x = clientX - rect.left;
+  const y = clientY - rect.top;
+  const W = rect.width;
+  const H = rect.height;
+  const vx = (x - (W / 2 + state.panX)) / state.zoom;
+  const vy = (y - (H / 2 + state.panY)) / state.zoom;
+  // Inverse-rotate by camera rotation around viewport center
+  const camRot = getCameraRotation();
+  const cr = Math.cos(-camRot);
+  const sr = Math.sin(-camRot);
+  const wx = W / 2 + vx * cr - vy * sr;
+  const wy = H / 2 + vx * sr + vy * cr;
+  // Transform into ship-local unrotated frame so room clicks work accurately at any heading
+  const shipCx = lastShipGeom.sx + lastShipGeom.shipW * 0.5;
+  const shipCy = lastShipGeom.sy + lastShipGeom.shipH * 0.52;
+  const dx = wx - shipCx;
+  const dy = wy - shipCy;
+  const h = Number(state && state.heading) || 0;
+  const c = Math.cos(-h);
+  const s = Math.sin(-h);
+  return {
+    x: shipCx + dx * c - dy * s,
+    y: shipCy + dx * s + dy * c
+  };
+}
+
+
+function clearHelmKeysOnly() {
+  keysHeld.w = false;
+  keysHeld.a = false;
+  keysHeld.s = false;
+  keysHeld.d = false;
+  keysHeld.b = false;
+  if (state) {
+    state.brakingHeld = false;
+    state.helmDetentPause = 0;
+    state.throttleDetentPause = 0;
+  }
+  const bb = document.getElementById('navBrakeBtn');
+  if (bb) bb.classList.remove('active');
+}
+function clearHeldKeys() {
+  clearHelmKeysOnly();
+  walkKeys.w = false;
+  walkKeys.a = false;
+  walkKeys.s = false;
+  walkKeys.d = false;
+  if (state) {
+    state.brakingHeld = false;
+    state.helmDetentPause = 0;
+    state.throttleDetentPause = 0;
+  }
+  const bb = document.getElementById('navBrakeBtn');
+  if (bb) bb.classList.remove('active');
+}
+
+setShipDoors(makeShipDoors());
+
+export {
+  makeShipDoors,
+  isWalkableCrewNorm,
+  findRoomContainingNorm,
+  getDoorBetween,
+  findNearestRoomNorm,
+  bfsRoomPath,
+  pushDoorAprons,
+  buildCrewDoorwayPath,
+  clientToWorldCoords,
+  worldCoordsToClient,
+  updateShipDoors,
+  makeInitialState,
+  getPowerBudget,
+  getUsedPower,
+  toggleOvercharge,
+  sensorsOnline,
+  getEffectiveShieldPower,
+  getEffectiveEnginePower,
+  getEffectiveSpeedMult,
+  getEngineThrottleDecayMult,
+  isCrewInNav,
+  clearHeldNavKeys,
+  setStationed,
+  isBrakeActive,
+  getMotionState,
+  normalizeAngleRad,
+  radToHeadingDeg,
+  formatHeadingDeg,
+  getDistAndBearingToWaypoint,
+  setWaypointFromMapClick,
+  clearWaypoint,
+  getDistAndBearingToDest,
+  setHelmSteer,
+  setThrottle,
+  getAsteroidRateMultiplier,
+  enforcePowerBudget,
+  activeFaultCount,
+  hasVisibleIncomingAsteroid,
+  getMaxShieldHp,
+  getShieldRegenRate,
+  getShieldDecayInfo,
+  getRawAsteroidDamage,
+  getImpactAngle,
+  getShieldDrainMultAtAngle,
+  shortestAngleDiff,
+  formatBiasDeg,
+  getActiveBiasPreset,
+  setShieldBiasPreset,
+  getAsteroidDamage,
+  clearAlertState,
+  isHelmStationed,
+  isWeaponsStationed,
+  isExteriorZoomStation,
+  getExteriorBlend,
+  isExteriorView,
+  getZoomStepFor,
+  setMapMode,
+  toggleMapMode,
+  stepZoomOut,
+  stepZoomIn,
+  clampPan,
+  setZoom,
+  resetZoom,
+  getCameraTargetRotation,
+  getCameraRotation,
+  setCameraMode,
+  screenToWorld,
+  clearHelmKeysOnly,
+  clearHeldKeys
+};

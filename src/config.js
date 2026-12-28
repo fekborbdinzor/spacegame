@@ -1,0 +1,257 @@
+// Game balance config and pure shared constants (zero DOM/Canvas deps; Node-compatible).
+
+/* ---------- GAME BALANCE CONFIG (tweak these!) ---------- */
+const CONFIG = {
+  // Continuous voyage route (0% -> 100%, no discrete sector resets)
+  originStation: 'Oakhaven Station',      // Starting orbiting station name
+  originPlanet: 'Bramble',                // Starting planet name
+  destStation: 'Kestrel Station',         // Destination orbiting station name
+  destPlanet: 'Halcyon',                  // Destination planet name
+  totalJourneySecondsAtCruise: 105,       // Full trip duration (sec) at 2 Engine pips (15x dist / 3x speed = 5x v23)
+  journeySpeedByEnginePips: [0, 0.55, 1.0, 1.55], // Engine thrust/accel multiplier at 0 / 1 / 2 / 3 Engine pips
+  startingThrottle: 0,                    // Initial Navigation throttle % (-100..+100)
+  maxForwardSpeed: 1.55,                  // Top Newtonian forward velocity multiplier (matches v31 max)
+  baseAccelPerSec: 0.22,                  // Base acceleration (x/s) at 100% throttle & 2 Engine pips (~7.0s to max; ~4.5s at 3 pips)
+  maxTurnDegPerSec: 38,                   // Max helm turn rate (deg/s) at ±100% steering
+  helmDetentPct: 8,                       // Center detent deadzone (±%): snaps cleanly to exact 0°/s
+  throttleDetentPct: 8,                   // Throttle center detent deadzone (±%): snaps cleanly to exact 0%
+  throttleDetentHoldSec: 0.16,            // Tactile catch pause (s) when holding W/S across 0% center detent
+  throttleKeyStepPct: 10,                 // W/S quick-tap throttle nudge (%, clears ±8% detent from 0%)
+  throttleKeyRatePerSec: 65,              // W/S continuous hold ramp rate (%/s)
+  helmKeyStepPct: 10,                     // A/D quick-tap helm nudge (%, clears ±8% detent from 0)
+  helmKeyRatePerSec: 95,                  // A/D continuous hold ramp rate (%/s)
+  helmDetentHoldSec: 0.16,                // Tactile catch pause (s) when holding A/D across 0° center detent
+  brakePowerRatioVsReverse: 0.75,         // Inertial hold-brake strength relative to full reverse throttle (25% weaker)
+  stationDockRadiusWorld: 1.85,           // 2D proximity radius around stations (in shipW units)
+  waypointArrivalRadiusWorld: 2.0,        // Soft arrival chime/label radius around custom waypoint
+  mapStationSnapPx: 20,                   // Forgiving snap radius when clicking stations on Voyage Map
+  asteroidFieldHalfHeightWorld: 16.0,     // 2D vertical asteroid corridor spread (±shipW units)
+  denseBeltStartPct: 75,                  // Legacy ref kept unused for alerts; belt is now a 2D ring around Kestrel
+  kestrelBeltInnerRadiusWorld: 6.5,       // Halved clear inner radius around Kestrel Station (shipW units)
+  kestrelBeltOuterRadiusWorld: 35.0,      // Tighter, punchier outer radius of dense ring around Kestrel
+  kestrelBeltJitterWorld: 2.8,            // Organic angular radius roughness for natural ring silhouette
+  beltSensorWarnMarginWorld: 14.0,        // Sensors >= 1 alert margin outside outer ring edge
+  beltSensorRearmMarginWorld: 24.0,       // Hysteresis distance outside ring edge to re-arm alert
+
+  basePowerBudget: 7,                     // Allocatable ship power output (Shields + Engines + Sensors + Weapons)
+  overchargePowerMult: 1.5,               // Reactor Overcharge power boost (+50%: 7 -> 11 pips)
+  overchargeDecayMult: 3.0,               // Reactor maintenance decay multiplier while Overcharge is ON
+  maxSysPips: 3,                          // Max pips for Shields / Engines / Weapons
+  sensorsMaxPips: 2,                      // Max pips for Sensors (0=Blind, 1=Proximity, 2=Predictive damage-only)
+  weaponMaxPips: 3,                       // Max pips for Weapons (0=Offline, 1=Safe 1.4/s, 2=Slow Heat 3.2/s, 3=Rapid 5.1/s)
+  weaponFireRates: [0, 1.4, 3.2, 5.1],    // Shots/sec by Weapons power level (0..3)
+  weaponHeatPerShot: 7.0,                 // Heat units added per pulse (0..100 gauge)
+  weaponCoolingPerSec: 18.0,              // Passive cooling units/sec (1-pip: 9.8 <= 18.0 => never overheats!)
+  weaponOverheatUnlockHeat: 25.0,         // Overheat clears once heat cools back down to <= 25%
+  weaponPulseSpeedWorld: 14.5,            // Energy pulse speed in shipW/sec units
+  weaponPulseLifetime: 1.75,              // Seconds before pulse dissipates
+  weaponTurretTurnDegPerSec: 135,         // Turret rotation speed when holding A/D or ArrowLeft/Right
+  weaponsZoom: 0.16,                      // Exterior camera zoom when stationed at Weapons turret
+  sensorProximityRadiusRatio: 2.3,        // 1-pip Proximity radius around ship (in shipW units)
+  sensorPredictiveRangeRatio: 3.8,        // 2-pip Predictive forward scan range (in shipW units)
+
+  // Repair Components economy (single persistent pool for entire voyage)
+  startingComponents: 8,                  // Repair Components at run start
+  repairCost: 1,                          // Components consumed per completed patch
+
+  // Hull & damage tuning
+  startingHull: 100,                      // Initial hull integrity (%)
+  majorHitLogThresholdPct: 10,            // Only log individual hits > this % of startingHull
+  shieldMaxByPips: [0, 20, 40, 65],       // max Shield HP at 0 / 1 / 2 / 3 Shield pips
+  shieldRegenByPips: [0, 3.0, 6.0, 10.5], // continuous Shield HP/sec regen at 0 / 1 / 2 / 3 pips
+  shieldBiasStrength: 0.5,                // 360° cosine bias peak (±50% => 0.5x at peak, 1.5x opposite)
+  shieldBiasSlewDegPerSec: 75,            // Angular slew speed (deg/s) for shield bias (~2.4s for 180°)
+  shieldBiasRampPerSec: 0.45,             // Strength ramp speed (per sec) when engaging/disengaging Neutral
+  asteroidBaseDamage: { 1: 8, 2: 14, 3: 24, 4: 42 }, // raw impact damage by asteroid size S1 / S2 / S3 / S4
+  // Collision momentum loss (hull takes 100%, full shield absorb takes 15%, partial bleed blends proportionally)
+  hullMomentumLossFactor: 1.0,            // Full momentum loss multiplier on unshielded hull hit
+  shieldMomentumLossFactor: 0.15,         // 15% of hull momentum loss when fully absorbed by Shields
+  asteroidMomentumLossBySize: {           // Base fractional velocity loss on full hull hit by size S1-S4
+    1: 0.12,                              // S1 Tiny:   12% hull / 1.8% shield
+    2: 0.28,                              // S2 Medium: 28% hull / 4.2% shield
+    3: 0.50,                              // S3 Large:  50% hull / 7.5% shield
+    4: 0.80                               // S4 Massive: 80% hull / 12.0% shield
+  },
+  // Relative-speed & contact-angle collision physics (v47)
+  nominalImpactSpeed: 2.63,               // Reference relative speed in shipW/s (cruise at 2 pips = 276/105)
+  minRelativeSpeedDmgMult: 0.35,          // Min dmg multiplier for slow/stationary bumps
+  maxRelativeSpeedDmgMult: 1.80,          // Max dmg multiplier for high-speed 3-pip impacts
+  glancingDmgMultMin: 0.35,               // Dmg & momentum multiplier on pure glancing side-swipes
+  headOnSplitThreshold: 0.55,             // headOn >= 0.55 => head-on (splits S2); < 0.55 => glancing (bounces S2)
+  bounceCooldownSec: 0.45,                // Post-bounce immunity cooldown (prevents instant re-collision)
+  fragmentGraceSec: 0.55,                 // Newly split fragment immunity timer (prevents spawn double-hit)
+  maxDynamicAsteroids: 2750,              // Cap on total asteroidField entries (2020 ring + open + shatter headroom)
+  startingCalm: 86,                       // Initial crew calm/morale (%)
+  asteroidSizes: [1, 2, 3, 4],            // Discrete asteroid sizes: 1=Tiny, 2=Medium, 3=Large, 4=Massive
+  asteroidDamageTable: {                  // Hull damage indexed by [0, 1, 2, 3] Shield pips
+    1: [8, 0, 0, 0],                      // Size 1 (Tiny): negated at 1+ Shield pips
+    2: [14, 7, 0, 0],                     // Size 2 (Medium): negated at 2+ Shield pips
+    3: [24, 15, 7, 0]                     // Size 3 (Large): bleed-through at 2 pips, negated at 3 pips
+  },
+
+  // Maintenance & passive crew presence upkeep (0–100% per system)
+  startingMaintenance: 100,               // Initial maintenance % for all 4 systems
+  acuteFailureThreshold: 50,              // Above this %, sudden system faults CANNOT occur
+  maintenanceDecayPerSec: 0.42,           // Base gradual wear (% per sec) at 1 power pip
+  idleDecayMultiplier: 0.12,              // Wear multiplier when a system is at 0 pips
+  engineIdleThrottleDecayMult: 0.10,      // Engines wear rate multiplier when throttle is idle/coasting (0% active thrust)
+  loadedDecayMultiplier: 0.45,            // Extra wear multiplier per pip above 1 (Reactor / Engines)
+  sensorDecayMultByPips: [0.12, 1.0, 1.25], // Sensors wear multiplier at 0 / 1 / 2 pips (1 pip = v44, 2 pips = 1.25x)
+  shieldRegenDecayShare: 0.50,            // Shields wear split: 50% sustained power, 50% active regeneration
+  maintenanceDecayMultiplierBySystem: {   // Per-system wear rate multiplier (lower = slower wear)
+    reactor: 0.25,                        // halved from v83's 0.5 (both normal & Overcharge decay = 0.5x)
+    shields: 0.25,
+    engines: 0.5,                         // halved from v17's 1.0
+    sensors: 0.125
+  },
+  presenceUpkeepPerSec: 4.0,              // Passive upkeep %/sec while crew stands in a healthy room
+  faultMaintBoost: 45,                    // Maintenance % restored when patching an acute fault
+  asteroidMaintWear: 12,                  // Extra maintenance % lost on unblocked asteroid hit
+  faultCheckCooldown: 12,                 // Seconds between fault checks for systems <= 50%
+  sensorGhostIntervalMin: 4.5,            // Min seconds between phantom contacts while Sensors are glitched
+  sensorGhostIntervalMax: 7.5,            // Max seconds between phantom contacts while Sensors are glitched
+  flavorLogFirstDelay: 24,                // Seconds before first ambient cruise flavor log (was 6.5s)
+  flavorLogCooldownMin: 40,               // Min seconds between ambient cruise flavor logs (was 11s)
+  flavorLogCooldownMax: 65,               // Max seconds between ambient cruise flavor logs (was 17s)
+
+  // Asteroid hazard pacing (seconds between incoming asteroids before dense belt)
+  firstCrisisDelay: 14,                   // Seconds before the first asteroid hazard
+  crisisBaseCooldown: 22,                 // Base seconds between asteroid hazards (0%–74%)
+  crisisSectorStep: 1.8,                  // Pacing trim across early/mid cruise
+  crisisMinCooldown: 16,                  // Minimum cooldown floor before dense belt
+  crisisRandomRange: 7,                   // Extra random variance added to cooldown
+
+  // Persistent world-space drifting asteroid field (no homing/aiming!)
+  openSpaceAsteroidCount: 165,            // Sparse scenic rocks across open space (~4%–75%)
+  beltAsteroidCount: 2020,                // 1.5x ring density across r=6.5..35.0 annulus around Kestrel
+  asteroidSafeZonePct: 4,                 // Clear buffer % around Oakhaven (start) & Kestrel (end)
+  asteroidDriftSpeedMin: 0.025,           // Min gentle drift speed (shipW/sec equivalent)
+  asteroidDriftSpeedMax: 0.085,           // Max gentle drift speed (shipW/sec equivalent)
+  asteroidFastChance: 0.15,               // Chance a rock is a brisker meandering rover
+  asteroidFastSpeedMult: 2.3,             // Speed multiplier for brisk rovers
+  asteroidFieldHalfHeight: 6.2,           // Vertical world spread (multiples of shipH from center)
+  openSpaceSizeWeights: [0.46, 0.32, 0.17, 0.05], // [S1 Tiny, S2 Medium, S3 Large, S4 Massive] in open space
+  denseBeltSizeWeights: [0.18, 0.34, 0.32, 0.16], // [S1 Tiny, S2 Medium, S3 Large, S4 Massive] in dense belt
+  // Legacy compatibility knobs kept documented for reference
+  denseBeltFirstRockDelay: 1.4,
+  denseBeltAsteroidCooldownMin: 1.5,
+  denseBeltAsteroidCooldownMax: 2.8,
+  denseBeltBurstChance: 0.70,
+  denseBeltTripleBurstChance: 0.30,
+  denseBeltBurstDelay: 0.65,
+  asteroidRateByEnginePips: [0, 0.55, 1.0, 1.65],
+
+  // Camera zoom & exterior hull view
+  zoomMin: 0.1,                           // Minimum zoom out before entering live tactical map mode
+  zoomMax: 2.0,                           // Maximum zoom in
+  zoomStep: 0.15,                         // Zoom step per button click / hotkey
+  onDeckZoom: 2.0,                        // Standard On Deck zoomed-in nose-right view (200%)
+  helmZoom: 0.1,                          // Stationed Helm max zoomed-out nose-up view (10%)
+  cameraSlerpRate: 10.0,                  // Smooth camera rotation slerp speed (rad factor/s)
+  crewWalkSpeed: 0.22,                    // Constant crew walk speed (uniform shipW-units/s; no distance scaling)
+  shipAspectRatio: 355 / 780,             // Locked uniform shipH/shipW aspect ratio across desktop & mobile
+  zoomLerpRate: 8.5,                      // Smooth zoom lerp speed entering/leaving Helm
+  exteriorViewThreshold: 0.6,             // Zoom <= threshold closes exterior hull & locks room clicks
+
+  // Background parallax planets (Bramble west & Halcyon east)
+  planetScaleMultiplier: 2.0,             // 2.0 = twice v21's base planet radii
+  brambleParallaxCrossSecAtMax: 5.0,      // Seconds at maxForwardSpeed to cross Bramble edge-to-edge
+  halcyonParallaxCrossSecAtMax: 4.0,      // Seconds at maxForwardSpeed to cross Halcyon edge-to-edge
+  halcyonScaleRelativeToBramble: 0.8,     // Halcyon radius = 0.8x Bramble (matches 8s / 10s cross ratio)
+
+  // World-space orbital stations (Oakhaven & Kestrel)
+  stationRingRadiusRatio: 0.56,           // Base station radius relative to shipW (1.12x diameter)
+  stationScaleMultiplier: 2.0,            // 2.0 = ~2.24x ship length ring diameter
+  stationTravelSpanRatio: 276,            // World-space travel span relative to shipW (15x v23's 18.4)
+  stationDockGapRatio: 0.08               // Clearance gap between docking collar and stern/bow (of shipW)
+};
+
+/* ---------- CONSTANTS & FLAVOR ---------- */
+const BASE_POWER_BUDGET = CONFIG.basePowerBudget;
+const MAX_SYS_PIPS = CONFIG.maxSysPips;
+
+const CRUISE_LINES = [
+  'Bulkheads creak softly as the hull cools.',
+  'Dust motes turn slowly in the galley lamp.',
+  'A distant lighthouse ping fades off the starboard bow.',
+  'The potted fern leaned toward the reactor light again.',
+  'Auto-helm humming along in steady B-flat.',
+  'Passing a quiet cluster of ice pebbles.',
+  'Tea kettle ticked once and settled back down.'
+];
+
+const COMMS_LINES = [
+  'Faint vinyl jazz echoing off a relay buoy.',
+  'Merchant barge "Copper Wren" wishes us smooth drift.',
+  'Caught an old weather bulletin from Ceres Dock.',
+  'Shortwave beacon humming on clear deep-rim bands.',
+  'Two haulers trading soup recipes on 142.8 MHz.'
+];
+
+const COFFEE_LINES = [
+  'Fresh mug poured. Warm cardamom & roasted haze.',
+  'Steam fogs the galley porthole. Calm restored.',
+  'Tiny ceramic mug wedged safely in its magnetic coaster.'
+];
+
+const RELIEF_LINES = [
+  'Alarms quiet. Just the soft hum again.',
+  'All green across the board. Coffee’s still warm.',
+  'Crisis cleared. Hull settling back to baseline.'
+];
+
+/* ---------- SYSTEM KEYS ---------- */
+const sysKeys = ['reactor', 'shields', 'engines', 'sensors', 'weapons'];
+
+/* ---------- V69 INTERIOR BULKHEAD DOORS & PERPENDICULAR DOORWAY PATHFINDING ---------- */
+const DOOR_APRON = 0.048; // orthogonal clearance inside each room along the door centerline
+
+// Exact normalized room centers synced to roomRects (1280x800 desktop shipW=780, shipH=355)
+const ROOM_STAND_NORM = {
+  galley:  { x: 0.195,   y: 0.322 },
+  sensors: { x: 0.465,   y: 0.322 },
+  nav:     { x: 0.735,   y: 0.322 },
+  engines: { x: 0.16125, y: 0.659 },
+  reactor: { x: 0.36375, y: 0.659 },
+  weapons: { x: 0.56625, y: 0.659 },
+  shields: { x: 0.76875, y: 0.659 }
+};
+
+/* ---------- PARTICLE CAP ---------- */
+const MAX_PARTICLES = 400;
+
+/* ---------- TURRET GEOMETRY CONSTANTS ---------- */
+const TURRET_PIVOT_FRAC_X = 0.56;     // sx + shipW * 0.56 (+0.06 shipW forward of shipCx)
+const TURRET_PIVOT_FRAC_Y = 0.52;     // sy + shipH * 0.52 (aligned with shipCy)
+const TURRET_BARREL_START_H = 0.01;   // barrel root offset from pivot in shipH units
+const TURRET_BARREL_LEN_H = 0.145;    // unrecoiled barrel length in shipH units
+const TURRET_BARREL_OFF_H = 0.022;    // half-spacing of twin barrels in shipH units
+const TURRET_ASPECT_FALLBACK = 0.455128; // 355 / 780 uniform ship aspect ratio
+
+/* ---------- CAMERA ZOOM CONSTANTS ---------- */
+const ZOOM_MIN = CONFIG.zoomMin;
+const ZOOM_MAX = CONFIG.zoomMax;
+const ZOOM_STEP = CONFIG.zoomStep;
+
+export {
+  CONFIG,
+  BASE_POWER_BUDGET,
+  MAX_SYS_PIPS,
+  CRUISE_LINES,
+  COMMS_LINES,
+  COFFEE_LINES,
+  RELIEF_LINES,
+  sysKeys,
+  DOOR_APRON,
+  ROOM_STAND_NORM,
+  MAX_PARTICLES,
+  TURRET_PIVOT_FRAC_X,
+  TURRET_PIVOT_FRAC_Y,
+  TURRET_BARREL_START_H,
+  TURRET_BARREL_LEN_H,
+  TURRET_BARREL_OFF_H,
+  TURRET_ASPECT_FALLBACK,
+  ZOOM_MIN,
+  ZOOM_MAX,
+  ZOOM_STEP
+};

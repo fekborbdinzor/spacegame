@@ -1,0 +1,854 @@
+// DOM HUD synchronization, overlays, Ship Log, modals, and player UI actions.
+import { CONFIG, BASE_POWER_BUDGET, COMMS_LINES, COFFEE_LINES, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { AudioEngine } from './audio.js';
+import { canvas, ui } from './dom.js';
+import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys } from './state.js';
+import { findRoomContainingNorm, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
+import { getEffectiveWeaponPower } from './weapons.js';
+import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
+import { drawShieldWheel } from './render.js';
+
+function toggleLogExpanded(forceState) {
+  if (!state) return;
+  state.logExpanded = typeof forceState === 'boolean' ? forceState : !state.logExpanded;
+  if (state.logExpanded) state.logUnread = 0;
+  updateLogOverlayUI();
+}
+
+function updateLogOverlayUI() {
+  if (!state) return;
+  if (ui.logOverlay) ui.logOverlay.classList.toggle('expanded', !!state.logExpanded);
+  if (ui.logToggleBtn) ui.logToggleBtn.setAttribute('aria-expanded', state.logExpanded ? 'true' : 'false');
+  if (ui.logUnreadBadge) {
+    const n = Math.min(99, Number(state.logUnread) || 0);
+    ui.logUnreadBadge.textContent = n > 0 ? String(n) : '0';
+    ui.logUnreadBadge.classList.toggle('show', n > 0 && !state.logExpanded);
+  }
+}
+
+
+function updateZoomUI() {
+  if (!ui.zoomResetBtn || !state) return;
+  const pct = Math.round(state.zoom * 100);
+  if (state.mapMode) {
+    ui.zoomResetBtn.textContent = 'MAP';
+    ui.zoomResetBtn.title = 'Voyage Map open — click Map or Close Map to return to your zoom';
+    ui.zoomOutBtn.disabled = true;
+    ui.zoomInBtn.disabled = true;
+  } else {
+    ui.zoomResetBtn.textContent = `${pct}%`;
+    ui.zoomResetBtn.title = isExteriorView()
+      ? 'Exterior Hull View — click to reset to 100% interior (0)'
+      : 'Reset zoom (0)';
+    ui.zoomOutBtn.disabled = state.zoom <= ZOOM_MIN + 0.001;
+    ui.zoomInBtn.disabled = state.zoom >= ZOOM_MAX - 0.001;
+  }
+  if (ui.navMapBtn) {
+    ui.navMapBtn.classList.toggle('active', !!state.mapMode);
+    const compactMap = window.innerWidth <= 768;
+    ui.navMapBtn.textContent = state.mapMode ? (compactMap ? '✕ Map' : '✕ Close Map') : (compactMap ? '🗺 Map' : '🗺 Open Voyage Map');
+    ui.navMapBtn.setAttribute('aria-pressed', state.mapMode ? 'true' : 'false');
+  }
+  if (ui.mapCloseBtn) ui.mapCloseBtn.classList.toggle('show', !!state.mapMode);
+  if (ui.mapClearWpBtn) {
+    ui.mapClearWpBtn.classList.toggle('show', !!state.mapMode);
+    ui.mapClearWpBtn.disabled = !state.waypoint;
+  }
+  if (canvas) canvas.classList.toggle('map-cursor', !!state.mapMode);
+  document.body.classList.toggle('map-open', !!state.mapMode);
+  updateCameraModeUI();
+}
+
+
+function updateCameraModeUI() {
+  const mode = (state && state.cameraMode) || 'free';
+  document.querySelectorAll('.cam-btn').forEach(btn => {
+    const isAct = btn.dataset.camMode === mode;
+    btn.classList.toggle('active', isAct);
+    btn.setAttribute('aria-pressed', isAct ? 'true' : 'false');
+  });
+}
+
+
+function formatStamp() {
+  const totalSec = Math.floor(state.elapsed);
+  const m = String(Math.floor(totalSec / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${m}:${s}`;
+}
+
+function addLog(msg, kind = '') {
+  state.logs.push({ time: formatStamp(), msg, kind });
+  if (state.logs.length > 36) state.logs.shift();
+  if (!state.logExpanded && state.mode === 'playing') {
+    state.logUnread = Math.min(99, (Number(state.logUnread) || 0) + 1);
+  }
+  renderLog();
+  updateLogOverlayUI();
+}
+
+function renderLog() {
+  ui.logList.innerHTML = '';
+  for (let i = state.logs.length - 1; i >= 0; i--) {
+    const e = state.logs[i];
+    const row = document.createElement('div');
+    row.className = 'log-entry' + (e.kind ? ' ' + e.kind : '');
+    const t = document.createElement('span');
+    t.className = 'log-time';
+    t.textContent = e.time;
+    const m = document.createElement('span');
+    m.className = 'log-msg';
+    m.textContent = e.msg;
+    row.append(t, m);
+    ui.logList.appendChild(row);
+  }
+  ui.logCount.textContent = `${state.logs.length} ${state.logs.length === 1 ? 'entry' : 'entries'}`;
+}
+
+
+/* ---------- GAME ACTIONS ---------- */
+function startNewGame() {
+  setState(makeInitialState(false));
+  setParticles([]);
+  setAsteroids([]);
+  generateAsteroidField();
+  setShockwaves([]);
+  setFireballs([]);
+  setDebris([]);
+  state.mode = 'playing';
+  clearAlertState();
+  ui.overlay.classList.add('hidden');
+  ui.pauseBtn.textContent = '⏸ Pause';
+  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
+  addLog('All systems nominal. Coffee pot ready.', 'cozy');
+  AudioEngine.playChime([330, 440, 523.25], 0.14, 0.08);
+  syncUI();
+}
+
+function continueNextSector() {
+  const prevJumps = state.jumpsCompleted;
+  const prevRepairs = state.repairsDone;
+  const prevCoffees = state.coffeesBrewed;
+  const prevHull = Math.min(100, state.hull + 20);
+  setState(makeInitialState(false));
+  state.jumpsCompleted = prevJumps;
+  state.repairsDone = prevRepairs;
+  state.coffeesBrewed = prevCoffees;
+  state.hull = prevHull;
+  state.mode = 'playing';
+  setParticles([]);
+  setAsteroids([]);
+  generateAsteroidField();
+  setShockwaves([]);
+  setFireballs([]);
+  setDebris([]);
+  ui.overlay.classList.add('hidden');
+  addLog(`Docked at ${CONFIG.originStation} (${CONFIG.originPlanet}) — push Throttle forward to accelerate and depart.`, 'ok');
+  AudioEngine.playJump();
+  syncUI();
+}
+
+function togglePause() {
+  if (state.mode === 'playing') {
+    state.mode = 'paused';
+    AudioEngine.silenceBoosters(0.06);
+    ui.pauseBtn.textContent = '▶ Resume';
+    showModal('Standing By', 'Game Paused', 'Catch your breath—the coffee will stay warm until you’re ready.', 'Resume Drift', false);
+  } else if (state.mode === 'paused') {
+    state.mode = 'playing';
+    ui.pauseBtn.textContent = '⏸ Pause';
+    ui.overlay.classList.add('hidden');
+  }
+}
+
+function showModal(kicker, title, body, btnLabel, showStats = false) {
+  ui.modalKicker.textContent = kicker;
+  ui.modalTitle.textContent = title;
+  ui.modalBody.textContent = body;
+  ui.modalPrimaryBtn.textContent = btnLabel;
+  ui.modalStats.style.display = showStats ? 'grid' : 'none';
+  if (showStats) {
+    ui.statSectors.textContent = `${Math.round(state.jump)}%`;
+    ui.statRepairs.textContent = String(state.repairsDone);
+    ui.statCoffees.textContent = String(state.coffeesBrewed);
+  }
+  ui.overlay.classList.remove('hidden');
+}
+
+function adjustPower(key, delta) {
+  if (state.mode !== 'playing') return;
+  const sys = state.systems[key];
+  const target = Math.max(0, Math.min(sys.max, sys.power + delta));
+  if (target === sys.power) return;
+  if (delta > 0 && getUsedPower() >= getPowerBudget()) {
+    // Friendly auto-hint flash via log if needed
+    AudioEngine.playTone(190, 0.08, 'triangle', 0.12);
+    return;
+  }
+  sys.power = target;
+  state.selectedSys = key;
+  if (key === 'engines' && state.elapsed - state.lastThrottleLog > 2.0) {
+    if (target === 0) {
+      state.lastThrottleLog = state.elapsed;
+      addLog('All stop — holding position; asteroid intake paused.', 'cozy');
+    }
+  }
+  AudioEngine.playClick();
+  syncUI();
+}
+
+function setPowerExact(key, level) {
+  if (state.mode !== 'playing') return;
+  const sys = state.systems[key];
+  const current = sys.power;
+  const budget = getPowerBudget();
+  const otherUsed = getUsedPower() - current;
+  const clamped = Math.max(0, Math.min(sys.max, Math.min(level, budget - otherUsed)));
+  if (clamped === current) {
+    AudioEngine.playTone(190, 0.07, 'triangle', 0.1);
+    return;
+  }
+  sys.power = clamped;
+  state.selectedSys = key;
+  if (key === 'engines' && state.elapsed - state.lastThrottleLog > 2.0) {
+    if (clamped === 0) {
+      state.lastThrottleLog = state.elapsed;
+      addLog('All stop — holding position; asteroid intake paused.', 'cozy');
+    }
+  }
+  AudioEngine.playClick();
+  syncUI();
+}
+
+function cyclePower(key) {
+  if (state.mode !== 'playing') return;
+  const sys = state.systems[key];
+  if (sys.power < sys.max && getUsedPower() < getPowerBudget()) {
+    adjustPower(key, 1);
+  } else if (sys.power > 0) {
+    setPowerExact(key, 0);
+  }
+}
+
+function sendCrewTo(roomKey) {
+  const dest = ROOM_STAND_NORM[roomKey];
+  if (!dest) return;
+  if (state.stationed && roomKey !== state.crew.targetRoom) {
+    setStationed(false);
+  }
+  const path = buildCrewDoorwayPath(state.crew.x, state.crew.y, roomKey);
+  state.crewPath = path;
+  state.crew.tx = path[0].x;
+  state.crew.ty = path[0].y;
+  state.crew.targetRoom = roomKey;
+  state.crew.state = 'walk';
+}
+
+function flashNoComponents() {
+  if (ui.compChip) {
+    ui.compChip.classList.remove('flash');
+    void ui.compChip.offsetWidth;
+    ui.compChip.classList.add('flash');
+  }
+  AudioEngine.playTone(170, 0.11, 'sawtooth', 0.12, 130);
+  if (state.elapsed - state.lastNoCompLog > 1.8) {
+    state.lastNoCompLog = state.elapsed;
+    addLog('No repair components left! Hold Shields or jump for salvage.', 'warn');
+  }
+}
+
+function startRepair(key) {
+  if (state.mode !== 'playing') return;
+  const sys = state.systems[key];
+  state.selectedSys = key;
+  if (!sys.fault) {
+    // Send crewmate to stand in room for passive upkeep (halts decay & gently restores maint)
+    sendCrewTo(key);
+    AudioEngine.playClick();
+    syncUI();
+    return;
+  }
+  if (state.components < CONFIG.repairCost) {
+    flashNoComponents();
+    syncUI();
+    return;
+  }
+  sendCrewTo(key);
+  AudioEngine.playClick();
+  syncUI();
+}
+
+function repairMostUrgent() {
+  if (state.mode !== 'playing') return;
+  const urgent = sysKeys.find(k => state.systems[k].fault !== null);
+  if (urgent) {
+    startRepair(urgent);
+    return;
+  }
+  // Otherwise pick the most worn system for a free checkup
+  let lowestKey = state.selectedSys;
+  let lowestMaint = 101;
+  for (const k of sysKeys) {
+    if (state.systems[k].maint < lowestMaint) {
+      lowestMaint = state.systems[k].maint;
+      lowestKey = k;
+    }
+  }
+  startRepair(lowestKey);
+}
+
+function brewCoffee() {
+  if (state.mode !== 'playing' || state.coffeeCd > 0) return;
+  state.coffeeCd = 11;
+  state.calm = Math.min(100, state.calm + 18);
+  state.temp = Math.max(19, state.temp - 2);
+  state.coffeesBrewed++;
+  sendCrewTo('galley');
+  state.crew.actionTimer = 2.4;
+  spawnRoomBurst('galley', 12, '#f5d9a8');
+  const line = COFFEE_LINES[Math.floor(Math.random() * COFFEE_LINES.length)];
+  addLog(line, 'cozy');
+  AudioEngine.playChime([523.25, 659.25], 0.13, 0.09);
+  syncUI();
+}
+
+function tuneComms() {
+  if (state.mode !== 'playing' || state.commsCd > 0) return;
+  state.commsCd = 13;
+  state.calm = Math.min(100, state.calm + 7);
+  if (state.hull < 100) state.hull = Math.min(100, state.hull + 3);
+  sendCrewTo('galley');
+  state.crew.actionTimer = 2.0;
+  spawnRoomBurst('galley', 10, '#72d5c4');
+  const line = COMMS_LINES[Math.floor(Math.random() * COMMS_LINES.length)];
+  addLog(line, 'ok');
+  AudioEngine.playChime([440, 587.3, 659.25], 0.1, 0.06);
+  syncUI();
+}
+
+
+function showGameOverModal() {
+  showModal(
+    'Hull Integrity Lost',
+    'Drifting Quietly',
+    `The Marigold gave out at ${Math.round(state.jump)}% along the route to ${CONFIG.destStation} (${CONFIG.destPlanet}). Ready for another run?`,
+    'Restart Run',
+    true
+  );
+}
+
+
+/* ---------- UI SYNC ---------- */
+function updateShieldLiveUI() {
+  if (!state) return;
+  const effLvl = getEffectiveShieldPower();
+  const maxHp = getMaxShieldHp();
+  const curHp = effLvl <= 0 || maxHp <= 0 ? 0 : Math.min(maxHp, Math.max(0, Number(state.shieldHp) || 0));
+  const hpInt = Math.floor(curHp + 0.001);
+  const pct = maxHp > 0 ? Math.round((curHp / maxHp) * 100) : 0;
+  const regen = getShieldRegenRate();
+
+  const shdValEl = document.getElementById('shdVal');
+  const shdFillEl = document.getElementById('shdFill');
+  if (shdValEl) shdValEl.textContent = `${hpInt}/${maxHp}`;
+  if (shdFillEl) {
+    shdFillEl.style.width = `${pct}%`;
+    shdFillEl.style.backgroundColor = maxHp <= 0 ? '#3a4254' : pct > 50 ? '#6cb4ee' : pct > 25 ? '#f2b45a' : '#ee6f57';
+  }
+
+  const ctxShdHp = document.getElementById('ctxShdHp');
+  const ctxShdRegen = document.getElementById('ctxShdRegen');
+  const ctxShdLvl = document.getElementById('ctxShdLvl');
+  if (ctxShdHp) {
+    ctxShdHp.textContent = `Shield: ${hpInt} / ${maxHp} HP`;
+    ctxShdHp.className = 'ctx-pill ' + (maxHp <= 0 || curHp <= 0 ? 'dmg' : 'block');
+  }
+  if (ctxShdRegen) ctxShdRegen.textContent = `Regen: +${regen.toFixed(1)}/s`;
+  if (ctxShdLvl) ctxShdLvl.textContent = effLvl === 0 && state.systems.shields.fault ? 'Level 0 (OFFLINE)' : `Level ${effLvl}`;
+  const ctxShdWear = document.getElementById('ctxShdWear');
+  if (ctxShdWear) {
+    if (effLvl <= 0) {
+      ctxShdWear.textContent = 'Wear: idle';
+    } else {
+      const dInfo = getShieldDecayInfo();
+      ctxShdWear.textContent = dInfo.isRegen ? `Wear: ${dInfo.sharePct}% (regen)` : `Wear: ${dInfo.sharePct}% (full)`;
+    }
+  }
+  const activePreset = getActiveBiasPreset();
+  document.querySelectorAll('.bias-btn').forEach(btn => {
+    btn.classList.toggle('active', btn.dataset.bias === activePreset);
+  });
+  const biasNoteEl = document.getElementById('biasNote');
+  if (biasNoteEl) {
+    const maxS = Math.max(0.01, CONFIG.shieldBiasStrength || 0.5);
+    const curS = Math.max(0, Number(state.shieldBiasStrengthCur) || 0);
+    const pctCur = Math.round(curS * 100);
+    if (!state.shieldBiasTargetActive && curS <= 0.005) {
+      biasNoteEl.textContent = 'Neutral (100% all)';
+    } else if (!state.shieldBiasTargetActive) {
+      biasNoteEl.textContent = `SLEWING → Neutral (±${pctCur}%)`;
+    } else {
+      const angErr = Math.abs(shortestAngleDiff(state.shieldBiasAngle, state.shieldBiasTargetAngle));
+      if (angErr > 0.03 || curS < maxS - 0.01) {
+        biasNoteEl.textContent = `SLEWING ${formatBiasDeg(state.shieldBiasAngle)} → ${formatBiasDeg(state.shieldBiasTargetAngle)}`;
+      } else {
+        const pct = Math.round(maxS * 100);
+        biasNoteEl.textContent = `${formatBiasDeg(state.shieldBiasAngle)} · +${pct}% peak / −${pct}% opp`;
+      }
+    }
+  }
+  drawShieldWheel();
+}
+
+function syncStationBarOffset() {
+  const bar = document.getElementById('stationBar');
+  if (bar) {
+    const h = Math.ceil(bar.getBoundingClientRect().height);
+    if (h > 0) document.documentElement.style.setProperty('--sbar-h', `${h}px`);
+  }
+}
+window.addEventListener('resize', syncStationBarOffset);
+
+function syncUI() {
+  syncStationBarOffset();
+  const beltProxUI = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
+
+  const hullPct = Math.round(state.hull);
+  ui.hullVal.textContent = `${hullPct}%`;
+  ui.hullFill.style.width = `${hullPct}%`;
+  ui.hullFill.style.backgroundColor = hullPct > 55 ? '#58c0ae' : hullPct > 28 ? '#f2b45a' : '#ee6f57';
+
+  const calmPct = Math.round(state.calm);
+  ui.calmVal.textContent = `${calmPct}%`;
+  ui.calmFill.style.width = `${calmPct}%`;
+  ui.calmFill.style.backgroundColor = calmPct > 50 ? '#f2b45a' : '#ee6f57';
+
+  const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));
+
+  ui.compVal.textContent = `${state.components}`;
+  ui.compChip.classList.toggle('low', state.components > 0 && state.components <= 2);
+  ui.compChip.classList.toggle('empty', state.components < CONFIG.repairCost);
+
+  const tempVal = Math.round(state.temp);
+  ui.tempChip.textContent = `${tempVal}°C`;
+  ui.tempChip.classList.toggle('hot', tempVal >= 48);
+  updateZoomUI();
+
+  // Power pool pips
+  const budget = getPowerBudget();
+  const used = getUsedPower();
+  const free = Math.max(0, budget - used);
+  ui.poolText.textContent = `${used} / ${budget}`;
+  ui.poolPips.innerHTML = '';
+  const maxPoolVisual = Math.max(BASE_POWER_BUDGET, budget);
+  for (let i = 0; i < maxPoolVisual; i++) {
+    const pip = document.createElement('span');
+    pip.className = 'pool-pip';
+    if (i >= budget) pip.classList.add('offline');
+    else if (i < free) pip.classList.add('free');
+    else pip.classList.add('used');
+    ui.poolPips.appendChild(pip);
+  }
+
+  // Cozy cooldown buttons
+  ui.coffeeBtn.disabled = state.mode !== 'playing' || state.coffeeCd > 0;
+  ui.coffeeBtn.innerHTML = state.coffeeCd > 0
+    ? `☕ Brewing (${Math.ceil(state.coffeeCd)}s)`
+    : `☕ Brew Coffee <kbd>C</kbd>`;
+  ui.commsBtn.disabled = state.mode !== 'playing' || state.commsCd > 0;
+  ui.commsBtn.innerHTML = state.commsCd > 0
+    ? `📡 Tuning (${Math.ceil(state.commsCd)}s)`
+    : `📡 Tune Comms <kbd>T</kbd>`;
+
+  // System cards
+  for (const key of sysKeys) {
+    const sys = state.systems[key];
+    const card = document.getElementById(`card-${key}`);
+    const statusEl = document.getElementById(`status-${key}`);
+    const pipsEl = document.getElementById(`pips-${key}`);
+    card.classList.toggle('selected', state.selectedSys === key);
+    card.classList.toggle('fault', sys.fault !== null);
+
+    const crewHere = state.crew.state !== 'walk' && state.crew.targetRoom === key && sys.fault === null;
+    const tendingHere = crewHere && sys.maint < 100;
+    const repairingHere = state.crew.targetRoom === key && sys.fault !== null;
+    const outOfParts = state.components < CONFIG.repairCost;
+    const isWorn = !sys.fault && sys.maint <= CONFIG.acuteFailureThreshold;
+
+    if (sys.fault) {
+      statusEl.textContent = repairingHere ? `Patch ${Math.round(sys.repair * 100)}%` : (outOfParts ? 'No Parts' : sys.fault.toUpperCase());
+      statusEl.className = repairingHere ? 'sys-status repair' : 'sys-status fault';
+    } else {
+      if (key === 'weapons' && state.weaponsOverheated) {
+        statusEl.textContent = 'Overheated';
+        statusEl.className = 'sys-status fault';
+      } else if (tendingHere && isWorn) {
+        statusEl.textContent = 'Tending';
+        statusEl.className = 'sys-status repair';
+      } else if (isWorn) {
+        statusEl.textContent = 'Worn';
+        statusEl.className = 'sys-status worn';
+      } else if (key === 'reactor') {
+        statusEl.textContent = state.overcharge ? 'Overcharged' : 'Nominal';
+        statusEl.className = state.overcharge ? 'sys-status worn' : 'sys-status';
+      } else if (key === 'sensors') {
+        statusEl.textContent = sys.power === 0 ? 'Blind' : (sys.power >= 2 ? 'Predictive' : 'Proximity');
+        statusEl.className = sys.power === 0 ? 'sys-status fault' : 'sys-status';
+      } else {
+        statusEl.textContent = sys.power === 0 ? 'Offline' : 'Nominal';
+        statusEl.className = 'sys-status';
+      }
+    }
+
+    if (key === 'reactor') {
+      const ocBtn = document.getElementById('overchargeToggleBtn');
+      if (ocBtn) {
+        ocBtn.classList.toggle('active', !!state.overcharge);
+        ocBtn.setAttribute('aria-pressed', state.overcharge ? 'true' : 'false');
+        ocBtn.disabled = state.mode !== 'playing';
+        ocBtn.textContent = state.overcharge
+          ? '⚡ Overcharge: ON · +50% · 3×'
+          : '⚡ Overcharge: OFF';
+      }
+    } else {
+      if (pipsEl) {
+        pipsEl.innerHTML = '';
+        for (let i = 1; i <= sys.max; i++) {
+          const pip = document.createElement('button');
+          pip.type = 'button';
+          pip.className = 'sys-pip' + (i <= sys.power ? ` on-${key}` : '');
+          pip.setAttribute('aria-label', `Set ${sys.name} power to ${i}`);
+          pip.addEventListener('click', () => setPowerExact(key, i === sys.power ? i - 1 : i));
+          pipsEl.appendChild(pip);
+        }
+      }
+      const dec = card.querySelector('.step-btn[data-delta="-1"]');
+      const inc = card.querySelector('.step-btn[data-delta="1"]');
+      if (dec) dec.disabled = state.mode !== 'playing' || sys.power <= 0;
+      if (inc) inc.disabled = state.mode !== 'playing' || sys.power >= sys.max || used >= budget;
+
+      const badge = document.getElementById(`ctxPwrBadge-${key}`);
+      const dotsEl = document.getElementById(`ctxPwrDots-${key}`);
+      const txtEl = document.getElementById(`ctxPwrTxt-${key}`);
+      if (badge) badge.classList.toggle('fault', sys.fault !== null || sys.power === 0);
+      if (txtEl) txtEl.textContent = sys.fault !== null ? 'OFF' : `${sys.power} / ${sys.max}`;
+      if (dotsEl) {
+        dotsEl.innerHTML = '';
+        for (let i = 1; i <= sys.max; i++) {
+          const d = document.createElement('span');
+          d.className = 'ctx-pdot' + (sys.fault !== null ? ' fault' : (i <= sys.power ? ` on-${key}` : ''));
+          dotsEl.appendChild(d);
+        }
+      }
+    }
+
+    if (key === 'sensors') {
+      const activeTier = (sys.fault !== null || sys.power === 0) ? 0 : (sys.power >= 2 ? 2 : 1);
+      for (const t of [0, 1, 2]) {
+        const el = document.getElementById(`sensTier-${t}`);
+        if (el) {
+          el.classList.toggle('active', t === activeTier);
+          el.classList.toggle('blind', t === 0 && activeTier === 0);
+        }
+      }
+    }
+  }
+
+  // Room-walk strip tabs & status dots
+  const roomNames = { reactor: 'Reactor', shields: 'Shields', engines: 'Engines', sensors: 'Sensors', weapons: 'Weapons', nav: 'Navigation', galley: 'Galley' };
+  const isWalking = state.crew.state === 'walk';
+  const currentRoom = isWalking ? null : (state.crew.targetRoom || 'reactor');
+
+  // Sync floating Station Gateway Button & Context Overlay
+  const stationBtnLabels = {
+    nav: 'Station at Helm',
+    reactor: 'Station at Reactor',
+    shields: 'Station at Shields',
+    engines: 'Station at Engines',
+    sensors: 'Station at Sensors',
+    weapons: 'Station at Weapons',
+    galley: 'Station at Galley'
+  };
+  const inHelmStation = !!(state.stationed && !isWalking && currentRoom === 'nav');
+  const inWeaponsStation = !!(state.stationed && !isWalking && currentRoom === 'weapons');
+  if (ui.stationToggleBtn) {
+    const lblEl = document.getElementById('stationToggleLabel');
+    const setLbl = (txt) => {
+      if (lblEl) lblEl.textContent = txt;
+      else ui.stationToggleBtn.textContent = txt;
+    };
+    if (state.stationed && !isWalking) {
+      setLbl(inHelmStation ? 'Leave Helm' : inWeaponsStation ? 'Leave Turret' : 'Leave Station');
+      ui.stationToggleBtn.disabled = state.mode !== 'playing';
+      ui.stationToggleBtn.classList.add('stationed');
+    } else {
+      const btnRoom = findRoomContainingNorm(state.crew.x, state.crew.y) || state.crew.targetRoom || 'reactor';
+      setLbl(stationBtnLabels[btnRoom] || 'Station');
+      ui.stationToggleBtn.disabled = state.mode !== 'playing';
+      ui.stationToggleBtn.classList.remove('stationed');
+    }
+  }
+  if (ui.stationOverlay) {
+    const showOverlay = !!(state.stationed && !isWalking && !state.mapMode && state.mode === 'playing');
+    ui.stationOverlay.classList.toggle('open', showOverlay);
+    ui.stationOverlay.classList.toggle('helm-mode', inHelmStation);
+    ui.stationOverlay.classList.toggle('weapons-mode', inWeaponsStation);
+  }
+  if (canvas) {
+    canvas.style.cursor = (inWeaponsStation && !state.mapMode) ? 'crosshair' : '';
+  }
+  updateLogOverlayUI();
+
+  // Toggle visible Context Console pane based on crewmate location
+  const activePaneId = isWalking ? 'pane-walking' : `pane-${currentRoom}`;
+  for (const pid of ['pane-walking', 'pane-reactor', 'pane-nav', 'pane-shields', 'pane-engines', 'pane-sensors', 'pane-weapons', 'pane-galley']) {
+    const el = document.getElementById(pid);
+    if (el) el.classList.toggle('active', pid === activePaneId);
+  }
+
+  if (isWalking && ui.walkingText) {
+    ui.walkingText.textContent = `Walking to ${roomNames[state.crew.targetRoom] || 'room'}…`;
+  }
+
+  // Populate Navigation console (Newtonian velocity & coasting)
+  const thrNav = Math.round(state.throttle);
+  const spdMultNav = getEffectiveSpeedMult();
+  const mStateNav = getMotionState();
+  const pctPerSecNav = (100 / CONFIG.totalJourneySecondsAtCruise) * spdMultNav * (state.calm < 25 ? 0.78 : 1.0);
+  const etaStrNav = jumpPct >= 100 ? 'DOCKED' : spdMultNav > 0.001 ? `ETA ${Math.ceil((100 - jumpPct) / pctPerSecNav)}s` : 'HOLDING';
+  const spdLabelNav = `${spdMultNav.toFixed(2)}x / ${CONFIG.maxForwardSpeed.toFixed(2)}x`;
+
+  const throttleBarEl = document.getElementById('throttleBar');
+  const throttleLeverWrapEl = document.getElementById('throttleLeverWrap');
+  const throttleHandleGroupEl = document.getElementById('throttleHandleGroup');
+  const throttleFillRectEl = document.getElementById('throttleFillRect');
+  const throttleValEl = document.getElementById('throttleVal');
+  if (throttleBarEl) throttleBarEl.classList.toggle('detent', thrNav === 0);
+  if (throttleLeverWrapEl) throttleLeverWrapEl.setAttribute('aria-valuenow', String(thrNav));
+  if (throttleHandleGroupEl) {
+    // +100% => y=18 (UP), 0% => y=62 (center), -100% => y=106 (DOWN)
+    const handleY = 62 - (thrNav / 100) * 44;
+    throttleHandleGroupEl.setAttribute('transform', `translate(0, ${handleY.toFixed(1)})`);
+    if (throttleFillRectEl) {
+      const fh = Math.abs(handleY - 62);
+      throttleFillRectEl.setAttribute('y', (thrNav >= 0 ? handleY : 62).toFixed(1));
+      throttleFillRectEl.setAttribute('height', fh.toFixed(1));
+      throttleFillRectEl.setAttribute('fill', thrNav > 0 ? '#58c0ae' : '#ee6f57');
+    }
+  }
+  if (throttleValEl) throttleValEl.textContent = thrNav > 0 ? `+${thrNav}%` : `${thrNav}%`;
+  document.querySelectorAll('.throttle-preset').forEach(btn => {
+    btn.classList.toggle('active', Number(btn.dataset.throttle) === thrNav);
+  });
+
+  const navProgPill = document.getElementById('navProgPill');
+  const navSpeedPill = document.getElementById('navSpeedPill');
+  const navStatePill = document.getElementById('navStatePill');
+  const navEtaPill = document.getElementById('navEtaPill');
+  const navBeltPill = document.getElementById('navBeltPill');
+  const wpNavPill = getDistAndBearingToWaypoint();
+  if (navProgPill) navProgPill.textContent = wpNavPill ? (wpNavPill.arrived ? 'WP 0u' : `WP ${Math.round(wpNavPill.dist)}u`) : 'WP —';
+  if (navSpeedPill) navSpeedPill.textContent = spdLabelNav;
+  if (navStatePill) {
+    navStatePill.textContent = mStateNav;
+    navStatePill.className = 'ctx-pill' + (mStateNav === 'COASTING' ? ' block' : mStateNav === 'BRAKING' ? '' : '');
+  }
+  if (navEtaPill) {
+    if (!wpNavPill) {
+      navEtaPill.style.display = 'none';
+      navEtaPill.textContent = '';
+    } else {
+      navEtaPill.style.display = '';
+      const wpUnitsPerSec = (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise) * spdMultNav * (state.calm < 25 ? 0.78 : 1.0);
+      navEtaPill.textContent = wpNavPill.arrived ? 'WP ARRIVED' : wpUnitsPerSec > 0.001 ? `WP ETA ${Math.ceil(wpNavPill.dist / wpUnitsPerSec)}s` : 'HOLDING';
+    }
+  }
+  if (navBeltPill) {
+    if (beltProxUI.inRing) navBeltPill.textContent = 'IN BELT RING';
+    else if (beltProxUI.distOutsideOuter <= (CONFIG.beltSensorWarnMarginWorld || 14.0) && sensorsOnline() && state.systems.sensors.power >= 1 && state.systems.sensors.fault !== 'glitch') navBeltPill.textContent = 'RING NEARBY';
+    else navBeltPill.textContent = 'Clear Space';
+  }
+
+  // Sync 2D Helm heading, bearing, distance & steering detent UI
+  const wpInfo = getDistAndBearingToWaypoint();
+  const navHeadingPill = document.getElementById('navHeadingPill');
+  const navRouteText = document.getElementById('navRouteText');
+  const navRouteMeta = document.getElementById('navRouteMeta');
+  const helmBarEl = document.getElementById('helmBar');
+  const helmWheelArcWrapEl = document.getElementById('helmWheelArcWrap');
+  const helmWheelSpokesEl = document.getElementById('helmWheelSpokes');
+  const helmGripDotEl = document.getElementById('helmGripDot');
+  const helmValEl = document.getElementById('helmVal');
+  const helmCenterBtnEl = document.getElementById('helmCenterBtn');
+  const hSteer = Math.round(Number(state.helmSteer) || 0);
+  const tRate = Number(state.turnRateDegPerSec) || 0;
+  if (navHeadingPill) navHeadingPill.textContent = `HDG ${formatHeadingDeg(Number(state.heading) || 0)}`;
+  if (navProgPill) navProgPill.textContent = wpInfo ? (wpInfo.arrived ? 'WP 0u' : `WP ${Math.round(wpInfo.dist)}u`) : 'WP —';
+  if (navRouteText) {
+    if (!wpInfo) {
+      navRouteText.textContent = 'Route: No waypoint';
+      navRouteText.className = 'nav-route-lbl';
+    } else {
+      navRouteText.textContent = `Route: ${wpInfo.label}`;
+      navRouteText.className = 'nav-route-lbl has-wp';
+    }
+  }
+  if (navRouteMeta) {
+    if (!wpInfo) {
+      navRouteMeta.textContent = 'Open Map';
+      navRouteMeta.className = 'nav-route-meta muted';
+    } else if (wpInfo.arrived) {
+      navRouteMeta.textContent = '0u · Arrived';
+      navRouteMeta.className = 'nav-route-meta arrived';
+    } else {
+      navRouteMeta.textContent = `BRG ${formatHeadingDeg(wpInfo.bearingRad)} · ${Math.round(wpInfo.dist)}u`;
+      navRouteMeta.className = 'nav-route-meta';
+    }
+  }
+  if (helmWheelArcWrapEl) helmWheelArcWrapEl.setAttribute('aria-valuenow', String(hSteer));
+  const maxArcDeg = 54;
+  const wheelDeg = (hSteer / 100) * maxArcDeg;
+  if (helmWheelSpokesEl) helmWheelSpokesEl.setAttribute('transform', `rotate(${wheelDeg.toFixed(1)} 105 128)`);
+  if (helmGripDotEl) {
+    const angRad = (-90 + wheelDeg) * (Math.PI / 180);
+    const gx = 105 + Math.cos(angRad) * 96;
+    const gy = 128 + Math.sin(angRad) * 96;
+    helmGripDotEl.setAttribute('transform', `translate(${gx.toFixed(1)}, ${gy.toFixed(1)})`);
+  }
+  if (helmValEl) {
+    if (Math.abs(tRate) < 0.05) helmValEl.textContent = '0°/s';
+    else helmValEl.textContent = `${tRate < 0 ? 'L' : 'R'} ${Math.abs(tRate).toFixed(0)}°/s`;
+  }
+  if (helmBarEl) helmBarEl.classList.toggle('detent', hSteer === 0);
+  if (helmCenterBtnEl) helmCenterBtnEl.classList.toggle('active', hSteer === 0);
+  const navBrakeBtnEl = document.getElementById('navBrakeBtn');
+  if (navBrakeBtnEl) navBrakeBtnEl.classList.toggle('active', isBrakeActive());
+
+  // Populate focused Shields, Engines, Sensors context consoles
+  for (const sk of ['shields', 'engines', 'sensors']) {
+    const s = state.systems[sk];
+    const stEl = document.getElementById(`ctxStatus-${sk}`);
+    const mFill = document.getElementById(`ctxMaintFill-${sk}`);
+    const mVal = document.getElementById(`ctxMaintVal-${sk}`);
+    const rBtn = document.getElementById(`ctxRepair-${sk}`);
+    const tending = !isWalking && currentRoom === sk && !s.fault && s.maint < 100;
+    const pct = Math.round(s.maint);
+    if (mFill) {
+      mFill.style.width = `${pct}%`;
+      mFill.style.backgroundColor = s.fault ? '#ee6f57' : tending ? '#79e0ce' : pct <= CONFIG.acuteFailureThreshold ? '#f2b45a' : '#58c0ae';
+      mFill.classList.toggle('tending', tending);
+    }
+    if (mVal) mVal.textContent = `${pct}%`;
+    if (stEl) {
+      if (s.fault) {
+        stEl.textContent = s.fault.toUpperCase();
+        stEl.className = 'sys-status fault';
+      } else if (sk === 'weapons' && state.weaponsOverheated) {
+        stEl.textContent = 'Overheated';
+        stEl.className = 'sys-status fault';
+      } else if (tending && pct <= CONFIG.acuteFailureThreshold) {
+        stEl.textContent = 'Tending';
+        stEl.className = 'sys-status repair';
+      } else if (sk === 'reactor') {
+        stEl.textContent = state.overcharge ? 'Overcharged' : 'Nominal';
+        stEl.className = state.overcharge ? 'sys-status worn' : 'sys-status';
+      } else if (sk === 'sensors') {
+        stEl.textContent = s.power === 0 ? 'Blind' : (s.power >= 2 ? 'Predictive' : 'Proximity');
+        stEl.className = s.power === 0 ? 'sys-status fault' : 'sys-status';
+      } else {
+        stEl.textContent = s.power === 0 ? 'Offline' : 'Nominal';
+        stEl.className = 'sys-status';
+      }
+    }
+    if (rBtn) {
+      if (s.fault) {
+        const outOfParts = state.components < CONFIG.repairCost;
+        rBtn.textContent = state.crew.targetRoom === sk && !isWalking ? `Patching… ${Math.round(s.repair * 100)}%` : outOfParts ? 'No Parts (0)' : `Patch Now [R] (−${CONFIG.repairCost})`;
+        rBtn.className = state.crew.targetRoom === sk && !isWalking ? 'repair-btn active' : outOfParts ? 'repair-btn depleted' : 'repair-btn urgent';
+        rBtn.disabled = outOfParts;
+      } else {
+        rBtn.textContent = tending ? 'Tending (No Decay)' : 'Standing By';
+        rBtn.className = 'repair-btn maintain';
+        rBtn.disabled = true;
+      }
+    }
+  }
+
+  updateShieldLiveUI();
+  const ctxEngSpeed = document.getElementById('ctxEngSpeed');
+  const ctxEngEta = document.getElementById('ctxEngEta');
+  if (ctxEngSpeed) ctxEngSpeed.textContent = `Velocity: ${spdLabelNav} · ${mStateNav}`;
+  if (ctxEngEta) ctxEngEta.textContent = etaStrNav;
+
+  // Populate live Weapons turret UI
+  const wHeatVal = document.getElementById('weaponHeatVal');
+  const wHeatFill = document.getElementById('weaponHeatFill');
+  const wRateTxt = document.getElementById('weaponRateTxt');
+  const wAimVal = document.getElementById('weaponAimVal');
+  const wAimSlider = document.getElementById('weaponAimSlider');
+  const wFireBtn = document.getElementById('weaponFireBtn');
+  const wPwr = getEffectiveWeaponPower();
+  const wHeatPct = Math.round(Math.max(0, Math.min(100, Number(state.weaponHeat) || 0)));
+  if (wHeatVal) wHeatVal.textContent = state.weaponsOverheated ? `OVERHEATED (${wHeatPct}%)` : `${wHeatPct}%`;
+  if (wHeatFill) {
+    wHeatFill.style.width = `${wHeatPct}%`;
+    wHeatFill.classList.toggle('overheated', !!state.weaponsOverheated);
+    wHeatFill.classList.toggle('warm', !state.weaponsOverheated && wHeatPct >= 55);
+  }
+  if (wRateTxt) {
+    const rates = CONFIG.weaponFireRates || [0, 1.4, 3.2, 5.1];
+    wRateTxt.textContent = wPwr === 0 ? 'Offline — allocate power in Reactor'
+      : state.weaponsOverheated ? `Cooling down… ready at ${Math.round(CONFIG.weaponOverheatUnlockHeat || 25)}%`
+      : wPwr === 1 ? `${rates[1].toFixed(1)} shots/s · Safe (No Overheat)`
+      : wPwr === 2 ? `${rates[2].toFixed(1)} shots/s · Slow Heat (~23s)`
+      : `${rates[3].toFixed(1)} shots/s · Rapid Heat (~6s)`;
+  }
+  const aimDeg = ((Math.round((Number(state.turretAngleRad) || 0) * 180 / Math.PI) % 360) + 360) % 360;
+  if (wAimVal) wAimVal.textContent = `${String(aimDeg).padStart(3, '0')}°`;
+  if (wAimSlider && document.activeElement !== wAimSlider) wAimSlider.value = String(aimDeg);
+  if (wFireBtn) {
+    wFireBtn.disabled = wPwr <= 0 || !!state.weaponsOverheated;
+    wFireBtn.classList.toggle('firing', !!(state.weaponFireHeld || (typeof weaponKeys !== 'undefined' && weaponKeys.space)) && !wFireBtn.disabled);
+  }
+  const ctxEngLoad = document.getElementById('ctxEngLoad');
+  if (ctxEngLoad) {
+    const dm = getEngineThrottleDecayMult();
+    const loadPct = Math.round(dm * 100);
+    const thrE = Number(state.throttle) || 0;
+    const label = dm <= (CONFIG.engineIdleThrottleDecayMult + 0.005)
+      ? 'idle/coast'
+      : dm >= 0.995
+        ? 'full burn'
+        : (thrE < 0 ? 'retro burn' : 'active burn');
+    ctxEngLoad.textContent = `Load: ${loadPct}% (${label})`;
+  }
+
+}
+
+
+export {
+  toggleLogExpanded,
+  updateLogOverlayUI,
+  updateZoomUI,
+  updateCameraModeUI,
+  formatStamp,
+  addLog,
+  renderLog,
+  startNewGame,
+  continueNextSector,
+  togglePause,
+  showModal,
+  adjustPower,
+  setPowerExact,
+  cyclePower,
+  sendCrewTo,
+  flashNoComponents,
+  startRepair,
+  repairMostUrgent,
+  brewCoffee,
+  tuneComms,
+  showGameOverModal,
+  updateShieldLiveUI,
+  syncStationBarOffset,
+  syncUI
+};

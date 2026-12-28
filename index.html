@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+<title>SS Marigold — Spaceship Hangout & Crisis Loop</title>
+<link rel="icon" type="image/svg+xml" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 64 64'><defs><linearGradient id='h' x1='0' y1='0' x2='0' y2='1'><stop offset='0' stop-color='%23f7cc7f'/><stop offset='1' stop-color='%23c88a3b'/></linearGradient><linearGradient id='f' x1='0' y1='0' x2='1' y2='0'><stop offset='0' stop-color='%23ee6f57'/><stop offset='1' stop-color='%23ffd166'/></linearGradient></defs><circle cx='32' cy='32' r='30' fill='%230c0f16' stroke='%23363d4d' stroke-width='3'/><path d='M9 32 L18 25 L18 39 Z' fill='url(%23f)'/><circle cx='12' cy='32' r='3' fill='%23fff3c4'/><path d='M22 21 L18 13 L31 18 Z' fill='%234a6b78' stroke='%231e2533' stroke-width='2' stroke-linejoin='round'/><path d='M22 43 L18 51 L31 46 Z' fill='%234a6b78' stroke='%231e2533' stroke-width='2' stroke-linejoin='round'/><path d='M18 24 C22 18 39 17 51 27 C55 30 55 34 51 37 C39 47 22 46 18 40 Z' fill='url(%23h)' stroke='%231e2533' stroke-width='2.5' stroke-linejoin='round'/><rect x='17' y='25' width='5' height='14' rx='2' fill='%232e4752'/><circle cx='39' cy='32' r='7.5' fill='%2358c0ae' stroke='%231e2533' stroke-width='2.5'/><circle cx='36.5' cy='29.5' r='2.3' fill='%23e8fbf7'/><circle cx='28' cy='32' r='2.2' fill='%231e2533' opacity='0.35'/></svg>" />
+<link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <div class="app-shell">
+    <!-- TOP HUD -->
+    <header class="hud-bar">
+      <div class="meters-row">
+        <div class="meter">
+          <div class="meter-head"><span>Hull</span><span id="hullVal">100%</span></div>
+          <div class="meter-track"><div class="meter-fill" id="hullFill" style="width:100%; background:#58c0ae;"></div></div>
+        </div>
+        <div class="meter" title="Regenerating Shield Energy Buffer">
+          <div class="meter-head"><span>SHD</span><span id="shdVal">40/40</span></div>
+          <div class="meter-track"><div class="meter-fill" id="shdFill" style="width:100%; background:#6cb4ee;"></div></div>
+        </div>
+        <div class="meter">
+          <div class="meter-head"><span>Calm</span><span id="calmVal">85%</span></div>
+          <div class="meter-track"><div class="meter-fill" id="calmFill" style="width:85%; background:#f2b45a;"></div></div>
+        </div>
+        <span class="comp-chip" id="compChip" title="Repair Components consumed per room patch">🔧 <span id="compVal">8</span></span>
+        <span class="temp-chip" id="tempChip">22°C</span>
+      </div>
+
+      <div class="hud-actions">
+        <div class="zoom-group" role="group" aria-label="Zoom controls">
+          <button class="zoom-btn" id="zoomOutBtn" title="Zoom out (−)">−</button>
+          <button class="zoom-btn readout" id="zoomResetBtn" title="Reset zoom (0)">200%</button>
+          <button class="zoom-btn" id="zoomInBtn" title="Zoom in (+)">+</button>
+        </div>
+        <button class="icon-btn" id="audioBtn" title="Toggle synthesized audio (M)">🔇 Sound Off</button>
+        <button class="icon-btn" id="pauseBtn" title="Pause / Resume (P)">⏸ Pause</button>
+        <button class="icon-btn" id="restartTopBtn" title="Restart run">↺ Reset</button>
+      </div>
+    </header>
+
+    <!-- MAIN CANVAS VIEWPORT -->
+    <main class="viewport-wrap" id="viewportWrap">
+      <canvas id="gameCanvas" aria-label="SS Marigold spaceship cutaway"></canvas>
+      <button class="map-clear-wp-btn" id="mapClearWpBtn" type="button" title="Clear active navigation waypoint">✕ Clear WP</button>
+      <button class="map-close-btn" id="mapCloseBtn" type="button" title="Close Voyage Map and return to ship view">✕ Close Map</button>
+
+      <!-- START / TRANSITION / END OVERLAY -->
+      <div class="overlay" id="overlay">
+        <div class="modal-card" id="modalCard">
+          <div class="modal-kicker" id="modalKicker">Deep Rim Courier · Solo Hangout</div>
+          <h1 class="modal-title" id="modalTitle">SS Marigold</h1>
+          <p class="modal-body" id="modalBody">
+            Walk to any room on the ship and tap <strong>Station</strong> to interact with its systems.
+          </p>
+          <div class="stats-grid" id="modalStats" style="display:none;">
+            <div class="stat-box"><div class="stat-val" id="statSectors">0</div><div class="stat-lbl">Progress %</div></div>
+            <div class="stat-box"><div class="stat-val" id="statRepairs">0</div><div class="stat-lbl">Patches</div></div>
+            <div class="stat-box"><div class="stat-val" id="statCoffees">0</div><div class="stat-lbl">Coffees</div></div>
+          </div>
+          <button class="primary-btn" id="modalPrimaryBtn">Launch Ship</button>
+        </div>
+      </div>
+      <!-- FLOATING COLLAPSIBLE SHIP LOG OVERLAY -->
+      <div class="log-overlay" id="logOverlay">
+        <button class="log-toggle-btn" id="logToggleBtn" type="button" aria-expanded="false" aria-controls="logPanelCard" title="Toggle Ship Log">
+          <span>Log</span>
+          <span class="log-unread-badge" id="logUnreadBadge">0</span>
+        </button>
+        <aside class="log-panel-card" id="logPanelCard" aria-label="Ship Log">
+          <div class="log-title">
+            <span>Ship Log</span>
+            <span style="display:inline-flex; align-items:center; gap:6px;">
+              <span id="logCount" style="font-variant-numeric:tabular-nums; color:var(--text-muted); font-weight:600;">0 entries</span>
+              <button class="log-close-btn" id="logCloseBtn" type="button" aria-label="Minimize Ship Log">×</button>
+            </span>
+          </div>
+          <div class="log-list" id="logList"></div>
+        </aside>
+      </div>
+
+      <!-- FLOATING STATION CONTEXT OVERLAY (opens only when stationed) -->
+      <div class="station-overlay" id="stationOverlay" role="region" aria-label="Station Console">
+        <div class="context-console" id="contextConsole">
+          <!-- WALKING -->
+          <div class="ctx-pane" id="pane-walking">
+            <div class="ctx-walking" id="walkingText">Walking…</div>
+          </div>
+
+          <!-- REACTOR: Full Power Distribution Console -->
+          <div class="ctx-pane" id="pane-reactor">
+            <div class="deck-header" style="margin-bottom:2px;">
+              <div class="pool-meter">
+                <span>Power Reserve</span>
+                <span class="pool-pips" id="poolPips"></span>
+                <span id="poolText" style="color:var(--text-main); font-variant-numeric:tabular-nums;">5 / 6</span>
+              </div>
+            </div>
+            <div class="sys-grid">
+              <div class="sys-card" id="card-reactor" data-sys="reactor">
+                <div class="sys-top">
+                  <div class="sys-name">Reactor</div>
+                  <span class="sys-status" id="status-reactor">Nominal</span>
+                </div>
+                <button class="overcharge-btn" id="overchargeToggleBtn" type="button" aria-pressed="false" title="Boost ship power output by +50% (6 → 9 pips) at 3× Reactor maintenance decay rate">⚡ Overcharge: OFF</button>
+              </div>
+
+              <div class="sys-card" id="card-shields" data-sys="shields">
+                <div class="sys-top">
+                  <div class="sys-name">Shields</div>
+                  <span class="sys-status" id="status-shields">Nominal</span>
+                </div>
+                <div class="pip-controls">
+                  <button class="step-btn" data-delta="-1" data-sys="shields" aria-label="Decrease Shields power">−</button>
+                  <div class="sys-pips" id="pips-shields"></div>
+                  <button class="step-btn" data-delta="1" data-sys="shields" aria-label="Increase Shields power">+</button>
+                </div>
+              </div>
+
+              <div class="sys-card" id="card-engines" data-sys="engines">
+                <div class="sys-top">
+                  <div class="sys-name">Engines</div>
+                  <span class="sys-status" id="status-engines">Nominal</span>
+                </div>
+                <div class="pip-controls">
+                  <button class="step-btn" data-delta="-1" data-sys="engines" aria-label="Decrease Engines power">−</button>
+                  <div class="sys-pips" id="pips-engines"></div>
+                  <button class="step-btn" data-delta="1" data-sys="engines" aria-label="Increase Engines power">+</button>
+                </div>
+              </div>
+
+              <div class="sys-card" id="card-sensors" data-sys="sensors">
+                <div class="sys-top">
+                  <div class="sys-name">Sensors</div>
+                  <span class="sys-status" id="status-sensors">Proximity</span>
+                </div>
+                <div class="pip-controls">
+                  <button class="step-btn" data-delta="-1" data-sys="sensors" aria-label="Decrease Sensors power">−</button>
+                  <div class="sys-pips" id="pips-sensors"></div>
+                  <button class="step-btn" data-delta="1" data-sys="sensors" aria-label="Increase Sensors power">+</button>
+                </div>
+              </div>
+
+              <div class="sys-card" id="card-weapons" data-sys="weapons">
+                <div class="sys-top">
+                  <div class="sys-name">Weapons</div>
+                  <span class="sys-status" id="status-weapons">Nominal</span>
+                </div>
+                <div class="pip-controls">
+                  <button class="step-btn" data-delta="-1" data-sys="weapons" aria-label="Decrease Weapons power">−</button>
+                  <div class="sys-pips" id="pips-weapons"></div>
+                  <button class="step-btn" data-delta="1" data-sys="weapons" aria-label="Increase Weapons power">+</button>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- NAVIGATION: Voyage & Helm Console -->
+          <div class="ctx-pane active" id="pane-nav" style="gap:6px;">
+            <div class="helm-deck-grid">
+              <!-- LEFT: Vertical Ship Throttle Quadrant -->
+              <div class="throttle-quad-card" id="throttleBar">
+                <div class="helm-ctrl-head">
+                  <span>Throttle</span>
+                  <span class="ctrl-val" id="throttleVal">0%</span>
+                </div>
+                <div class="throttle-quad-body">
+                  <div class="throttle-lever-wrap" id="throttleLeverWrap" role="slider" aria-label="Ship throttle vertical lever (-100% down to +100% up)" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="0" title="Drag UP for forward thrust, DOWN for reverse · Snaps to 0% near center · Double-click to zero">
+                    <svg class="throttle-lever-svg" viewBox="0 0 80 124" aria-hidden="true">
+                      <!-- Quadrant housing -->
+                      <rect x="20" y="6" width="40" height="112" rx="10" fill="#121824" stroke="rgba(242,180,90,0.28)" stroke-width="1.5"/>
+                      <!-- Recessed vertical slot -->
+                      <rect x="35" y="14" width="10" height="96" rx="5" fill="#080b12" stroke="rgba(255,255,255,0.10)" stroke-width="1"/>
+                      <!-- Scale ticks -->
+                      <line x1="23" y1="18" x2="32" y2="18" stroke="rgba(88,192,174,0.75)" stroke-width="2"/>
+                      <line x1="48" y1="18" x2="57" y2="18" stroke="rgba(88,192,174,0.75)" stroke-width="2"/>
+                      <line x1="25" y1="40" x2="32" y2="40" stroke="rgba(243,233,216,0.38)" stroke-width="1.4"/>
+                      <line x1="48" y1="40" x2="55" y2="40" stroke="rgba(243,233,216,0.38)" stroke-width="1.4"/>
+                      <!-- Center amber detent notch (0%) -->
+                      <line x1="21" y1="62" x2="33" y2="62" stroke="#f2b45a" stroke-width="2.2"/>
+                      <line x1="47" y1="62" x2="59" y2="62" stroke="#f2b45a" stroke-width="2.2"/>
+                      <line x1="25" y1="84" x2="32" y2="84" stroke="rgba(243,233,216,0.38)" stroke-width="1.4"/>
+                      <line x1="48" y1="84" x2="55" y2="84" stroke="rgba(243,233,216,0.38)" stroke-width="1.4"/>
+                      <line x1="23" y1="106" x2="32" y2="106" stroke="rgba(238,111,87,0.75)" stroke-width="2"/>
+                      <line x1="48" y1="106" x2="57" y2="106" stroke="rgba(238,111,87,0.75)" stroke-width="2"/>
+                      <!-- Live thrust fill -->
+                      <rect id="throttleFillRect" x="37" y="62" width="6" height="0" rx="3" fill="#58c0ae"/>
+                      <!-- Sliding T-bar lever handle -->
+                      <g id="throttleHandleGroup" transform="translate(0, 62)">
+                        <rect x="8" y="-8" width="64" height="16" rx="5" fill="#2c3548" stroke="#f2b45a" stroke-width="1.8"/>
+                        <rect x="16" y="-4" width="48" height="8" rx="3" fill="#d49b54"/>
+                        <line x1="24" y1="0" x2="56" y2="0" stroke="rgba(17,21,29,0.55)" stroke-width="1.5"/>
+                        <circle id="throttleHandleDot" cx="40" cy="0" r="2.8" fill="#ffeec8"/>
+                      </g>
+                    </svg>
+                  </div>
+                  <div class="throttle-quad-presets" role="group" aria-label="Throttle presets">
+                    <button class="throttle-preset" type="button" data-throttle="100">+100%</button>
+                    <button class="throttle-preset" type="button" data-throttle="50">+50%</button>
+                    <button class="throttle-preset active" type="button" data-throttle="0">0%</button>
+                    <button class="throttle-preset" type="button" data-throttle="-50">-50%</button>
+                    <button class="throttle-preset" type="button" data-throttle="-100">-100%</button>
+                  </div>
+                </div>
+              </div>
+
+              <!-- CENTER: Curved Steering Wheel Arc -->
+              <div class="wheel-arc-card" id="helmBar">
+                <div class="helm-ctrl-head">
+                  <span>Helm Wheel</span>
+                  <span class="ctrl-val" id="helmVal">0°/s</span>
+                </div>
+                <div class="helm-wheel-arc-wrap" id="helmWheelArcWrap" role="slider" aria-label="Helm curved steering wheel (-100% port left to +100% starboard right)" aria-valuemin="-100" aria-valuemax="100" aria-valuenow="0" tabindex="0" title="Drag left (Port) or right (Starboard) along wheel rim · Snaps to 0° apex · Double-click to center">
+                  <svg class="helm-wheel-arc-svg" viewBox="0 0 210 108" aria-hidden="true">
+                    <!-- Radiating wheel spokes (rotate smoothly around hub below rim) -->
+                    <g id="helmWheelSpokes" transform="rotate(0 105 128)">
+                      <line x1="105" y1="128" x2="105" y2="26" stroke="#8a6234" stroke-width="4" stroke-linecap="round"/>
+                      <line x1="105" y1="128" x2="48" y2="45" stroke="#6f4f2a" stroke-width="3.2" stroke-linecap="round"/>
+                      <line x1="105" y1="128" x2="162" y2="45" stroke="#6f4f2a" stroke-width="3.2" stroke-linecap="round"/>
+                      <line x1="105" y1="128" x2="18" y2="78" stroke="#5c4223" stroke-width="2.6" stroke-linecap="round"/>
+                      <line x1="105" y1="128" x2="192" y2="78" stroke="#5c4223" stroke-width="2.6" stroke-linecap="round"/>
+                      <circle cx="105" cy="128" r="16" fill="#2c3548" stroke="#d49b54" stroke-width="2"/>
+                    </g>
+                    <!-- Curved wooden/brass top rim -->
+                    <path d="M 27 72 A 96 96 0 0 1 183 72" fill="none" stroke="#1b2230" stroke-width="17" stroke-linecap="round"/>
+                    <path d="M 27 72 A 96 96 0 0 1 183 72" fill="none" stroke="#8d6230" stroke-width="11" stroke-linecap="round"/>
+                    <path d="M 27 72 A 96 96 0 0 1 183 72" fill="none" stroke="rgba(242,180,90,0.52)" stroke-width="2" stroke-linecap="round"/>
+                    <!-- Outer tick marks -->
+                    <line x1="105" y1="16" x2="105" y2="26" stroke="#f2b45a" stroke-width="2.4" stroke-linecap="round"/>
+                    <line x1="65" y1="25" x2="70" y2="34" stroke="rgba(243,233,216,0.45)" stroke-width="1.5"/>
+                    <line x1="145" y1="25" x2="140" y2="34" stroke="rgba(243,233,216,0.45)" stroke-width="1.5"/>
+                    <!-- Labels -->
+                    <text x="16" y="92" fill="rgba(243,233,216,0.55)" font-size="9" font-weight="700" text-anchor="middle">PORT</text>
+                    <text x="194" y="92" fill="rgba(243,233,216,0.55)" font-size="9" font-weight="700" text-anchor="middle">STBD</text>
+                    <!-- Live sliding grip knob on rim -->
+                    <g id="helmGripDot" transform="translate(105, 32)">
+                      <circle cx="0" cy="0" r="10.5" fill="#7af5e2" stroke="#111722" stroke-width="2.8"/>
+                      <circle cx="0" cy="0" r="4" fill="#f2b45a"/>
+                    </g>
+                  </svg>
+                </div>
+                <div class="helm-wheel-foot">
+                  <span id="navHeadingPill" class="ctx-pill" style="padding:2px 7px; font-size:10px;">HDG 000°</span>
+                  <button class="helm-center-btn active" id="helmCenterBtn" type="button" title="Snap helm steering to 0° neutral">0° Ctr</button>
+                </div>
+              </div>
+
+              <!-- RIGHT: Route, Brake, Map & Readouts -->
+              <div class="helm-info-col">
+                <div class="nav-route-row" id="navRouteRow" style="margin:0;">
+                  <span class="nav-route-lbl" id="navRouteText">Route: No waypoint</span>
+                  <span class="nav-route-meta muted" id="navRouteMeta">Open Map</span>
+                </div>
+                <div class="nav-actions-group">
+                  <button class="nav-brake-btn" id="navBrakeBtn" type="button" title="Hold to damp 2D momentum in any heading (B) · 75% of reverse thrust">■ Brake</button>
+                  <button class="nav-map-btn" id="navMapBtn" type="button" style="padding:5px 11px; font-size:11px;">🗺 Map</button>
+                </div>
+                <div class="ctx-stats-row" style="gap:4px;">
+                  <span class="ctx-pill" id="navProgPill" style="padding:2px 6px; font-size:10px;">WP —</span>
+                  <span class="ctx-pill" id="navSpeedPill" style="padding:2px 6px; font-size:10px;">0.00x / 1.55x</span>
+                  <span class="ctx-pill" id="navStatePill" style="padding:2px 6px; font-size:10px;">STOPPED</span>
+                  <span class="ctx-pill" id="navEtaPill" style="padding:2px 6px; font-size:10px; display:none;"></span>
+                  <span class="ctx-pill" id="navBeltPill" style="padding:2px 6px; font-size:10px;">Clear Space</span>
+                </div>
+                <div class="nav-kbd-hint" style="margin:0; font-size:9.5px; opacity:0.75;">W/S Throttle · A/D Wheel · B Brake</div>
+              </div>
+            </div>
+          </div>
+
+          <!-- SHIELDS: Focused Shields Console -->
+          <div class="ctx-pane" id="pane-shields">
+            <div class="ctx-row">
+              <div class="ctx-head-left">
+                <span class="sys-status" id="ctxStatus-shields">Nominal</span>
+                <span class="ctx-power-badge" id="ctxPwrBadge-shields" title="Shields power allocation"><span class="ctx-power-dots" id="ctxPwrDots-shields"></span><span id="ctxPwrTxt-shields">2 / 3</span></span>
+              </div>
+              <button class="repair-btn" id="ctxRepair-shields" data-sys="shields" style="width:auto; padding:6px 14px;">Patch Now [R]</button>
+            </div>
+            <div class="maint-row">
+              <span>Maint</span>
+              <div class="maint-track"><div class="maint-fill" id="ctxMaintFill-shields" style="width:100%; background:#58c0ae;"></div></div>
+              <span id="ctxMaintVal-shields">100%</span>
+            </div>
+            <div class="shield-controls-row">
+              <div class="shield-wheel-wrap" id="shieldWheelWrap" title="Drag ring to aim 360° shield bias · Click center dot for Neutral">
+                <canvas class="shield-wheel-canvas" id="shieldWheelCanvas" width="184" height="184"></canvas>
+              </div>
+              <div class="shield-right-col">
+                <div class="bias-bar">
+                  <div class="bias-group" role="group" aria-label="Directional Shield Bias">
+                    <span class="bias-lbl">Bias</span>
+                    <button class="bias-btn active" type="button" data-bias="neutral">Neutral</button>
+                    <button class="bias-btn" type="button" data-bias="fore">Fore</button>
+                    <button class="bias-btn" type="button" data-bias="port">Port</button>
+                    <button class="bias-btn" type="button" data-bias="aft">Aft</button>
+                    <button class="bias-btn" type="button" data-bias="starboard">Starboard</button>
+                  </div>
+                  <span class="bias-note" id="biasNote">Neutral (100% all)</span>
+                </div>
+                <div class="ctx-stats-row" id="ctxShieldReadout">
+                  <span class="ctx-pill block" id="ctxShdHp">Shield: 40 / 40 HP</span>
+                  <span class="ctx-pill" id="ctxShdRegen">Regen: +6.0/s</span>
+                  <span class="ctx-pill" id="ctxShdLvl">Level 2</span>
+                  <span class="ctx-pill" id="ctxShdWear">Wear: 50% (full)</span>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <!-- ENGINES: Focused Engines Console -->
+          <div class="ctx-pane" id="pane-engines">
+            <div class="ctx-row">
+              <div class="ctx-head-left">
+                <span class="sys-status" id="ctxStatus-engines">Nominal</span>
+                <span class="ctx-power-badge" id="ctxPwrBadge-engines" title="Engines power allocation"><span class="ctx-power-dots" id="ctxPwrDots-engines"></span><span id="ctxPwrTxt-engines">2 / 3</span></span>
+              </div>
+              <button class="repair-btn" id="ctxRepair-engines" data-sys="engines" style="width:auto; padding:6px 14px;">Patch Now [R]</button>
+            </div>
+            <div class="maint-row">
+              <span>Maint</span>
+              <div class="maint-track"><div class="maint-fill" id="ctxMaintFill-engines" style="width:100%; background:#58c0ae;"></div></div>
+              <span id="ctxMaintVal-engines">100%</span>
+            </div>
+            <div class="ctx-stats-row">
+              <span class="ctx-pill" id="ctxEngSpeed">Thrust: STOP (0 pips)</span>
+              <span class="ctx-pill" id="ctxEngEta">ETA: HOLDING</span>
+              <span class="ctx-pill" id="ctxEngLoad">Load: 10% (idle/coast)</span>
+            </div>
+            <div class="ctx-sub">Standing here halts wear and gently restores maintenance. Power pips are adjusted in <strong>Reactor</strong>.</div>
+          </div>
+
+          <!-- SENSORS: Focused Sensors Console -->
+          <div class="ctx-pane" id="pane-sensors">
+            <div class="ctx-row">
+              <div class="ctx-head-left">
+                <span class="sys-status" id="ctxStatus-sensors">Proximity</span>
+                <span class="ctx-power-badge" id="ctxPwrBadge-sensors" title="Sensors power allocation"><span class="ctx-power-dots" id="ctxPwrDots-sensors"></span><span id="ctxPwrTxt-sensors">1 / 2</span></span>
+              </div>
+              <button class="repair-btn" id="ctxRepair-sensors" data-sys="sensors" style="width:auto; padding:6px 14px;">Patch Now [R]</button>
+            </div>
+            <div class="maint-row">
+              <span>Maint</span>
+              <div class="maint-track"><div class="maint-fill" id="ctxMaintFill-sensors" style="width:100%; background:#58c0ae;"></div></div>
+              <span id="ctxMaintVal-sensors">100%</span>
+            </div>
+            <div class="sensor-tier-legend" id="sensorTierLegend" aria-label="Sensor power level effects">
+              <div class="sensor-tier-item" id="sensTier-0"><strong>0 / Glitch</strong><span>Blind — no warnings (glitch adds phantoms)</span></div>
+              <div class="sensor-tier-item" id="sensTier-1"><strong>1 Pip</strong><span>Proximity — nearby asteroid &amp; belt ring alerts</span></div>
+              <div class="sensor-tier-item" id="sensTier-2"><strong>2 Pips</strong><span>Predictive — forward collision &amp; dmg warnings</span></div>
+            </div>
+          </div>
+
+          <!-- WEAPONS: Dorsal Turret Console -->
+          <div class="ctx-pane" id="pane-weapons">
+            <div class="ctx-row">
+              <div class="ctx-head-left">
+                <span class="sys-status" id="ctxStatus-weapons">Nominal</span>
+                <span class="ctx-power-badge" id="ctxPwrBadge-weapons" title="Weapons power allocation"><span class="ctx-power-dots" id="ctxPwrDots-weapons"></span><span id="ctxPwrTxt-weapons">1 / 3</span></span>
+              </div>
+              <button class="repair-btn" id="ctxRepair-weapons" data-sys="weapons" style="width:auto; padding:6px 14px;">Patch Now [R]</button>
+            </div>
+            <div class="maint-row">
+              <span>Maint</span>
+              <div class="maint-track"><div class="maint-fill" id="ctxMaintFill-weapons" style="width:100%; background:#58c0ae;"></div></div>
+              <span id="ctxMaintVal-weapons">100%</span>
+            </div>
+            <div class="weapons-grid">
+              <div class="weapon-heat-card">
+                <div class="weapon-heat-head">
+                  <span>Barrel Heat</span>
+                  <span id="weaponHeatVal" style="color:var(--text-main); font-variant-numeric:tabular-nums;">0%</span>
+                </div>
+                <div class="weapon-heat-track"><div class="weapon-heat-fill" id="weaponHeatFill"></div></div>
+                <div class="weapon-heat-sub" id="weaponRateTxt">1.4 shots/s · Safe (No Overheat)</div>
+              </div>
+              <div class="weapon-aim-card">
+                <div class="weapon-heat-head">
+                  <span>Turret Aim [A/D]</span>
+                  <span id="weaponAimVal" style="color:var(--text-main); font-variant-numeric:tabular-nums;">000°</span>
+                </div>
+                <div class="weapon-aim-row">
+                  <input class="weapon-aim-slider" id="weaponAimSlider" type="range" min="0" max="359" value="0" aria-label="Turret aim angle">
+                </div>
+                <div class="weapon-heat-sub">Hold <strong>Space</strong> to fire · <strong>A/D</strong> to rotate</div>
+              </div>
+              <button class="weapon-fire-btn" id="weaponFireBtn" type="button">Fire [Space]</button>
+            </div>
+          </div>
+
+          <!-- GALLEY: Crew Lounge Console -->
+          <div class="ctx-pane" id="pane-galley">
+            <div class="ctx-row">
+              <div>
+                <div class="ctx-sub">Take a quiet breather—brew fresh coffee for Calm or tune deep-rim comms.</div>
+              </div>
+              <div class="hangout-btns">
+                <button class="cozy-btn" id="coffeeBtn" title="Brew coffee for +18 Calm (C)">☕ Brew Coffee <kbd>C</kbd></button>
+                <button class="cozy-btn comms" id="commsBtn" title="Tune comms for log flavor + calm boost (T)">📡 Tune Comms <kbd>T</kbd></button>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- BOTTOM STATION GATEWAY BAR -->
+      <div class="station-bar" id="stationBar">
+        <button class="station-toggle-btn" id="stationToggleBtn" type="button"><span id="stationToggleLabel">Station at Helm</span><kbd class="station-kbd" aria-hidden="true">E</kbd></button>
+      </div>
+    </main>
+
+
+  </div>
+
+<script type="module" src="src/main.js"></script>
+</body>
+</html>
