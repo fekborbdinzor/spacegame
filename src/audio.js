@@ -198,6 +198,32 @@ const AudioEngine = {
     setTimeout(() => this.playTone(420, 0.14, 'sawtooth', 0.07, 360), 140);
   },
 
+  // Snappy sci-fi sidearm pew for the player Pulse Blaster
+  playBlaster() {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const pitchJitter = 0.94 + Math.random() * 0.12;
+    const osc = this.ctx.createOscillator();
+    const osc2 = this.ctx.createOscillator();
+    const g = this.ctx.createGain();
+    osc.type = 'triangle';
+    osc2.type = 'sine';
+    osc.frequency.setValueAtTime(980 * pitchJitter, now);
+    osc.frequency.exponentialRampToValueAtTime(195 * pitchJitter, now + 0.095);
+    osc2.frequency.setValueAtTime(1420 * pitchJitter, now);
+    osc2.frequency.exponentialRampToValueAtTime(320 * pitchJitter, now + 0.065);
+    g.gain.setValueAtTime(0.001, now);
+    g.gain.linearRampToValueAtTime(0.11, now + 0.006);
+    g.gain.exponentialRampToValueAtTime(0.001, now + 0.10);
+    osc.connect(g);
+    osc2.connect(g);
+    g.connect(this.master);
+    osc.start(now);
+    osc2.start(now);
+    osc.stop(now + 0.11);
+    osc2.stop(now + 0.11);
+  },
+
   // Distinct urgent bridge red-alert klaxon for system emergency faults (SURGE / OFFLINE / STALL / GLITCH)
   playSystemEmergencyAlarm() {
     if (!this.ctx || !this.enabled) return;

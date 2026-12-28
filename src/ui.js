@@ -3,7 +3,7 @@ import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys } from './state.js';
-import { findRoomContainingNorm, getPropById, getNearbyInteractable, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
+import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
@@ -553,7 +553,8 @@ function syncUI() {
     ui.stationOverlay.classList.toggle('weapons-mode', inWeaponsStation);
   }
   if (canvas) {
-    canvas.style.cursor = (inWeaponsStation && !state.mapMode && getEffectiveWeaponPower() > 0) ? 'crosshair' : '';
+    const showTurretCrosshair = inWeaponsStation && !state.mapMode && getEffectiveWeaponPower() > 0;
+    canvas.style.cursor = (showTurretCrosshair || isBlasterActiveOnDeck()) ? 'crosshair' : '';
   }
   updateLogOverlayUI();
 

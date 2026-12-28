@@ -3,9 +3,9 @@ import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TU
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
-import { initStars, update } from './physics.js';
+import { initStars, update, fireBlasterBolt } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
@@ -473,6 +473,20 @@ canvas.addEventListener('pointerdown', (e) => {
     syncUI();
     return;
   }
+  if (isBlasterActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.unlock();
+    state.crew.aimClientX = e.clientX;
+    state.crew.aimClientY = e.clientY;
+    const pt = screenToWorld(e.clientX, e.clientY);
+    const crewPx = lastShipGeom.sx + lastShipGeom.shipW * state.crew.x;
+    const crewPy = lastShipGeom.sy + lastShipGeom.shipH * state.crew.y;
+    if (Math.hypot(pt.x - crewPx, pt.y - crewPy) > 2) {
+      state.crew.facingRad = Math.atan2(pt.y - crewPy, pt.x - crewPx);
+    }
+    state.blasterFireHeld = true;
+    fireBlasterBolt();
+    return;
+  }
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
 
@@ -499,6 +513,11 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
+  if (isBlasterActiveOnDeck() && e.pointerType !== 'touch') {
+    state.crew.aimClientX = e.clientX;
+    state.crew.aimClientY = e.clientY;
+    if (state.blasterFireHeld) return;
+  }
   if (isWeaponsStationed() && !state.mapMode && e.pointerType !== 'touch') {
     const distMoved = (lastAimClientX === null || lastAimClientY === null)
       ? Infinity
@@ -573,11 +592,11 @@ function endCanvasPointer(e, isCancel) {
   // Click-to-walk On Deck retired so left-click is free for player weapon/tool actions.
 }
 
-canvas.addEventListener('pointerup', (e) => endCanvasPointer(e, false));
-canvas.addEventListener('pointercancel', (e) => endCanvasPointer(e, true));
+canvas.addEventListener('pointerup', (e) => { if (state) state.blasterFireHeld = false; endCanvasPointer(e, false); });
+canvas.addEventListener('pointercancel', (e) => { if (state) state.blasterFireHeld = false; endCanvasPointer(e, true); });
 
 
-window.addEventListener('blur', () => { clearHeldKeys(); if (state) state.weaponFireHeld = false; });
+window.addEventListener('blur', () => { clearHeldKeys(); if (state) { state.weaponFireHeld = false; state.blasterFireHeld = false; } });
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearHeldKeys();
 });

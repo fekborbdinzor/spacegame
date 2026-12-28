@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, Z
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys } from './state.js';
-import { isWalkableCrewNorm, findRoomContainingNorm, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isBoltPassableNorm, isBlasterActiveOnDeck, findRoomContainingNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 
@@ -1239,7 +1239,9 @@ function update(dt) {
   const startCrewY = c.y;
 
   if (hasManualInput) {
-    c.facingRad = Math.atan2(mwY * walkAspect, mwX);
+    if (!isBlasterActiveOnDeck()) {
+      c.facingRad = Math.atan2(mwY * walkAspect, mwX);
+    }
     if (state.crewPath && state.crewPath.length > 0) state.crewPath.length = 0;
     const uLen = Math.hypot(mwX, mwY * walkAspect);
     const stepDist = speedNorm * dt;
@@ -1327,11 +1329,85 @@ function update(dt) {
     }
   }
 
-  if (!hasManualInput && movedThisFrame) {
+  // Decay Pulse Blaster recoil/flash/cooldown
+  if (state.blasterCooldown > 0) state.blasterCooldown = Math.max(0, state.blasterCooldown - dt);
+  if (state.blasterRecoil > 0) state.blasterRecoil = Math.max(0, state.blasterRecoil - dt * 9.5);
+  if (state.blasterFlash > 0) state.blasterFlash = Math.max(0, state.blasterFlash - dt * 14.0);
+
+  // When stationed at a console, turn the crewmate cleanly to face it
+  if (state.stationed && state.stationPropId) {
+    const sp = getPropById(state.stationPropId);
+    if (sp) {
+      const r = getPropNormRect(sp);
+      const pcx = (r.x0 + r.x1) * 0.5;
+      const pcy = (r.y0 + r.y1) * 0.5;
+      const targetAng = Math.atan2((pcy - c.y) * walkAspect, pcx - c.x);
+      const diff = shortestAngleDiff(c.facingRad || 0, targetAng);
+      c.facingRad = (c.facingRad || 0) + diff * Math.min(1, dt * 14);
+    }
+    c.walkCycle = 0;
+  } else if (isBlasterActiveOnDeck() && c.aimClientX !== null && c.aimClientY !== null) {
+    // When holding Pulse Blaster On Deck, aim directly toward the mouse cursor
+    const pt = screenToWorld(c.aimClientX, c.aimClientY);
+    const crewPx = lastShipGeom.sx + lastShipGeom.shipW * c.x;
+    const crewPy = lastShipGeom.sy + lastShipGeom.shipH * c.y;
+    if (Math.hypot(pt.x - crewPx, pt.y - crewPy) > 2) {
+      c.facingRad = Math.atan2(pt.y - crewPy, pt.x - crewPx);
+    }
+  } else if (!hasManualInput && movedThisFrame) {
     const mdx = c.x - startCrewX;
     const mdy = (c.y - startCrewY) * walkAspect;
     if (Math.hypot(mdx, mdy) > 1e-5) {
       c.facingRad = Math.atan2(mdy, mdx);
+    }
+  }
+
+  // Smooth walking leg/arm cycle (zero position drift!)
+  if (movedThisFrame && !state.stationed) {
+    c.walkCycle = (Number(c.walkCycle) || 0) + dt * 13.5;
+  } else {
+    c.walkCycle = 0;
+  }
+
+  // Rapid fire while holding left-click with Pulse Blaster equipped On Deck
+  if (isBlasterActiveOnDeck() && state.blasterFireHeld && state.blasterCooldown <= 0) {
+    fireBlasterBolt();
+  }
+
+  // Update ship-local Pulse Blaster bolts (pass through rooms & open doors, spark on walls/closed doors/consoles)
+  if (Array.isArray(state.blasterBolts) && state.blasterBolts.length > 0) {
+    const boltSpd = 1.55; // shipW units/sec
+    const sw = Math.max(1, lastShipGeom.shipW || 780);
+    const sh = Math.max(1, lastShipGeom.shipH || 355);
+    for (let i = state.blasterBolts.length - 1; i >= 0; i--) {
+      const b = state.blasterBolts[i];
+      b.life -= dt;
+      if (b.life <= 0) {
+        state.blasterBolts.splice(i, 1);
+        continue;
+      }
+      const steps = 3;
+      let hit = false;
+      for (let s = 0; s < steps; s++) {
+        const subDt = dt / steps;
+        const nx = b.nx + b.vx * boltSpd * subDt;
+        const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
+        if (!isBoltPassableNorm(nx, ny)) {
+          // Spawn crisp teal impact sparks in ship-local screen space
+          const hx = lastShipGeom.sx + b.nx * sw;
+          const hy = lastShipGeom.sy + b.ny * sh;
+          for (let k = 0; k < 6; k++) {
+            const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * 1.4;
+            const spd = 40 + Math.random() * 90;
+            spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.14, 1.8 + Math.random() * 1.4, k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+          }
+          hit = true;
+          break;
+        }
+        b.nx = nx;
+        b.ny = ny;
+      }
+      if (hit) state.blasterBolts.splice(i, 1);
     }
   }
 
@@ -1426,7 +1502,40 @@ function update(dt) {
 }
 
 
+function fireBlasterBolt() {
+  if (!state || !isBlasterActiveOnDeck()) return false;
+  if (state.blasterCooldown > 0) return false;
+  const c = state.crew;
+  const sw = Math.max(1, lastShipGeom.shipW || 780);
+  const sh = Math.max(1, lastShipGeom.shipH || 355);
+  const ang = Number(c.facingRad) || 0;
+  const cosA = Math.cos(ang);
+  const sinA = Math.sin(ang);
+  // Match rendered muzzle offset in drawCrewmate() (scale 1.22, local tip 17.0, 8.9)
+  const scale = 1.22;
+  const lx = 17.0 * scale;
+  const ly = 8.9 * scale;
+  const mx = c.x + (cosA * lx - sinA * ly) / sw;
+  const my = c.y + (sinA * lx + cosA * ly) / sh;
+  if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+  state.blasterBolts.push({
+    nx: mx,
+    ny: my,
+    vx: cosA,
+    vy: sinA,
+    ang,
+    life: 1.15,
+    maxLife: 1.15
+  });
+  state.blasterCooldown = 0.18;
+  state.blasterRecoil = 1.0;
+  state.blasterFlash = 1.0;
+  AudioEngine.playBlaster();
+  return true;
+}
+
 export {
+  fireBlasterBolt,
   spawnParticles,
   initStars,
   computeAsteroidWorldPath,

@@ -1713,6 +1713,38 @@ function render() {
   // Draw top-down crewmate walking / interacting
   drawCrewmate(sx, sy, shipW, shipH);
 
+  // Draw ship-local Pulse Blaster bolts inside cutaway frame
+  if (Array.isArray(state.blasterBolts) && state.blasterBolts.length > 0) {
+    ctx.save();
+    for (let i = 0; i < state.blasterBolts.length; i++) {
+      const b = state.blasterBolts[i];
+      const bx = sx + b.nx * shipW;
+      const by = sy + b.ny * shipH;
+      const len = 14;
+      const tx = bx - Math.cos(b.ang) * len;
+      const ty = by - Math.sin(b.ang) * len;
+      const alpha = Math.max(0.2, Math.min(1, b.life / 0.2));
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = `rgba(88, 192, 174, ${(0.55 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 6.2;
+      ctx.beginPath();
+      ctx.moveTo(tx, ty);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.strokeStyle = `rgba(210, 255, 248, ${(0.95 * alpha).toFixed(3)})`;
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.moveTo(tx + Math.cos(b.ang) * 4, ty + Math.sin(b.ang) * 4);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+      ctx.fillStyle = `rgba(255, 252, 232, ${alpha.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(bx, by, 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    ctx.restore();
+  }
+
   // Smoothly seal hull with exterior plating when zoomed out (zoom <= exteriorViewThreshold)
   const extBlend = getExteriorBlend();
   if (extBlend > 0.01) {
@@ -2657,10 +2689,21 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   };
   ctx.save();
   ctx.translate(cx, cy);
+  ctx.scale(1.22, 1.22);
+
+  const wc = Number(state.crew.walkCycle) || 0;
+  const isWalkingAnim = wc > 0.001 && !state.stationed;
+  const isOperating = !!(state.stationed && state.stationPropId);
+  const stride = isWalkingAnim ? Math.sin(wc) : 0;
+  const nowSec = performance.now() * 0.001;
+  const typeL = isOperating ? Math.sin(nowSec * 9.0) * 1.1 : 0;
+  const typeR = isOperating ? Math.sin(nowSec * 9.0 + 2.1) * 1.1 : 0;
+  const recoil = Math.max(0, Number(state.blasterRecoil) || 0);
+  const flash = Math.max(0, Number(state.blasterFlash) || 0);
 
   // Subtle amber locator ring + soft overhead contact shadow (unrotated)
-  ctx.strokeStyle = 'rgba(242, 180, 90, 0.34)';
-  ctx.lineWidth = 1.1;
+  ctx.strokeStyle = isOperating ? 'rgba(88, 192, 174, 0.45)' : 'rgba(242, 180, 90, 0.36)';
+  ctx.lineWidth = 1.05;
   ctx.beginPath();
   ctx.arc(0, 0, 12.6, 0, Math.PI * 2);
   ctx.stroke();
@@ -2675,6 +2718,24 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   const outline = '#141922';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
+
+  // Subtle alternating boot toes peeking out beneath shoulders while walking
+  if (isWalkingAnim) {
+    ctx.fillStyle = '#262f40';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.05;
+    roundedRect(-2.0 + stride * 3.4, -7.8, 5.4, 3.6, 1.6);
+    ctx.fill();
+    ctx.stroke();
+    roundedRect(-2.0 - stride * 3.4, 4.2, 5.4, 3.6, 1.6);
+    ctx.fill();
+    ctx.stroke();
+  }
+
+  // Slight upper-body twist when walking (helmet stays crisp & centered!)
+  const torsoTwist = isWalkingAnim ? stride * 0.08 : 0;
+  ctx.save();
+  ctx.rotate(torsoTwist);
 
   // Twin-cylinder life-support / O2 backpack peeking off the back (-X)
   ctx.fillStyle = '#3f4e66';
@@ -2693,29 +2754,48 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.fillRect(-9.2, -4.4, 1.6, 2.0);
   ctx.fillRect(-9.2, 2.4, 1.6, 2.0);
 
-  // Forearms & gloved hands reaching slightly forward (+X)
+  // Forearms & gloved hands (walk stride, station operating pose, or holding equipped item)
   const equippedItem = getEquippedItem();
-  const holdingProp = state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem;
-  const reachRight = holdingProp ? 2.2 : 0;
+  const holdingProp = !isOperating && (state.crew.state === 'repair' || state.crew.state === 'sip' || !!equippedItem);
+  const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
+  const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
+  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
+
   ctx.fillStyle = '#e3a246';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.25;
-  roundedRect(-0.5, -10.8, 7.2, 3.8, 1.9);
+  // Left arm & glove
+  roundedRect(-0.5 + reachLeft * 0.45, -10.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.8, 1.9);
   ctx.fill();
   ctx.stroke();
-  roundedRect(-0.5 + reachRight * 0.4, 7.0, 7.2 + reachRight * 0.6, 3.8, 1.9);
+  // Right arm & glove
+  roundedRect(-0.5 + reachRight * 0.45, 7.0, 7.2 + Math.max(0, reachRight * 0.55), 3.8, 1.9);
   ctx.fill();
   ctx.stroke();
+
   // Dark-slate gloves
   ctx.fillStyle = '#2d3748';
   ctx.beginPath();
-  ctx.arc(6.8, -8.9, 2.1, 0, Math.PI * 2);
+  ctx.arc(6.8 + reachLeft, -8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
   ctx.beginPath();
   ctx.arc(6.8 + reachRight, 8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+
+  // Subtle glowing console interaction indicator between hands while operating a station
+  if (isOperating) {
+    ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
+    ctx.beginPath();
+    ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = 'rgba(242, 180, 90, 0.42)';
+    ctx.beginPath();
+    ctx.arc(11.4, -4.4 + typeL * 0.6, 1.3, 0, Math.PI * 2);
+    ctx.arc(11.4, 4.4 + typeR * 0.6, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+  }
 
   // Wide rounded overhead shoulders / spacesuit torso (iconic top-down figure silhouette)
   ctx.fillStyle = '#f2b45a';
@@ -2738,6 +2818,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   ctx.arc(0.4, 0, 7.0, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
+  ctx.restore(); // end torsoTwist so helmet stays crisp & steady
 
   // Overhead round cream helmet dome
   ctx.fillStyle = '#f7eedc';
@@ -2800,21 +2881,32 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.beginPath();
     ctx.arc(10.8, 8.9, 1.3, 0, Math.PI * 2);
     ctx.fill();
-  } else if (equippedItem && equippedItem.id === 'blaster') {
-    // Compact brass-and-teal Pulse Blaster held forward (+X)
+  } else if (!isOperating && equippedItem && equippedItem.id === 'blaster') {
+    // Compact brass-and-teal Pulse Blaster held forward (+X) with kick recoil & muzzle flash
+    const bxOff = -kickBack;
     ctx.fillStyle = '#d49b54';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.0;
-    roundedRect(8.4, 7.1, 7.6, 3.4, 1.1);
+    roundedRect(8.4 + bxOff, 7.1, 7.8, 3.5, 1.1);
     ctx.fill();
     ctx.stroke();
     ctx.fillStyle = '#58c0ae';
-    ctx.fillRect(14.0, 7.7, 2.4, 2.2);
+    ctx.fillRect(14.0 + bxOff, 7.7, 2.5, 2.3);
     ctx.fillStyle = '#9ef0e4';
     ctx.beginPath();
-    ctx.arc(16.6, 8.8, 1.05, 0, Math.PI * 2);
+    ctx.arc(16.8 + bxOff, 8.85, 1.1, 0, Math.PI * 2);
     ctx.fill();
-  } else if (equippedItem && equippedItem.id === 'wrench') {
+    if (flash > 0.04) {
+      ctx.fillStyle = `rgba(158, 240, 228, ${(0.85 * flash).toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(17.8 + bxOff, 8.85, 2.8 + flash * 3.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.fillStyle = `rgba(255, 252, 232, ${flash.toFixed(3)})`;
+      ctx.beginPath();
+      ctx.arc(17.6 + bxOff, 8.85, 1.5 + flash * 1.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+  } else if (!isOperating && equippedItem && equippedItem.id === 'wrench') {
     // Brass Deck Wrench held forward (+X)
     ctx.strokeStyle = outline;
     ctx.lineWidth = 3.2;

@@ -6,7 +6,7 @@ import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms
 import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
-import { makeInitialInventory } from './inventory.js';
+import { makeInitialInventory, getEquippedItem } from './inventory.js';
 
 function makeShipDoors() {
   return DOOR_GRID_DEFS.map((d) => ({
@@ -74,6 +74,31 @@ function getNearbyInteractable(nx, ny) {
     }
   }
   return best;
+}
+
+function isBoltPassableNorm(nx, ny) {
+  if (isBlockedBySolidProp(nx, ny)) return false;
+  const keys = Object.keys(lastRoomNorms);
+  for (let i = 0; i < keys.length; i++) {
+    const r = lastRoomNorms[keys[i]];
+    if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
+  }
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    if (d.open < 0.35) continue;
+    if (d.dir === 'v') {
+      if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= 0.056) return true;
+    } else {
+      if (Math.abs(ny - d.ny) <= 0.025 && Math.abs(nx - d.nx) <= 0.026) return true;
+    }
+  }
+  return false;
+}
+
+function isBlasterActiveOnDeck() {
+  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode || isExteriorView()) return false;
+  const eq = getEquippedItem();
+  return !!(eq && eq.id === 'blaster');
 }
 
 function isWalkableCrewNorm(nx, ny) {
@@ -376,6 +401,11 @@ function makeInitialState(keepStats = false) {
     weaponFireHeld: false,   // Space or Fire button hold
     weaponPulses: [],        // World-space active energy pulses
     softLockedAsteroid: null, // V86 sticky soft-lock target while stationed at Weapons
+    blasterBolts: [],        // Ship-local Pulse Blaster bolts fired On Deck
+    blasterFireHeld: false,
+    blasterCooldown: 0,
+    blasterRecoil: 0,
+    blasterFlash: 0,
     systems: {
       reactor: { name: 'Reactor', power: 0, max: 0, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
       shields: { name: 'Shields', power: 2, max: MAX_SYS_PIPS, fault: null, repair: 0, maint: CONFIG.startingMaintenance, maintaining: false },
@@ -393,7 +423,10 @@ function makeInitialState(keepStats = false) {
       state: 'idle', // idle | walk | repair | sip
       actionTimer: 0,
       bob: 0,
-      facingRad: 0 // 0 = facing right/bow (+X) in ship-local top-down space
+      walkCycle: 0,
+      facingRad: 0, // 0 = facing right/bow (+X) in ship-local top-down space
+      aimClientX: null,
+      aimClientY: null
     },
     inventory: makeInitialInventory(),
     logs: []
@@ -495,6 +528,8 @@ function setStationed(nextStationed) {
     if (typeof walkKeys !== 'undefined') {
       walkKeys.w = false; walkKeys.a = false; walkKeys.s = false; walkKeys.d = false;
     }
+    clearHeldNavKeys();
+    state.blasterFireHeld = false;
     state.nearbyPropId = prop.id;
     state.stationPropId = prop.id;
     state.crew.targetRoom = prop.room;
@@ -1009,6 +1044,8 @@ export {
   getPropById,
   isBlockedBySolidProp,
   getNearbyInteractable,
+  isBoltPassableNorm,
+  isBlasterActiveOnDeck,
   isWalkableCrewNorm,
   findRoomContainingNorm,
   getDoorBetween,
