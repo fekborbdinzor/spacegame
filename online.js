@@ -124,7 +124,7 @@ async function main() {
   if (cloudflaredBin) {
     console.log('  Opening Cloudflare Quick Tunnel (HTTPS + WebSockets)...');
     urlRegex = /https:\/\/[a-z0-9-]+\.trycloudflare\.com/i;
-    tunnelProc = spawn(cloudflaredBin, ['tunnel', '--url', LOCAL_URL], {
+    tunnelProc = spawn(cloudflaredBin, ['tunnel', '--url', LOCAL_URL, '--protocol', 'http2'], {
       stdio: ['ignore', 'pipe', 'pipe']
     });
   } else if (hasCommand('ssh')) {
@@ -146,77 +146,134 @@ async function main() {
     process.exit(1);
   }
 
-  const waitForPublicHealth = async (url) => {
-    const deadline = Date.now() + 60000;
-    while (Date.now() < deadline) {
-      try {
-        const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500) });
-        if (res.ok) return true;
-      } catch {}
-      await new Promise((r) => setTimeout(r, 1500));
+  let assignedUrl = '';
+  let tunnelRegistered = !cloudflaredBin; // SSH doesn't print cloudflared's registration line
+  let announced = false;
+  let announcing = false;
+
+  const isDnsLiveOnCloudflare = async (url) => {
+    try {
+      const host = new URL(url).hostname;
+      const res = await fetch(`https://cloudflare-dns.com/dns-query?name=${encodeURIComponent(host)}&type=A`, {
+        headers: { Accept: 'application/dns-json' },
+        signal: AbortSignal.timeout(3000)
+      });
+      if (!res.ok) return false;
+      const data = await res.json();
+      return data && data.Status === 0 && Array.isArray(data.Answer) && data.Answer.length > 0;
+    } catch {
+      return false;
     }
-    return false;
   };
 
-  let announcing = false;
-  const handleChunk = async (chunk) => {
-    const text = String(chunk);
-    const match = text.match(urlRegex);
-    if (match && match[0] && match[0] !== copiedUrl && !announcing) {
-      announcing = true;
-      const url = match[0];
-      copiedUrl = url;
-      console.log('');
-      console.log('  Waiting for tunnel DNS to go live (usually 5–30s)...');
-      const live = await waitForPublicHealth(url);
-      if (live) {
-        const copied = copyToClipboard(url);
-        console.log('');
-        console.log('  ================================================');
-        console.log(`  READY! SHAREABLE URL: ${url}`);
-        console.log(copied
-          ? '  (Verified ONLINE & copied to your clipboard!)'
-          : '  (Verified ONLINE — select & copy the link above!)');
-        console.log('  Keep this window open while playing. Press Ctrl+C to close.');
-        console.log('  (Silently checking tunnel health every 30s — will alert only if it drops.)');
-        console.log('  ================================================');
-        console.log('');
-      } else {
-        console.log('');
-        console.log('  ================================================');
-        console.log('  Still could not verify the tunnel after 60s.');
-        console.log(`  Assigned URL: ${url}`);
-        console.log('  Try waiting a moment, or run: ipconfig /flushdns');
-        console.log('  (Not copied yet to avoid sharing an unready link.)');
-        console.log('  ================================================');
-        console.log('');
-      }
+  const probePublicHealth = async (url) => {
+    try {
+      const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(3000) });
+      return res.ok;
+    } catch {
+      return false;
+    }
+  };
 
-      // Quiet periodic tunnel health monitor (alerts only on state changes)
-      if (healthTimer) clearInterval(healthTimer);
-      let wasOnline = live;
-      let failStreak = 0;
-      const stamp = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
-      healthTimer = setInterval(async () => {
-        try {
-          const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(4000) });
-          if (res.ok) {
-            failStreak = 0;
-            if (!wasOnline) {
-              wasOnline = true;
-              const copied = copyToClipboard(url);
-              console.log(`  [${stamp()}] Tunnel is ONLINE: ${url}${copied ? ' (copied to clipboard!)' : ''}`);
-            }
-            return;
-          }
-        } catch {}
-        failStreak += 1;
-        if (wasOnline && failStreak >= 2) {
-          wasOnline = false;
-          console.log(`  [${stamp()}] WARNING: Tunnel unreachable — friends may disconnect. Check internet or restart start-online.bat.`);
+  const verifyAndAnnounce = async (url) => {
+    if (announced || announcing) return;
+    announcing = true;
+    console.log('');
+    console.log('  Tunnel connected — waiting for public DNS (usually 5–15s)...');
+
+    // Give DNS a clean 4s head start so Windows doesn't cache an early NXDOMAIN
+    await new Promise((r) => setTimeout(r, 4000));
+
+    let live = false;
+    let liveViaDohOnly = false;
+    const startMs = Date.now();
+    for (let attempt = 1; attempt <= 10; attempt++) {
+      if (await probePublicHealth(url)) {
+        live = true;
+        break;
+      }
+      if (await isDnsLiveOnCloudflare(url)) {
+        live = true;
+        liveViaDohOnly = true;
+        break;
+      }
+      const sec = Math.round((Date.now() - startMs) / 1000);
+      console.log(`  Still waiting for DNS (${sec}s)...`);
+      await new Promise((r) => setTimeout(r, 4500));
+    }
+
+    announced = true;
+    copiedUrl = url;
+    if (live) {
+      const copied = copyToClipboard(url);
+      console.log('');
+      console.log('  ================================================');
+      console.log(`  READY! SHAREABLE URL: ${url}`);
+      console.log(copied
+        ? '  (Verified ONLINE & copied to your clipboard!)'
+        : '  (Verified ONLINE — select & copy the link above!)');
+      if (liveViaDohOnly) {
+        console.log('  Note: Live globally for friends! (If your own PC shows NXDOMAIN, run: ipconfig /flushdns)');
+      }
+      console.log('  Keep this window open while playing. Press Ctrl+C to close.');
+      console.log('  (Silently checking tunnel health every 30s — will alert only if it drops.)');
+      console.log('  ================================================');
+      console.log('');
+    } else {
+      console.log('');
+      console.log('  ================================================');
+      console.log('  Still could not verify the tunnel after ~50s.');
+      console.log(`  Assigned URL: ${url}`);
+      console.log('  Try restarting start-online.bat or running: ipconfig /flushdns');
+      console.log('  (Not copied yet to avoid sharing an unready link.)');
+      console.log('  ================================================');
+      console.log('');
+    }
+
+    // Quiet periodic tunnel health monitor (alerts only on state changes)
+    if (healthTimer) clearInterval(healthTimer);
+    let wasOnline = live;
+    let failStreak = 0;
+    const stamp = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+    healthTimer = setInterval(async () => {
+      if (await probePublicHealth(url) || await isDnsLiveOnCloudflare(url)) {
+        failStreak = 0;
+        if (!wasOnline) {
+          wasOnline = true;
+          const copied = copyToClipboard(url);
+          console.log(`  [${stamp()}] Tunnel is ONLINE: ${url}${copied ? ' (copied to clipboard!)' : ''}`);
         }
-      }, 30000);
-      announcing = false;
+        return;
+      }
+      failStreak += 1;
+      if (wasOnline && failStreak >= 2) {
+        wasOnline = false;
+        console.log(`  [${stamp()}] WARNING: Tunnel unreachable — friends may disconnect. Check internet or restart start-online.bat.`);
+      }
+    }, 30000);
+    announcing = false;
+  };
+
+  const handleChunk = (chunk) => {
+    const text = String(chunk);
+    if (!assignedUrl) {
+      const match = text.match(urlRegex);
+      if (match && match[0]) {
+        assignedUrl = match[0];
+        if (!tunnelRegistered) {
+          console.log('  Tunnel assigned — waiting for Cloudflare edge connection...');
+        }
+      }
+    }
+    if (cloudflaredBin && !tunnelRegistered && /Registered tunnel connection/i.test(text)) {
+      tunnelRegistered = true;
+    }
+    if (/\bERR\b/.test(text) && !announced) {
+      const line = text.split(/\r?\n/).find((l) => /\bERR\b/.test(l));
+      if (line) console.log(`  [tunnel] ${line.trim()}`);
+    }
+    if (assignedUrl && tunnelRegistered && !announced && !announcing) {
+      verifyAndAnnounce(assignedUrl);
     }
   };
 
