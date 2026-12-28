@@ -3,7 +3,7 @@ import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TU
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted } from './state.js';
-import { findRoomContainingNorm, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update } from './physics.js';
 import { resizeCanvas, render } from './render.js';
@@ -180,7 +180,11 @@ ui.zoomResetBtn.addEventListener('click', resetZoom);
 if (ui.stationToggleBtn) {
   ui.stationToggleBtn.addEventListener('click', () => {
     if (!state || state.mode !== 'playing' || (state.crewPath && state.crewPath.length > 0)) return;
-    setStationed(!state.stationed);
+    if (state.stationed) {
+      setStationed(false);
+    } else if (getNearbyInteractable(state.crew.x, state.crew.y)) {
+      setStationed(true);
+    }
   });
 }
 if (ui.logToggleBtn) {
@@ -566,23 +570,7 @@ function endCanvasPointer(e, isCancel) {
     return;
   }
   if (isExteriorView()) return;
-
-  const pt = screenToWorld(e.clientX, e.clientY);
-  for (const [key, r] of Object.entries(roomRects)) {
-    if (pt.x >= r.x && pt.x <= r.x + r.w && pt.y >= r.y && pt.y <= r.y + r.h) {
-      if (key === 'galley') {
-        sendCrewTo('galley');
-        AudioEngine.playClick();
-      } else if (key === 'nav') {
-        sendCrewTo('nav');
-        AudioEngine.playClick();
-        syncUI();
-      } else {
-        startRepair(key);
-      }
-      return;
-    }
-  }
+  // Click-to-walk On Deck retired so left-click is free for player weapon/tool actions.
 }
 
 canvas.addEventListener('pointerup', (e) => endCanvasPointer(e, false));
@@ -634,7 +622,7 @@ window.addEventListener('keydown', (e) => {
     if (k === 'w' || k === 's') { return; }
   }
   if (k in walkKeys && state && state.mode === 'playing' && !state.mapMode) {
-    if (state.stationed && state.crew.targetRoom !== 'nav' && state.crew.targetRoom !== 'weapons') {
+    if (state.stationed && state.stationPropId !== 'nav' && state.stationPropId !== 'weapons') {
       if (!e.repeat) {
         setStationed(false);
         walkKeys[k] = true;
@@ -738,8 +726,10 @@ window.addEventListener('keydown', (e) => {
       state.crew.state = 'idle';
       state.crew.tx = state.crew.x;
       state.crew.ty = state.crew.y;
-      const hereRoom = findRoomContainingNorm(state.crew.x, state.crew.y);
-      if (hereRoom) state.crew.targetRoom = hereRoom;
+      const near = getNearbyInteractable(state.crew.x, state.crew.y);
+      if (!near) return; // strictly require standing near an interactable console/object
+      state.nearbyPropId = near.id;
+      state.crew.targetRoom = near.room;
       setStationed(true);
     }
     return;

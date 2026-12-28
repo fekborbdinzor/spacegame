@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, Z
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys } from './state.js';
-import { isWalkableCrewNorm, findRoomContainingNorm, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, findRoomContainingNorm, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 
@@ -1129,7 +1129,7 @@ function update(dt) {
     const sys = state.systems[k];
     const crewPresentHere =
       state.crew.state !== 'walk' &&
-      state.crew.targetRoom === k &&
+      (state.nearbyPropId === k || (state.stationed && state.stationPropId === k)) &&
       sys.fault === null;
     if (sys.fault === null) {
       const pauseWeaponsUpkeep = k === 'weapons' && state.weaponFireHeld;
@@ -1335,6 +1335,15 @@ function update(dt) {
     }
   }
 
+  // Update nearest interactable console/object strictly by proximity
+  const prevNear = state.nearbyPropId || null;
+  const nearProp = getNearbyInteractable(c.x, c.y);
+  const nextNear = nearProp ? nearProp.id : null;
+  if (nextNear !== prevNear) {
+    state.nearbyPropId = nextNear;
+    syncUI();
+  }
+
   if (movedThisFrame || hasManualInput) {
     c.bob = 0; // straight, steady walking — no wave/wobble offset
     c.state = 'walk';
@@ -1342,7 +1351,7 @@ function update(dt) {
     if (state.crewPath) state.crewPath.length = 0;
     c.x = c.tx;
     c.y = c.ty;
-    const tr = c.targetRoom;
+    const tr = state.nearbyPropId;
     if (tr && state.systems[tr] && state.systems[tr].fault !== null) {
       if (state.components < CONFIG.repairCost) {
         c.state = 'idle';

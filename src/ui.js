@@ -3,7 +3,7 @@ import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys } from './state.js';
-import { findRoomContainingNorm, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
+import { findRoomContainingNorm, getPropById, getNearbyInteractable, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
@@ -512,37 +512,42 @@ function syncUI() {
   const isWalking = state.crew.state === 'walk';
   const currentRoom = isWalking ? null : (state.crew.targetRoom || 'reactor');
 
-  // Sync floating Station Gateway Button & Context Overlay
-  const stationBtnLabels = {
-    nav: 'Station at Helm',
-    reactor: 'Station at Reactor',
-    shields: 'Station at Shields',
-    engines: 'Station at Engines',
-    sensors: 'Station at Sensors',
-    weapons: 'Station at Weapons',
-    galley: 'Station at Galley'
-  };
-  const inHelmStation = !!(state.stationed && !isWalking && currentRoom === 'nav');
-  const inWeaponsStation = !!(state.stationed && !isWalking && currentRoom === 'weapons');
+  // Sync floating Station Gateway Button & Context Overlay (strictly tied to nearby physical console/object)
+  const activeStationProp = state.stationed ? getPropById(state.stationPropId) : null;
+  const nearProp = state.stationed ? activeStationProp : (getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y));
+  const inHelmStation = !!(state.stationed && !isWalking && activeStationProp && activeStationProp.station === 'nav');
+  const inWeaponsStation = !!(state.stationed && !isWalking && activeStationProp && activeStationProp.station === 'weapons');
   if (ui.stationToggleBtn) {
     const lblEl = document.getElementById('stationToggleLabel');
     const setLbl = (txt) => {
       if (lblEl) lblEl.textContent = txt;
       else ui.stationToggleBtn.textContent = txt;
     };
-    if (state.stationed && !isWalking) {
-      setLbl(inHelmStation ? 'Leave Helm' : inWeaponsStation ? 'Leave Turret' : 'Leave Station');
+    if (state.stationed && !isWalking && activeStationProp) {
+      setLbl(inHelmStation ? 'Leave Helm' : inWeaponsStation ? 'Leave Turret' : `Leave ${activeStationProp.label}`);
       ui.stationToggleBtn.disabled = state.mode !== 'playing';
       ui.stationToggleBtn.classList.add('stationed');
-    } else {
-      const btnRoom = findRoomContainingNorm(state.crew.x, state.crew.y) || state.crew.targetRoom || 'reactor';
-      setLbl(stationBtnLabels[btnRoom] || 'Station');
+      ui.stationToggleBtn.classList.remove('unavailable');
+      ui.stationToggleBtn.style.opacity = '';
+      ui.stationToggleBtn.style.pointerEvents = '';
+    } else if (nearProp) {
+      setLbl(`Use ${nearProp.label}`);
       ui.stationToggleBtn.disabled = state.mode !== 'playing';
       ui.stationToggleBtn.classList.remove('stationed');
+      ui.stationToggleBtn.classList.remove('unavailable');
+      ui.stationToggleBtn.style.opacity = '';
+      ui.stationToggleBtn.style.pointerEvents = '';
+    } else {
+      setLbl('No Console Nearby');
+      ui.stationToggleBtn.disabled = true;
+      ui.stationToggleBtn.classList.remove('stationed');
+      ui.stationToggleBtn.classList.add('unavailable');
+      ui.stationToggleBtn.style.opacity = '0';
+      ui.stationToggleBtn.style.pointerEvents = 'none';
     }
   }
   if (ui.stationOverlay) {
-    const showOverlay = !!(state.stationed && !isWalking && !state.mapMode && state.mode === 'playing');
+    const showOverlay = !!(state.stationed && !isWalking && activeStationProp && !state.mapMode && state.mode === 'playing');
     ui.stationOverlay.classList.toggle('open', showOverlay);
     ui.stationOverlay.classList.toggle('helm-mode', inHelmStation);
     ui.stationOverlay.classList.toggle('weapons-mode', inWeaponsStation);
@@ -552,8 +557,8 @@ function syncUI() {
   }
   updateLogOverlayUI();
 
-  // Toggle visible Context Console pane based on crewmate location
-  const activePaneId = isWalking ? 'pane-walking' : `pane-${currentRoom}`;
+  // Toggle visible Context Console pane based on active stationed console object
+  const activePaneId = isWalking ? 'pane-walking' : `pane-${activeStationProp ? activeStationProp.station : currentRoom}`;
   for (const pid of ['pane-walking', 'pane-reactor', 'pane-nav', 'pane-shields', 'pane-engines', 'pane-sensors', 'pane-weapons', 'pane-galley']) {
     const el = document.getElementById(pid);
     if (el) el.classList.toggle('active', pid === activePaneId);

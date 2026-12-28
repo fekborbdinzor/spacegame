@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys } from './state.js';
@@ -24,7 +24,60 @@ function makeShipDoors() {
 }
 
 
+function getPropNormRect(prop) {
+  const x0 = SHIP_GRID.originX + (prop.tx - prop.w * 0.5) * SHIP_GRID.tileW;
+  const x1 = SHIP_GRID.originX + (prop.tx + prop.w * 0.5) * SHIP_GRID.tileW;
+  const y0 = SHIP_GRID.originY + (prop.ty - prop.h * 0.5) * SHIP_GRID.tileH;
+  const y1 = SHIP_GRID.originY + (prop.ty + prop.h * 0.5) * SHIP_GRID.tileH;
+  return { x0, y0, x1, y1 };
+}
+
+function getPropById(id) {
+  if (!id) return null;
+  for (let i = 0; i < SHIP_PROPS.length; i++) {
+    if (SHIP_PROPS[i].id === id) return SHIP_PROPS[i];
+  }
+  return null;
+}
+
+function isBlockedBySolidProp(nx, ny) {
+  const rx = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileW;
+  const ry = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileH;
+  for (let i = 0; i < SHIP_PROPS.length; i++) {
+    const p = SHIP_PROPS[i];
+    if (!p.solid) continue;
+    const r = getPropNormRect(p);
+    if (nx > r.x0 - rx && nx < r.x1 + rx && ny > r.y0 - ry && ny < r.y1 + ry) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function getNearbyInteractable(nx, ny) {
+  const crewRoom = findRoomContainingNorm(nx, ny);
+  let best = null;
+  let bestDist = Infinity;
+  for (let i = 0; i < SHIP_PROPS.length; i++) {
+    const p = SHIP_PROPS[i];
+    if (p.room && crewRoom && p.room !== crewRoom) continue; // never interact through walls
+    const r = getPropNormRect(p);
+    const cx = Math.max(r.x0, Math.min(r.x1, nx));
+    const cy = Math.max(r.y0, Math.min(r.y1, ny));
+    const dxTiles = (nx - cx) / SHIP_GRID.tileW;
+    const dyTiles = (ny - cy) / SHIP_GRID.tileH;
+    const distTiles = Math.hypot(dxTiles, dyTiles);
+    const maxR = typeof p.interactRadius === 'number' ? p.interactRadius : 0.95;
+    if (distTiles <= maxR && distTiles < bestDist) {
+      bestDist = distTiles;
+      best = p;
+    }
+  }
+  return best;
+}
+
 function isWalkableCrewNorm(nx, ny) {
+  if (isBlockedBySolidProp(nx, ny)) return false;
   const padX = 0.012;
   const padY = 0.026;
   const keys = Object.keys(lastRoomNorms);
@@ -295,6 +348,8 @@ function makeInitialState(keepStats = false) {
     targetZoom: CONFIG.onDeckZoom,
     zoomTransitioning: false,
     stationed: false,
+    nearbyPropId: 'nav',
+    stationPropId: null,
     logExpanded: false,
     logUnread: 0,
     mapMode: false,
@@ -330,9 +385,11 @@ function makeInitialState(keepStats = false) {
     },
     crewPath: [],
     crew: {
-      x: ROOM_STAND_NORM.nav.x, y: ROOM_STAND_NORM.nav.y, // start centered in Navigation so Helm is right ahead on launch
-      tx: ROOM_STAND_NORM.nav.x, ty: ROOM_STAND_NORM.nav.y,
-      targetRoom: 'nav', // 'reactor' | 'shields' | 'engines' | 'sensors' | 'nav' | 'galley'
+      x: SHIP_GRID.originX + 7.45 * SHIP_GRID.tileW,
+      y: SHIP_GRID.originY + 1.00 * SHIP_GRID.tileH, // spawn right in front of the Helm console facing bow
+      tx: SHIP_GRID.originX + 7.45 * SHIP_GRID.tileW,
+      ty: SHIP_GRID.originY + 1.00 * SHIP_GRID.tileH,
+      targetRoom: 'nav',
       state: 'idle', // idle | walk | repair | sip
       actionTimer: 0,
       bob: 0,
@@ -407,7 +464,7 @@ function getEngineThrottleDecayMult() {
 }
 
 function isCrewInNav() {
-  return !!(state && state.mode === 'playing' && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'nav');
+  return !!(state && state.mode === 'playing' && state.stationed && state.crew && state.crew.state !== 'walk' && state.stationPropId === 'nav');
 }
 
 function clearHeldNavKeys() {
@@ -433,18 +490,23 @@ function setStationed(nextStationed) {
   if (!state) return;
   if (nextStationed) {
     if (state.mode !== 'playing' || state.crew.state === 'walk') return;
+    const prop = getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y);
+    if (!prop) return; // strictly require standing near an interactable console/object
     if (typeof walkKeys !== 'undefined') {
       walkKeys.w = false; walkKeys.a = false; walkKeys.s = false; walkKeys.d = false;
     }
+    state.nearbyPropId = prop.id;
+    state.stationPropId = prop.id;
+    state.crew.targetRoom = prop.room;
     state.stationed = true;
-    if (state.crew.targetRoom === 'nav') {
+    if (prop.station === 'nav') {
       state.cameraMode = 'forward';
       state.cameraTransitioning = true;
       state.targetZoom = CONFIG.helmZoom;
       state.zoomTransitioning = true;
       state.panX = 0;
       state.panY = 0;
-    } else if (state.crew.targetRoom === 'weapons') {
+    } else if (prop.station === 'weapons') {
       state.cameraMode = 'forward';
       state.cameraTransitioning = true;
       state.targetZoom = CONFIG.weaponsZoom;
@@ -461,6 +523,7 @@ function setStationed(nextStationed) {
   } else {
     clearHeldNavKeys();
     state.stationed = false;
+    state.stationPropId = null;
     if (state.cameraMode !== 'side' || Math.abs((Number(state.targetZoom) || CONFIG.onDeckZoom) - CONFIG.onDeckZoom) > 0.005) {
       state.cameraMode = 'side';
       state.cameraTransitioning = true;
@@ -753,11 +816,11 @@ function clearAlertState() {
 
 
 function isHelmStationed() {
-  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'nav');
+  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.stationPropId === 'nav');
 }
 
 function isWeaponsStationed() {
-  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.crew.targetRoom === 'weapons');
+  return !!(state && state.stationed && state.crew && state.crew.state !== 'walk' && state.stationPropId === 'weapons');
 }
 
 function isExteriorZoomStation() {
@@ -942,6 +1005,10 @@ setShipDoors(makeShipDoors());
 
 export {
   makeShipDoors,
+  getPropNormRect,
+  getPropById,
+  isBlockedBySolidProp,
+  getNearbyInteractable,
   isWalkableCrewNorm,
   findRoomContainingNorm,
   getDoorBetween,

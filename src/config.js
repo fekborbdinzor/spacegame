@@ -249,6 +249,19 @@ const DOOR_GRID_DEFS = [
   { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', tx: 6.5, ty: 2 }
 ];
 
+/* ---------- INTERACTABLE PHYSICAL SHIP PROPS (stations & machinery on the 9x4 grid) ---------- */
+// Rooms are pure open space; systems attach to physical solid objects placed against outer walls
+// so central corridors and all 9 doorways remain completely unobstructed.
+const CREW_COLLISION_RADIUS_TILES = 0.14;
+const SHIP_PROPS = [
+  { id: 'nav',     room: 'nav',     station: 'nav',     label: 'Helm',    tx: 8.58, ty: 1.00, w: 0.64, h: 1.24, solid: true, interactRadius: 1.05 },
+  { id: 'sensors', room: 'sensors', station: 'sensors', label: 'Sensors', tx: 4.50, ty: 0.34, w: 1.50, h: 0.52, solid: true, interactRadius: 1.05 },
+  { id: 'engines', room: 'engines', station: 'engines', label: 'Engines', tx: 0.38, ty: 3.12, w: 0.58, h: 1.18, solid: true, interactRadius: 1.05 },
+  { id: 'reactor', room: 'reactor', station: 'reactor', label: 'Reactor', tx: 3.00, ty: 3.52, w: 0.96, h: 0.76, solid: true, interactRadius: 1.05 },
+  { id: 'weapons', room: 'weapons', station: 'weapons', label: 'Weapons', tx: 5.00, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 },
+  { id: 'shields', room: 'shields', station: 'shields', label: 'Shields', tx: 7.05, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 }
+];
+
 /* ---------- PARTICLE CAP ---------- */
 const MAX_PARTICLES = 400;
 
@@ -313,6 +326,8 @@ export {
   ROOM_NORM_BOUNDS,
   ROOM_STAND_NORM,
   DOOR_GRID_DEFS,
+  CREW_COLLISION_RADIUS_TILES,
+  SHIP_PROPS,
   MAX_PARTICLES,
   TURRET_PIVOT_FRAC_X,
   TURRET_PIVOT_FRAC_Y,

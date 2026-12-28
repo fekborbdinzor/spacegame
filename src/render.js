@@ -1,5 +1,5 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr } from './state.js';
 import { sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
@@ -1676,7 +1676,7 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley (empty deck bay)
+  // Draw Galley (empty open deck bay)
   const g = roomRects.galley;
   ctx.fillStyle = '#24211f';
   ctx.strokeStyle = '#6f5c44';
@@ -1685,99 +1685,21 @@ function render() {
   ctx.fill();
   ctx.stroke();
   drawRoomTileGrid(g, 'galley');
-  // Galley label (upright centered container inside room bounds at any angle)
   const shipTextCounterRot = -(getCameraRotation() + (Number(state.heading) || 0));
-  {
-    const gSafeW = Math.min(g.w - 14, Math.min(g.w, g.h) * 0.82);
-    ctx.save();
-    ctx.translate(g.x + g.w * 0.5, g.y + g.h * 0.5);
-    if (shipTextCounterRot) ctx.rotate(shipTextCounterRot);
-    let gFont = 9;
-    ctx.font = `700 ${gFont}px ui-sans-serif, system-ui, sans-serif`;
-    const gText = 'GALLEY';
-    let gTw = ctx.measureText(gText).width;
-    if (gTw + 8 > gSafeW) {
-      gFont = Math.max(7, gFont * ((gSafeW - 8) / Math.max(1, gTw)));
-      ctx.font = `700 ${gFont.toFixed(2)}px ui-sans-serif, system-ui, sans-serif`;
-      gTw = ctx.measureText(gText).width;
-    }
-    const gLabelY = -Math.max(13, Math.min(18, Math.min(g.w, g.h) * 0.24));
-    ctx.fillStyle = 'rgba(14, 18, 28, 0.68)';
-    roundedRect(-gTw * 0.5 - 4, gLabelY - 6, gTw + 8, 12, 3.5);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(243, 233, 216, 0.90)';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(gText, 0, gLabelY);
-    ctx.restore();
-  }
+  drawCornerRoomTag(g, 'GALLEY', shipTextCounterRot);
 
-  // Draw Navigation / Helm room (forward bow bay)
+  // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
   ctx.fillStyle = '#1b222e';
-  ctx.strokeStyle = state.crew.targetRoom === 'nav' && state.crew.state !== 'walk' ? '#f2b45a' : '#6c624e';
-  ctx.lineWidth = state.crew.targetRoom === 'nav' && state.crew.state !== 'walk' ? 2.2 : 1.6;
+  ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#6c624e';
+  ctx.lineWidth = state.stationPropId === 'nav' ? 2.1 : 1.6;
   roundedRect(n.x, n.y, n.w, n.h, 4);
   ctx.fill();
   ctx.stroke();
   drawRoomTileGrid(n, 'nav');
-  // Soft warm helm lamp glow
-  const nLamp = ctx.createRadialGradient(n.x + n.w * 0.5, n.y + n.h * 0.42, 4, n.x + n.w * 0.5, n.y + n.h * 0.5, n.w * 0.5);
-  nLamp.addColorStop(0, 'rgba(242, 180, 90, 0.20)');
-  nLamp.addColorStop(1, 'rgba(242, 180, 90, 0)');
-  ctx.fillStyle = nLamp;
-  ctx.fillRect(n.x, n.y, n.w, n.h);
-  // Mini star-chart console screen
-  ctx.fillStyle = '#0f1824';
-  ctx.strokeStyle = '#58c0ae';
-  ctx.lineWidth = 1.2;
-  roundedRect(n.x + n.w * 0.22, n.y + n.h * 0.34, n.w * 0.34, n.h * 0.36, 4);
-  ctx.fill();
-  ctx.stroke();
-  ctx.strokeStyle = 'rgba(242, 180, 90, 0.7)';
-  ctx.lineWidth = 1.1;
-  ctx.beginPath();
-  ctx.moveTo(n.x + n.w * 0.26, n.y + n.h * 0.52);
-  ctx.lineTo(n.x + n.w * 0.52, n.y + n.h * 0.52);
-  ctx.stroke();
-  // Tiny ship helm wheel icon
-  const hx = n.x + n.w * 0.74, hy = n.y + n.h * 0.52, hr = Math.min(10, n.h * 0.16);
-  ctx.strokeStyle = '#d49b54';
-  ctx.lineWidth = 1.6;
-  ctx.beginPath();
-  ctx.arc(hx, hy, hr, 0, Math.PI * 2);
-  ctx.stroke();
-  ctx.beginPath();
-  ctx.moveTo(hx - hr - 2, hy); ctx.lineTo(hx + hr + 2, hy);
-  ctx.moveTo(hx, hy - hr - 2); ctx.lineTo(hx, hy + hr + 2);
-  ctx.stroke();
-  // Nav label (upright centered container inside room bounds at any angle)
-  {
-    const nSafeW = Math.min(n.w - 14, Math.min(n.w, n.h) * 0.82);
-    ctx.save();
-    ctx.translate(n.x + n.w * 0.5, n.y + n.h * 0.5);
-    if (shipTextCounterRot) ctx.rotate(shipTextCounterRot);
-    let nFont = 9;
-    ctx.font = `700 ${nFont}px ui-sans-serif, system-ui, sans-serif`;
-    const nText = 'NAV';
-    let nTw = ctx.measureText(nText).width;
-    if (nTw + 8 > nSafeW) {
-      nFont = Math.max(7, nFont * ((nSafeW - 8) / Math.max(1, nTw)));
-      ctx.font = `700 ${nFont.toFixed(2)}px ui-sans-serif, system-ui, sans-serif`;
-      nTw = ctx.measureText(nText).width;
-    }
-    const nLabelY = -Math.max(13, Math.min(18, Math.min(n.w, n.h) * 0.24));
-    ctx.fillStyle = 'rgba(14, 18, 28, 0.68)';
-    roundedRect(-nTw * 0.5 - 4, nLabelY - 6, nTw + 8, 12, 3.5);
-    ctx.fill();
-    ctx.fillStyle = 'rgba(243, 233, 216, 0.92)';
-    ctx.textAlign = 'center';
-    ctx.textBaseline = 'middle';
-    ctx.fillText(nText, 0, nLabelY);
-    ctx.restore();
-  }
+  drawCornerRoomTag(n, 'NAV', shipTextCounterRot);
 
-  // Draw the 4 system rooms
+  // Draw the 5 system rooms as clean open deck spaces
   for (const key of sysKeys) {
     drawRoom(key, roomRects[key]);
   }
@@ -1785,7 +1707,10 @@ function render() {
   // Draw automatic sliding bulkhead doors between adjacent rooms
   drawShipDoors(sx, sy, shipW, shipH);
 
-  // Draw adorable crewmate walking/repairing/sipping
+  // Draw physical interactive consoles & machinery attached to exact grid tiles
+  drawShipProps(sx, sy, shipW, shipH);
+
+  // Draw top-down crewmate walking / interacting
   drawCrewmate(sx, sy, shipW, shipH);
 
   // Smoothly seal hull with exterior plating when zoomed out (zoom <= exteriorViewThreshold)
@@ -2430,194 +2355,288 @@ function drawRoomTileGrid(r, key) {
   ctx.restore();
 }
 
+function drawCornerRoomTag(r, label, counterRot) {
+  ctx.save();
+  const tx = r.x + 7;
+  const ty = r.y + 10;
+  ctx.translate(tx, ty);
+  if (counterRot) ctx.rotate(counterRot);
+  ctx.font = '700 8px ui-sans-serif, system-ui, sans-serif';
+  ctx.textAlign = 'left';
+  ctx.textBaseline = 'middle';
+  ctx.fillStyle = 'rgba(243, 233, 216, 0.36)';
+  ctx.fillText(label, 0, 0);
+  ctx.restore();
+}
+
 function drawRoom(key, r) {
   const sys = state.systems[key];
   const hasFault = sys.fault !== null;
-  const isSel = state.selectedSys === key;
+  const isStationedHere = state.stationed && state.stationPropId === key;
   const blinkOn = Math.sin(state.alarmBlink) > 0;
 
   ctx.save();
   ctx.fillStyle = hasFault
-    ? (blinkOn ? 'rgba(92, 34, 30, 0.92)' : 'rgba(54, 24, 24, 0.92)')
+    ? (blinkOn ? 'rgba(84, 30, 28, 0.88)' : 'rgba(46, 22, 22, 0.88)')
     : '#1f2533';
   const isWorn = !hasFault && sys.maint <= CONFIG.acuteFailureThreshold;
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
-    : isSel ? '#f2b45a' : isWorn ? 'rgba(242, 180, 90, 0.72)' : '#404a60';
-  ctx.lineWidth = hasFault || isSel ? 2.2 : 1.5;
+    : isStationedHere ? '#f2b45a' : isWorn ? 'rgba(242, 180, 90, 0.55)' : '#404a60';
+  ctx.lineWidth = hasFault || isStationedHere ? 2.0 : 1.5;
   roundedRect(r.x, r.y, r.w, r.h, 4);
   ctx.fill();
   ctx.stroke();
   drawRoomTileGrid(r, key);
 
-  // Subtle interior equipment silhouette
-  const cx = r.x + r.w / 2;
-  const cy = r.y + r.h * 0.56;
-  if (key === 'reactor') {
-    const glowR = 16 + sys.power * 6;
-    const g = ctx.createRadialGradient(cx, cy, 2, cx, cy, glowR);
-    g.addColorStop(0, hasFault ? 'rgba(238, 111, 87, 0.85)' : 'rgba(242, 180, 90, 0.72)');
-    g.addColorStop(1, 'rgba(242, 180, 90, 0)');
-    ctx.fillStyle = g;
-    ctx.beginPath();
-    ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+  const counterRot = -(getCameraRotation() + (Number(state.heading) || 0));
+  drawCornerRoomTag(r, sys.name.toUpperCase(), counterRot);
+  ctx.restore();
+}
+
+function drawShipProps(sx, sy, shipW, shipH) {
+  if (!state) return;
+  const tileW = shipW * SHIP_GRID.tileW;
+  const tileH = shipH * SHIP_GRID.tileH;
+  const counterRot = -(getCameraRotation() + (Number(state.heading) || 0));
+  const blinkOn = Math.sin(state.alarmBlink) > 0;
+
+  for (let i = 0; i < SHIP_PROPS.length; i++) {
+    const p = SHIP_PROPS[i];
+    const pw = p.w * tileW;
+    const ph = p.h * tileH;
+    const px = sx + shipW * (SHIP_GRID.originX + p.tx * SHIP_GRID.tileW) - pw * 0.5;
+    const py = sy + shipH * (SHIP_GRID.originY + p.ty * SHIP_GRID.tileH) - ph * 0.5;
+    const cx = px + pw * 0.5;
+    const cy = py + ph * 0.5;
+    const sys = p.station !== 'nav' ? state.systems[p.station] : null;
+    const hasFault = !!(sys && sys.fault !== null);
+    const isNear = !state.stationed && state.nearbyPropId === p.id;
+    const isActive = state.stationed && state.stationPropId === p.id;
+
+    ctx.save();
+    // Subtle grounded contact shadow beneath physical console
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.44)';
+    roundedRect(px + 2, py + 3, pw, ph, 6);
     ctx.fill();
 
-    ctx.strokeStyle = hasFault ? '#ff8b73' : '#f2b45a';
-    ctx.lineWidth = 2.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 13, 0, Math.PI * 2);
-    ctx.stroke();
-  } else if (key === 'shields') {
-    ctx.strokeStyle = hasFault ? '#ff8b73' : (sys.power > 0 ? '#58c0ae' : '#435066');
-    ctx.lineWidth = 2.8;
-    ctx.beginPath();
-    ctx.arc(cx, cy + 4, 15, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(cx, cy + 4, 9, Math.PI * 1.15, Math.PI * 1.85);
-    ctx.stroke();
-  } else if (key === 'engines') {
-    ctx.fillStyle = hasFault ? '#ee6f57' : (sys.power > 0 ? '#e88d5b' : '#435066');
-    for (const ox of [-10, 6]) {
-      roundedRect(cx + ox - 5, cy - 10, 12, 20, 4);
-      ctx.fill();
-    }
-  } else if (key === 'sensors') {
-    const online = sensorsOnline();
-    ctx.strokeStyle = hasFault ? '#ff8b73' : (online ? '#6cb4ee' : '#485266');
-    ctx.lineWidth = 1.6;
-    ctx.beginPath();
-    ctx.arc(cx, cy + 2, 11, 0, Math.PI * 2);
-    ctx.stroke();
-    if (online) {
-      const sweep = (performance.now() * 0.0022 * sys.power) % (Math.PI * 2);
-      ctx.strokeStyle = 'rgba(138, 198, 245, 0.9)';
-      ctx.lineWidth = 2;
-      ctx.beginPath();
-      ctx.moveTo(cx, cy + 2);
-      ctx.lineTo(cx + Math.cos(sweep) * 11, cy + 2 + Math.sin(sweep) * 11);
+    // Warm proximity highlight halo when crew stands within interact range
+    if (isNear || isActive) {
+      ctx.strokeStyle = isActive ? 'rgba(242, 180, 90, 0.90)' : 'rgba(242, 180, 90, 0.65)';
+      ctx.lineWidth = isActive ? 2.6 : 2.0;
+      roundedRect(px - 3, py - 3, pw + 6, ph + 6, 8);
       ctx.stroke();
     }
-  } else if (key === 'weapons') {
-    const online = sys.power > 0 && !hasFault && !state.weaponsOverheated;
-    const col = hasFault || state.weaponsOverheated ? '#ff8b73' : (online ? '#ff9d6b' : '#485266');
-    ctx.save();
-    ctx.translate(cx, cy + 1);
-    ctx.strokeStyle = col;
-    ctx.lineWidth = 1.8;
-    ctx.beginPath();
-    ctx.arc(0, 0, 10, 0, Math.PI * 2);
-    ctx.stroke();
-    ctx.rotate(Number(state.turretAngleRad) || 0);
-    ctx.beginPath();
-    ctx.moveTo(0, -2.5); ctx.lineTo(13, -2.5);
-    ctx.moveTo(0, 2.5);  ctx.lineTo(13, 2.5);
-    ctx.stroke();
-    ctx.fillStyle = col;
-    ctx.beginPath();
-    ctx.arc(0, 0, 3.2, 0, Math.PI * 2);
+
+    // Main machinery housing
+    ctx.fillStyle = hasFault
+      ? (blinkOn ? '#5d2422' : '#3a1b1b')
+      : '#273041';
+    ctx.strokeStyle = hasFault
+      ? '#ee6f57'
+      : (isNear || isActive) ? '#f2b45a' : '#8b6f47';
+    ctx.lineWidth = (isNear || isActive || hasFault) ? 1.8 : 1.4;
+    roundedRect(px, py, pw, ph, 5);
     ctx.fill();
+    ctx.stroke();
+
+    // Inner recessed control deck plate
+    ctx.fillStyle = '#151b26';
+    roundedRect(px + 3, py + 3, pw - 6, ph - 6, 3);
+    ctx.fill();
+
+    // Bespoke top-down console / machine art per station
+    if (p.id === 'nav') {
+      // Helm console: curved brass steering wheel + glowing cyan nav screen facing bow window
+      ctx.fillStyle = '#0e1b24';
+      ctx.strokeStyle = '#58c0ae';
+      ctx.lineWidth = 1.1;
+      roundedRect(px + pw * 0.22, py + ph * 0.14, pw * 0.56, ph * 0.34, 3);
+      ctx.fill();
+      ctx.stroke();
+      ctx.strokeStyle = 'rgba(242, 180, 90, 0.8)';
+      ctx.beginPath();
+      ctx.moveTo(px + pw * 0.32, py + ph * 0.31);
+      ctx.lineTo(px + pw * 0.68, py + ph * 0.31);
+      ctx.stroke();
+      const hr = Math.min(pw, ph) * 0.28;
+      const hy = py + ph * 0.68;
+      ctx.strokeStyle = '#d49b54';
+      ctx.lineWidth = 1.7;
+      ctx.beginPath();
+      ctx.arc(cx, hy, hr, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(cx - hr - 2, hy); ctx.lineTo(cx + hr + 2, hy);
+      ctx.moveTo(cx, hy - hr - 2); ctx.lineTo(cx, hy + hr + 2);
+      ctx.stroke();
+    } else if (p.id === 'sensors') {
+      // Wide radar desk + live rotating sweep screen
+      const online = sensorsOnline();
+      ctx.strokeStyle = hasFault ? '#ff8b73' : (online ? '#6cb4ee' : '#485266');
+      ctx.lineWidth = 1.5;
+      const rad = Math.min(pw, ph) * 0.36;
+      ctx.beginPath();
+      ctx.arc(px + pw * 0.28, cy, rad, 0, Math.PI * 2);
+      ctx.stroke();
+      if (online) {
+        const sweep = (performance.now() * 0.0022 * sys.power) % (Math.PI * 2);
+        ctx.strokeStyle = 'rgba(138, 198, 245, 0.92)';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.moveTo(px + pw * 0.28, cy);
+        ctx.lineTo(px + pw * 0.28 + Math.cos(sweep) * rad, cy + Math.sin(sweep) * rad);
+        ctx.stroke();
+      }
+      // Side telemetry bars
+      ctx.fillStyle = online ? '#6cb4ee' : '#485266';
+      ctx.fillRect(px + pw * 0.52, py + ph * 0.28, pw * 0.34, 3);
+      ctx.fillStyle = online ? '#58c0ae' : '#3a4254';
+      ctx.fillRect(px + pw * 0.52, py + ph * 0.48, pw * 0.26, 3);
+      ctx.fillRect(px + pw * 0.52, py + ph * 0.66, pw * 0.30, 3);
+    } else if (p.id === 'engines') {
+      // Twin warm orange thruster manifolds along aft wall
+      ctx.fillStyle = hasFault ? '#ee6f57' : (sys.power > 0 ? '#e88d5b' : '#435066');
+      roundedRect(cx - pw * 0.28, py + ph * 0.14, pw * 0.56, ph * 0.28, 3);
+      ctx.fill();
+      roundedRect(cx - pw * 0.28, py + ph * 0.54, pw * 0.56, ph * 0.28, 3);
+      ctx.fill();
+      ctx.fillStyle = '#ffd1a3';
+      if (sys.power > 0 && !hasFault) {
+        ctx.fillRect(cx - pw * 0.16, py + ph * 0.23, pw * 0.32, ph * 0.10);
+        ctx.fillRect(cx - pw * 0.16, py + ph * 0.63, pw * 0.32, ph * 0.10);
+      }
+    } else if (p.id === 'reactor') {
+      // Glowing round brass/amber Reactor Core housing
+      const glowR = 14 + (state.overcharge ? 10 : 4);
+      const grd = ctx.createRadialGradient(cx, cy, 2, cx, cy, glowR);
+      grd.addColorStop(0, hasFault ? 'rgba(238, 111, 87, 0.90)' : state.overcharge ? 'rgba(255, 210, 110, 0.90)' : 'rgba(242, 180, 90, 0.72)');
+      grd.addColorStop(1, 'rgba(242, 180, 90, 0)');
+      ctx.fillStyle = grd;
+      ctx.beginPath();
+      ctx.arc(cx, cy, glowR, 0, Math.PI * 2);
+      ctx.fill();
+      const coreR = Math.min(pw, ph) * 0.32;
+      ctx.strokeStyle = hasFault ? '#ff8b73' : '#f2b45a';
+      ctx.lineWidth = 2.4;
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.fillStyle = hasFault ? '#ff8b73' : '#ffe2a3';
+      ctx.beginPath();
+      ctx.arc(cx, cy, coreR * 0.45, 0, Math.PI * 2);
+      ctx.fill();
+    } else if (p.id === 'weapons') {
+      // Turret targeting console with live rotating miniature twin barrels
+      const online = sys.power > 0 && !hasFault && !state.weaponsOverheated;
+      const col = hasFault || state.weaponsOverheated ? '#ff8b73' : (online ? '#ff9d6b' : '#485266');
+      ctx.save();
+      ctx.translate(cx, cy);
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath();
+      ctx.arc(0, 0, 8.5, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.rotate(Number(state.turretAngleRad) || 0);
+      ctx.beginPath();
+      ctx.moveTo(0, -2.2); ctx.lineTo(11, -2.2);
+      ctx.moveTo(0, 2.2);  ctx.lineTo(11, 2.2);
+      ctx.stroke();
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.arc(0, 0, 2.8, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.restore();
+    } else if (p.id === 'shields') {
+      // Curved teal emitter dome/array console
+      const col = hasFault ? '#ff8b73' : (sys.power > 0 ? '#58c0ae' : '#435066');
+      ctx.strokeStyle = col;
+      ctx.lineWidth = 2.3;
+      ctx.beginPath();
+      ctx.arc(cx, cy + 5, 13, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.arc(cx, cy + 5, 7.5, Math.PI * 1.15, Math.PI * 1.85);
+      ctx.stroke();
+    }
+
+    // Integrated compact maintenance bar & power dots on system consoles
+    if (sys) {
+      const below = p.id === 'sensors';
+      const barW = Math.max(22, pw - 10);
+      const barY = below ? (py + ph + 4) : (py - 7);
+      const maintFrac = Math.max(0, Math.min(1, sys.maint / 100));
+      const maintColor = hasFault ? '#ee6f57' : sys.maint <= CONFIG.acuteFailureThreshold ? '#f2b45a' : '#58c0ae';
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.90)';
+      ctx.fillRect(cx - barW * 0.5, barY, barW, 3.5);
+      ctx.fillStyle = maintColor;
+      ctx.fillRect(cx - barW * 0.5, barY, barW * maintFrac, 3.5);
+
+      if (sys.max > 0) {
+        const dotGap = 8;
+        const startX = cx - ((sys.max - 1) * dotGap) / 2;
+        const dotY = below ? (py + ph + 11.5) : (py - 12);
+        for (let di = 0; di < sys.max; di++) {
+          ctx.fillStyle = di < sys.power
+            ? (p.id === 'shields' ? '#58c0ae' : p.id === 'engines' ? '#ee8b60' : p.id === 'sensors' ? '#6cb4ee' : p.id === 'weapons' ? '#ff9d6b' : '#f2b45a')
+            : '#2f3749';
+          ctx.beginPath();
+          ctx.arc(startX + di * dotGap, dotY, 2.5, 0, Math.PI * 2);
+          ctx.fill();
+        }
+      }
+
+      if (hasFault || sys.maint <= CONFIG.acuteFailureThreshold) {
+        const badgeText = hasFault
+          ? (sys.fault === 'surge' ? 'SURGE!' : sys.fault === 'offline' ? 'OFFLINE!' : sys.fault === 'glitch' ? 'GLITCH!' : sys.fault === 'leak' ? 'LEAK!' : 'STALL!')
+          : `WORN ${Math.round(sys.maint)}%`;
+        ctx.save();
+        ctx.translate(cx, below ? (py + ph + 22) : (py - 21));
+        if (counterRot) ctx.rotate(counterRot);
+        ctx.font = '800 7px ui-sans-serif, system-ui, sans-serif';
+        const bw = ctx.measureText(badgeText).width;
+        ctx.fillStyle = hasFault ? 'rgba(60, 18, 18, 0.88)' : 'rgba(42, 30, 14, 0.85)';
+        roundedRect(-bw * 0.5 - 3, -5, bw + 6, 10, 3);
+        ctx.fill();
+        ctx.fillStyle = hasFault ? '#ffd1c7' : '#f6cb82';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText(badgeText, 0, 0);
+        ctx.restore();
+      }
+
+      if (hasFault && sys.repair > 0) {
+        ctx.strokeStyle = '#f2b45a';
+        ctx.lineWidth = 3;
+        ctx.beginPath();
+        ctx.arc(cx, cy, Math.max(pw, ph) * 0.42, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sys.repair);
+        ctx.stroke();
+      }
+    }
+
+    // Floating [E] prompt badge right above/beside the nearest interactable console
+    if (isNear) {
+      ctx.save();
+      const bx = p.id === 'nav' ? px - 13 : p.id === 'engines' ? px + pw + 13 : cx;
+      const by = (p.id === 'nav' || p.id === 'engines') ? cy : (p.id === 'sensors' ? py + ph + (sys && (hasFault || sys.maint <= CONFIG.acuteFailureThreshold) ? 35 : 24) : py - (sys && (hasFault || sys.maint <= CONFIG.acuteFailureThreshold) ? 33 : 22));
+      ctx.translate(bx, by);
+      if (counterRot) ctx.rotate(counterRot);
+      ctx.fillStyle = 'rgba(18, 23, 34, 0.94)';
+      ctx.strokeStyle = '#f2b45a';
+      ctx.lineWidth = 1.3;
+      roundedRect(-8, -8, 16, 16, 4);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#f2b45a';
+      ctx.font = '800 9px ui-sans-serif, system-ui, sans-serif';
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('E', 0, 0.5);
+      ctx.restore();
+    }
+
     ctx.restore();
   }
-
-  // Power dots inside room bottom
-  const dotGap = 12;
-  const totalDots = sys.max;
-  const startX = cx - ((totalDots - 1) * dotGap) / 2;
-  for (let i = 0; i < totalDots; i++) {
-    ctx.fillStyle = i < sys.power
-      ? (key === 'shields' ? '#58c0ae' : key === 'engines' ? '#ee8b60' : key === 'sensors' ? '#6cb4ee' : key === 'weapons' ? '#ff9d6b' : '#f2b45a')
-      : '#2f3749';
-    ctx.beginPath();
-    ctx.arc(startX + i * dotGap, r.y + r.h - 10, 3.3, 0, Math.PI * 2);
-    ctx.fill();
-  }
-
-  // Single counter-rotated upright container for room label, status badge & maintenance bar
-  // Anchored at the room symbol/center and sized to fit strictly inside the room box at ANY angle.
-  const roomTextCounterRot = -(getCameraRotation() + (Number(state.heading) || 0));
-  const roomAnchorX = r.x + r.w * 0.5;
-  const roomAnchorY = r.y + r.h * 0.5;
-  const roomMinDim = Math.min(r.w, r.h);
-  const safeInnerW = Math.max(30, Math.min(r.w - 14, roomMinDim * 0.82));
-  const barW = Math.max(28, Math.min(safeInnerW, 48));
-  const maintFrac = Math.max(0, Math.min(1, sys.maint / 100));
-  const maintColor = hasFault ? '#ee6f57' : sys.maint <= CONFIG.acuteFailureThreshold ? '#f2b45a' : '#58c0ae';
-  let badgeText = '';
-  let badgeColor = '#ffd1c7';
-  let badgeBg = 'rgba(60, 18, 18, 0.80)';
-  if (hasFault) {
-    badgeText = sys.fault === 'surge' ? 'SURGE!' : sys.fault === 'offline' ? 'OFFLINE!' : sys.fault === 'glitch' ? 'GLITCH!' : sys.fault === 'leak' ? 'LEAK!' : 'STALL!';
-    badgeColor = '#ffd1c7';
-    badgeBg = 'rgba(60, 18, 18, 0.82)';
-  } else if (sys.maint <= CONFIG.acuteFailureThreshold) {
-    badgeText = `WORN ${Math.round(sys.maint)}%`;
-    badgeColor = '#f6cb82';
-    badgeBg = 'rgba(42, 30, 14, 0.78)';
-  }
-
-  ctx.save();
-  ctx.translate(roomAnchorX, roomAnchorY);
-  if (roomTextCounterRot) ctx.rotate(roomTextCounterRot);
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-
-  // Split cleanly around the room symbol: label (+ badge) above, maintenance bar below,
-  // all inside one single counter-rotated upright container within the room's safe radius.
-  const labelY = -Math.max(15, Math.min(19, roomMinDim * 0.24));
-  const badgeY = labelY - 10.5;
-  const barY = Math.max(24, Math.min(31, roomMinDim * 0.26));
-
-  if (badgeText) {
-    let bFont = 7.5;
-    ctx.font = `800 ${bFont}px ui-sans-serif, system-ui, sans-serif`;
-    let bw = ctx.measureText(badgeText).width;
-    if (bw + 6 > safeInnerW) {
-      bFont = Math.max(6.2, bFont * ((safeInnerW - 6) / Math.max(1, bw)));
-      ctx.font = `800 ${bFont.toFixed(2)}px ui-sans-serif, system-ui, sans-serif`;
-      bw = ctx.measureText(badgeText).width;
-    }
-    ctx.fillStyle = badgeBg;
-    roundedRect(-bw * 0.5 - 3, badgeY - 5, bw + 6, 10, 3);
-    ctx.fill();
-    ctx.fillStyle = badgeColor;
-    ctx.fillText(badgeText, 0, badgeY);
-  }
-
-  const labelStr = sys.name.toUpperCase();
-  let lFont = 8.5;
-  ctx.font = `700 ${lFont}px ui-sans-serif, system-ui, sans-serif`;
-  let lw = ctx.measureText(labelStr).width;
-  if (lw + 6 > safeInnerW) {
-    lFont = Math.max(6.5, lFont * ((safeInnerW - 6) / Math.max(1, lw)));
-    ctx.font = `700 ${lFont.toFixed(2)}px ui-sans-serif, system-ui, sans-serif`;
-    lw = ctx.measureText(labelStr).width;
-  }
-  ctx.fillStyle = 'rgba(14, 18, 28, 0.72)';
-  roundedRect(-lw * 0.5 - 3.5, labelY - 5.5, lw + 7, 11, 3);
-  ctx.fill();
-  ctx.fillStyle = '#f3e9d8';
-  ctx.fillText(labelStr, 0, labelY);
-
-  // Maintenance bar centered right underneath the label
-  const barX = -barW * 0.5;
-  ctx.fillStyle = 'rgba(10, 14, 22, 0.88)';
-  ctx.fillRect(barX, barY, barW, 4);
-  ctx.fillStyle = maintColor;
-  ctx.fillRect(barX, barY, barW * maintFrac, 4);
-  ctx.fillStyle = 'rgba(243, 233, 216, 0.50)';
-  ctx.fillRect(barX + barW * (CONFIG.acuteFailureThreshold / 100), barY - 1, 1, 6);
-  ctx.restore();
-  if (hasFault && sys.repair > 0) {
-    ctx.strokeStyle = '#f2b45a';
-    ctx.lineWidth = 3.5;
-    ctx.beginPath();
-    ctx.arc(cx, cy, 20, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * sys.repair);
-    ctx.stroke();
-  }
-
-  ctx.restore();
 }
 
 function drawCrewmate(sx, sy, shipW, shipH) {
