@@ -3571,8 +3571,8 @@ body.map-open .log-overlay {
 
 .race-grid {
   display: grid;
-  grid-template-columns: repeat(3, 1fr);
-  gap: 7px;
+  grid-template-columns: repeat(4, 1fr);
+  gap: 6px;
 }
 
 .race-btn {
@@ -3620,4 +3620,10 @@ body.map-open .log-overlay {
   border-color: #4be3a6;
   background: rgba(18, 52, 40, 0.88);
   box-shadow: 0 0 0 1px rgba(75, 227, 166, 0.35);
+}
+
+.race-btn[data-race="basalt"].active {
+  border-color: #ff9d57;
+  background: rgba(58, 34, 24, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 157, 87, 0.35);
 }

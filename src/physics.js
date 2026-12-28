@@ -1218,7 +1218,7 @@ function update(dt) {
   updateWeaponsAndPulses(dt);
   const c = state.crew;
   const race = getCrewRace();
-  const ignoreCol = !!race.ignoreCollisions;
+  const ignoreCol = !!race.ignorePropCollisions;
   const walkAspect = shipWalkAspect || (355 / 780);
   const speedNorm = (CONFIG.crewWalkSpeed || 0.22) * (Number(race.speedMult) || 1.0); // scaled by race speed trait
   const canManualWalk = state.mode === 'playing' && !state.stationed && !state.mapMode;

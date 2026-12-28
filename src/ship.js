@@ -163,9 +163,8 @@ function isInsideShipDeckNorm(nx, ny) {
   return inTopRow || inBotRow;
 }
 
-function isWalkableCrewNorm(nx, ny, ignoreCollisions = false) {
-  if (ignoreCollisions) return isInsideShipDeckNorm(nx, ny);
-  if (isBlockedBySolidProp(nx, ny)) return false;
+function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
+  if (!ignorePropCollisions && isBlockedBySolidProp(nx, ny)) return false;
   const padX = 0.012;
   const padY = 0.026;
   const keys = Object.keys(lastRoomNorms);

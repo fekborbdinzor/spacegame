@@ -2917,6 +2917,101 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     ctx.fillRect(3.8, -3.5, 1.6, 7.0);
     ctx.fillStyle = '#e6fbff';
     ctx.fillRect(4.1, -2.0, 0.9, 2.6);
+  } else if (raceId === 'basalt') {
+    // Top-down Basalt (Rockfolk): chunky faceted slate-charcoal boulder shoulders + glowing magma seams
+    if (isWalkingAnim) {
+      ctx.fillStyle = '#2d2b30';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.25;
+      roundedRect(-2.4 + stride * 2.8, -9.2, 6.2, 4.4, 1.2);
+      ctx.fill(); ctx.stroke();
+      roundedRect(-2.4 - stride * 2.8, 4.8, 6.2, 4.4, 1.2);
+      ctx.fill(); ctx.stroke();
+    }
+    const torsoTwist = isWalkingAnim ? stride * 0.05 : 0;
+    ctx.save();
+    ctx.rotate(torsoTwist);
+
+    // Thick rocky arms & stone fists
+    ctx.fillStyle = '#534d52';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.35;
+    roundedRect(-0.5 + reachLeft * 0.4, -12.0, 7.6 + Math.max(0, reachLeft * 0.5), 4.6, 1.4);
+    ctx.fill(); ctx.stroke();
+    roundedRect(-0.5 + reachRight * 0.4, 7.4, 7.6 + Math.max(0, reachRight * 0.5), 4.6, 1.4);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = '#3b363c';
+    ctx.beginPath();
+    ctx.arc(7.0 + reachLeft, -9.7, 2.6, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    ctx.beginPath();
+    ctx.arc(7.0 + reachRight, 9.7, 2.6, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+
+    if (isOperating) {
+      ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
+      ctx.beginPath();
+      ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
+    // Faceted wide boulder shoulders (heavier silhouette than Human/Android)
+    ctx.fillStyle = '#4a454a';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-7.2, -9.8);
+    ctx.lineTo(-1.8, -11.6);
+    ctx.lineTo(5.0, -9.2);
+    ctx.lineTo(6.4, -2.5);
+    ctx.lineTo(6.4, 2.5);
+    ctx.lineTo(5.0, 9.2);
+    ctx.lineTo(-1.8, 11.6);
+    ctx.lineTo(-7.2, 9.8);
+    ctx.lineTo(-8.8, 3.8);
+    ctx.lineTo(-8.8, -3.8);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+
+    // Glowing magma fissure cracks across back/shoulders
+    const emberA = 0.72 + Math.sin(nowSec * 3.0) * 0.22;
+    ctx.strokeStyle = `rgba(255, 138, 66, ${emberA.toFixed(3)})`;
+    ctx.lineWidth = 1.5;
+    ctx.beginPath();
+    ctx.moveTo(-6.2, -6.2); ctx.lineTo(-2.8, -3.0); ctx.lineTo(-4.8, 2.2);
+    ctx.moveTo(-2.8, -3.0); ctx.lineTo(2.0, -6.0);
+    ctx.moveTo(-4.8, 2.2);  ctx.lineTo(1.8, 6.2);
+    ctx.stroke();
+    ctx.restore();
+
+    // Angular faceted rock head plate + warm glowing ember eyes facing +X
+    ctx.fillStyle = '#625b61';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.45;
+    ctx.beginPath();
+    ctx.moveTo(-5.0, -4.6);
+    ctx.lineTo(1.4, -6.2);
+    ctx.lineTo(6.2, -3.6);
+    ctx.lineTo(6.8, 0);
+    ctx.lineTo(6.2, 3.6);
+    ctx.lineTo(1.4, 6.2);
+    ctx.lineTo(-5.0, 4.6);
+    ctx.lineTo(-6.0, 0);
+    ctx.closePath();
+    ctx.fill();
+    ctx.stroke();
+    // Glowing amber ember eyes
+    ctx.fillStyle = '#ffb84d';
+    ctx.beginPath();
+    ctx.arc(3.8, -2.5, 1.3, 0, Math.PI * 2);
+    ctx.arc(3.8, 2.5, 1.3, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = '#fff0b8';
+    ctx.beginPath();
+    ctx.arc(4.2, -2.5, 0.55, 0, Math.PI * 2);
+    ctx.arc(4.2, 2.5, 0.55, 0, Math.PI * 2);
+    ctx.fill();
   } else {
   // Human: top-down cream-helmet / mustard-jumpsuit astronaut
   // Subtle alternating boot toes peeking out beneath shoulders while walking

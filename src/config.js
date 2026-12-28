@@ -284,28 +284,42 @@ const RACES = {
     id: 'human',
     name: 'Human',
     speedMult: 1.0,
-    ignoreCollisions: false,
+    ignorePropCollisions: false,
     ionVulnerable: false,
     contactDamagePerSec: 0,
+    blasterDmgMult: 1.0,
     tagline: 'Balanced crew'
   },
   android: {
     id: 'android',
     name: 'Android',
     speedMult: 1.0,
-    ignoreCollisions: false,
+    ignorePropCollisions: false,
     ionVulnerable: true,
     contactDamagePerSec: 0,
+    blasterDmgMult: 1.0,
     tagline: 'Takes damage from ion weapons'
   },
   ooze: {
     id: 'ooze',
     name: 'Ooze',
     speedMult: 0.62,
-    ignoreCollisions: true,
+    ignorePropCollisions: true,
     ionVulnerable: false,
     contactDamagePerSec: 18,
-    tagline: 'Phases through walls/consoles · slower · passive contact dmg'
+    blasterDmgMult: 1.0,
+    tagline: 'Passes through consoles · slower · passive contact dmg'
+  },
+  basalt: {
+    id: 'basalt',
+    name: 'Basalt',
+    speedMult: 0.78,
+    ignorePropCollisions: false,
+    ionVulnerable: false,
+    contactDamagePerSec: 0,
+    blasterDmgMult: 0.5,
+    maxHpMult: 1.5,
+    tagline: 'Heavy rock tank · slower · halves blaster dmg'
   }
 };
 
