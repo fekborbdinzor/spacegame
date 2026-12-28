@@ -2,8 +2,8 @@
 import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
-import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys } from './state.js';
-import { isWalkableCrewNorm, isBoltPassableNorm, isBlasterActiveOnDeck, findRoomContainingNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
+import { isWalkableCrewNorm, isBoltPassableNorm, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 
@@ -1393,13 +1393,23 @@ function update(dt) {
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
         if (!isBoltPassableNorm(nx, ny)) {
-          // Spawn crisp teal impact sparks in ship-local screen space
+          const hitProp = findPropAtNorm(nx, ny);
+          const hitSys = (gameSettings.friendlyFire && hitProp && hitProp.station && hitProp.station !== 'nav')
+            ? state.systems[hitProp.station]
+            : null;
+          if (hitSys) {
+            const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
+            hitSys.maint = Math.max(0, hitSys.maint - dmg);
+            AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+          }
+          // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a console; teal otherwise)
           const hx = lastShipGeom.sx + b.nx * sw;
           const hy = lastShipGeom.sy + b.ny * sh;
           for (let k = 0; k < 6; k++) {
             const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * 1.4;
             const spd = 40 + Math.random() * 90;
-            spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.14, 1.8 + Math.random() * 1.4, k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+            const col = hitSys ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+            spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.14, 1.8 + Math.random() * 1.4, col);
           }
           hit = true;
           break;

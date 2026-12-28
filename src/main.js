@@ -2,12 +2,12 @@
 import { CONFIG, ROOM_STAND_NORM, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted } from './state.js';
+import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt } from './physics.js';
 import { resizeCanvas, render } from './render.js';
-import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
 
 /* ---------- EVENT LISTENERS ---------- */
@@ -159,7 +159,23 @@ ui.audioBtn.addEventListener('click', () => {
   const on = AudioEngine.toggle();
   ui.audioBtn.textContent = on ? '🔊 Sound On' : '🔇 Sound Off';
   ui.audioBtn.classList.toggle('active', on);
+  syncSettingsUI();
 });
+
+const friendlyFireToggle = document.getElementById('friendlyFireToggle');
+if (friendlyFireToggle) {
+  friendlyFireToggle.addEventListener('click', () => {
+    gameSettings.friendlyFire = !gameSettings.friendlyFire;
+    AudioEngine.playClick();
+    syncSettingsUI();
+  });
+}
+const modalAudioToggle = document.getElementById('modalAudioToggle');
+if (modalAudioToggle) {
+  modalAudioToggle.addEventListener('click', () => {
+    ui.audioBtn.click();
+  });
+}
 
 ui.pauseBtn.addEventListener('click', togglePause);
 ui.restartTopBtn.addEventListener('click', startNewGame);
@@ -792,7 +808,8 @@ function boot() {
   setState(makeInitialState(false));
   initStars();
   resizeCanvas();
-  addLog('Ready for launch. Press Launch Ship to begin.', 'cozy');
+  addLog('Ready to depart. Press Start to begin.', 'cozy');
+  syncSettingsUI();
   syncUI();
   if (rafId) cancelAnimationFrame(rafId);
   setRafId(requestAnimationFrame(frame));

@@ -40,7 +40,7 @@ function getPropById(id) {
   return null;
 }
 
-function isBlockedBySolidProp(nx, ny) {
+function findPropAtNorm(nx, ny) {
   const rx = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileW;
   const ry = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileH;
   for (let i = 0; i < SHIP_PROPS.length; i++) {
@@ -48,10 +48,14 @@ function isBlockedBySolidProp(nx, ny) {
     if (!p.solid) continue;
     const r = getPropNormRect(p);
     if (nx > r.x0 - rx && nx < r.x1 + rx && ny > r.y0 - ry && ny < r.y1 + ry) {
-      return true;
+      return p;
     }
   }
-  return false;
+  return null;
+}
+
+function isBlockedBySolidProp(nx, ny) {
+  return !!findPropAtNorm(nx, ny);
 }
 
 function getNearbyInteractable(nx, ny) {
@@ -1042,6 +1046,7 @@ export {
   makeShipDoors,
   getPropNormRect,
   getPropById,
+  findPropAtNorm,
   isBlockedBySolidProp,
   getNearbyInteractable,
   isBoltPassableNorm,

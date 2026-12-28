@@ -80,3 +80,8 @@ export function setUiAccum(next) { uiAccum = next; }
 
 export let booted = false;
 export function setBooted(next) { booted = next; }
+
+// Persistent session/host settings (synced across restarts; ready for multiplayer lobby sync)
+export const gameSettings = {
+  friendlyFire: false
+};

@@ -2701,12 +2701,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   const recoil = Math.max(0, Number(state.blasterRecoil) || 0);
   const flash = Math.max(0, Number(state.blasterFlash) || 0);
 
-  // Subtle amber locator ring + soft overhead contact shadow (unrotated)
-  ctx.strokeStyle = isOperating ? 'rgba(88, 192, 174, 0.45)' : 'rgba(242, 180, 90, 0.36)';
-  ctx.lineWidth = 1.05;
-  ctx.beginPath();
-  ctx.arc(0, 0, 12.6, 0, Math.PI * 2);
-  ctx.stroke();
+  // Soft overhead contact shadow directly beneath the crewmate (no outer halo ring)
   ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
   ctx.ellipse(1.2, 1.8, 10.6, 9.6, 0, 0, Math.PI * 2);

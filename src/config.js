@@ -42,6 +42,7 @@ const CONFIG = {
   weaponFireRates: [0, 1.4, 3.2, 5.1],    // Shots/sec by Weapons power level (0..3)
   weaponHeatPerShot: 7.0,                 // Heat units added per pulse (0..100 gauge)
   weaponMaintDecayPerShot: 0.141,         // Maintenance % wear per pulse fired (with 0.1x passive, 3-pip 5.1/s matches old 0.798%/s)
+  blasterFriendlyFireMaintDmg: 4.0,       // Maint % dmg per player Pulse Blaster bolt hitting a console when Friendly Fire is ON
   weaponCoolingPerSec: 18.0,              // Passive cooling units/sec (1-pip: 9.8 <= 18.0 => never overheats!)
   weaponOverheatUnlockHeat: 25.0,         // Overheat clears once heat cools back down to <= 25%
   weaponPulseSpeedWorld: 14.5,            // Energy pulse speed in shipW/sec units

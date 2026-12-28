@@ -42,19 +42,33 @@
       <button class="map-clear-wp-btn" id="mapClearWpBtn" type="button" title="Clear active navigation waypoint">✕ Clear WP</button>
       <button class="map-close-btn" id="mapCloseBtn" type="button" title="Close Voyage Map and return to ship view">✕ Close Map</button>
 
-      <!-- START / TRANSITION / END OVERLAY -->
+      <!-- START / SETTINGS / TRANSITION / END OVERLAY -->
       <div class="overlay" id="overlay">
         <div class="modal-card" id="modalCard">
-          <div class="modal-kicker" id="modalKicker">Deep Rim Courier · Solo Hangout</div>
+          <div class="modal-kicker" id="modalKicker" style="display:none;"></div>
           <h1 class="modal-title" id="modalTitle">SS Marigold</h1>
-          <p class="modal-body" id="modalBody">
-            Walk to any room on the ship and tap <strong>Station</strong> to interact with its systems.
-          </p>
+          <p class="modal-body" id="modalBody" style="display:none;"></p>
+          <div class="modal-settings" id="modalSettings">
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-label">Friendly Fire</div>
+                <div class="setting-desc">Blaster bolts damage ship systems (and crew on the same ship)</div>
+              </div>
+              <button class="setting-toggle" id="friendlyFireToggle" type="button" role="switch" aria-checked="false">OFF</button>
+            </div>
+            <div class="setting-row">
+              <div class="setting-meta">
+                <div class="setting-label">Audio</div>
+                <div class="setting-desc">Synthesized ship engines, alerts &amp; blaster SFX</div>
+              </div>
+              <button class="setting-toggle active" id="modalAudioToggle" type="button" role="switch" aria-checked="true">ON</button>
+            </div>
+          </div>
           <div class="stats-grid" id="modalStats" style="display:none;">
             <div class="stat-box"><div class="stat-val" id="statSectors">0</div><div class="stat-lbl">Progress %</div></div>
             <div class="stat-box"><div class="stat-val" id="statRepairs">0</div><div class="stat-lbl">Patches</div></div>
           </div>
-          <button class="primary-btn" id="modalPrimaryBtn">Launch Ship</button>
+          <button class="primary-btn" id="modalPrimaryBtn">Start</button>
         </div>
       </div>
       <!-- FLOATING COLLAPSIBLE SHIP LOG OVERLAY -->

@@ -2,7 +2,7 @@
 import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys } from './state.js';
+import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, weaponKeys, gameSettings } from './state.js';
 import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
@@ -147,12 +147,29 @@ function continueNextSector() {
   syncUI();
 }
 
+function syncSettingsUI() {
+  const ffBtn = document.getElementById('friendlyFireToggle');
+  if (ffBtn) {
+    const on = !!gameSettings.friendlyFire;
+    ffBtn.textContent = on ? 'ON' : 'OFF';
+    ffBtn.classList.toggle('active', on);
+    ffBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+  const audBtn = document.getElementById('modalAudioToggle');
+  if (audBtn) {
+    const on = !!AudioEngine.enabled;
+    audBtn.textContent = on ? 'ON' : 'OFF';
+    audBtn.classList.toggle('active', on);
+    audBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
+}
+
 function togglePause() {
   if (state.mode === 'playing') {
     state.mode = 'paused';
     AudioEngine.silenceBoosters(0.06);
     ui.pauseBtn.textContent = '▶ Resume';
-    showModal('Standing By', 'Game Paused', 'Catch your breath—the coffee will stay warm until you’re ready.', 'Resume Drift', false);
+    showModal('', 'Paused', '', 'Resume', false, true);
   } else if (state.mode === 'paused') {
     state.mode = 'playing';
     ui.pauseBtn.textContent = '⏸ Pause';
@@ -160,12 +177,19 @@ function togglePause() {
   }
 }
 
-function showModal(kicker, title, body, btnLabel, showStats = false) {
-  ui.modalKicker.textContent = kicker;
+function showModal(kicker, title, body, btnLabel, showStats = false, showSettings = false) {
+  ui.modalKicker.textContent = kicker || '';
+  ui.modalKicker.style.display = kicker ? '' : 'none';
   ui.modalTitle.textContent = title;
-  ui.modalBody.textContent = body;
+  ui.modalBody.textContent = body || '';
+  ui.modalBody.style.display = body ? '' : 'none';
   ui.modalPrimaryBtn.textContent = btnLabel;
   ui.modalStats.style.display = showStats ? 'grid' : 'none';
+  const settingsEl = document.getElementById('modalSettings');
+  if (settingsEl) {
+    settingsEl.style.display = showSettings ? 'flex' : 'none';
+    if (showSettings) syncSettingsUI();
+  }
   if (showStats) {
     ui.statSectors.textContent = `${Math.round(state.jump)}%`;
     ui.statRepairs.textContent = String(state.repairsDone);
@@ -801,6 +825,7 @@ export {
   continueNextSector,
   togglePause,
   showModal,
+  syncSettingsUI,
   adjustPower,
   setPowerExact,
   cyclePower,
