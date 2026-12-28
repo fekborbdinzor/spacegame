@@ -2664,153 +2664,147 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   };
   ctx.save();
   ctx.translate(cx, cy);
-  ctx.scale(1.12, 1.12);
 
-  // Subtle floor locator ring + soft contact shadow
-  ctx.strokeStyle = 'rgba(242, 180, 90, 0.36)';
+  // Subtle amber locator ring + soft overhead contact shadow (unrotated)
+  ctx.strokeStyle = 'rgba(242, 180, 90, 0.34)';
   ctx.lineWidth = 1.1;
   ctx.beginPath();
-  ctx.ellipse(0, 12.2, 9.8, 3.8, 0, 0, Math.PI * 2);
+  ctx.arc(0, 0, 12.6, 0, Math.PI * 2);
   ctx.stroke();
-  ctx.fillStyle = 'rgba(0,0,0,0.42)';
+  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
   ctx.beginPath();
-  ctx.ellipse(0, 12.2, 7.6, 2.9, 0, 0, Math.PI * 2);
+  ctx.ellipse(1.2, 1.8, 10.6, 9.6, 0, 0, Math.PI * 2);
   ctx.fill();
+
+  // Top-down facing rotation (+X = forward toward visor/hands; 0 = nose-right)
+  ctx.rotate(Number(state.crew.facingRad) || 0);
 
   const outline = '#141922';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
-  // Oxygen / life-support backpack peeking behind shoulders
-  ctx.fillStyle = '#3f4d63';
+  // Twin-cylinder life-support / O2 backpack peeking off the back (-X)
+  ctx.fillStyle = '#3f4e66';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.3;
-  roundedRect(-8.8, -1.5, 4.6, 9.2, 2);
+  roundedRect(-10.2, -6.2, 5.2, 5.4, 2.2);
   ctx.fill();
   ctx.stroke();
-  ctx.fillStyle = '#58c0ae';
-  ctx.beginPath();
-  ctx.arc(-6.6, 0.8, 1.0, 0, Math.PI * 2);
+  roundedRect(-10.2, 0.8, 5.2, 5.4, 2.2);
   ctx.fill();
-
-  // Boots / legs
+  ctx.stroke();
+  // Pack bridge & tiny teal status indicator strip
   ctx.fillStyle = '#2d3748';
+  ctx.fillRect(-8.8, -1.6, 3.0, 3.2);
+  ctx.fillStyle = '#58c0ae';
+  ctx.fillRect(-9.2, -4.4, 1.6, 2.0);
+  ctx.fillRect(-9.2, 2.4, 1.6, 2.0);
+
+  // Forearms & gloved hands reaching slightly forward (+X)
+  const reachRight = (state.crew.state === 'repair' || state.crew.state === 'sip') ? 2.2 : 0;
+  ctx.fillStyle = '#e3a246';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.25;
-  roundedRect(-5.0, 7.8, 4.2, 4.8, 1.8);
+  roundedRect(-0.5, -10.8, 7.2, 3.8, 1.9);
   ctx.fill();
   ctx.stroke();
-  roundedRect(0.8, 7.8, 4.2, 4.8, 1.8);
+  roundedRect(-0.5 + reachRight * 0.4, 7.0, 7.2 + reachRight * 0.6, 3.8, 1.9);
   ctx.fill();
   ctx.stroke();
-
-  // Left arm & glove
-  ctx.fillStyle = '#e3a246';
-  roundedRect(-8.2, -0.5, 3.4, 7.0, 1.6);
-  ctx.fill();
-  ctx.stroke();
+  // Dark-slate gloves
   ctx.fillStyle = '#2d3748';
   ctx.beginPath();
-  ctx.arc(-6.5, 6.2, 1.7, 0, Math.PI * 2);
+  ctx.arc(6.8, -8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-
-  // Right arm & glove (raised slightly when sipping coffee or repairing)
-  const rightArmY = (state.crew.state === 'repair' || state.crew.state === 'sip') ? -2.2 : -0.5;
-  ctx.fillStyle = '#f2b45a';
-  roundedRect(4.8, rightArmY, 3.4, 7.0, 1.6);
-  ctx.fill();
-  ctx.stroke();
-  ctx.fillStyle = '#2d3748';
   ctx.beginPath();
-  ctx.arc(6.5, rightArmY + 6.7, 1.7, 0, Math.PI * 2);
+  ctx.arc(6.8 + reachRight, 8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
 
-  // Jumpsuit torso (cozy Marigold mustard with shaded waist & teal badge)
+  // Wide rounded overhead shoulders / spacesuit torso (iconic top-down figure silhouette)
   ctx.fillStyle = '#f2b45a';
-  roundedRect(-5.5, -2.2, 11.0, 11.2, 3.6);
-  ctx.fill();
-  ctx.fillStyle = '#d18f38';
-  ctx.fillRect(-4.6, 5.2, 9.2, 2.8);
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.35;
-  roundedRect(-5.5, -2.2, 11.0, 11.2, 3.6);
-  ctx.stroke();
-  // Teal chest stripe / mission patch + belt buckle
-  ctx.fillStyle = '#58c0ae';
-  ctx.fillRect(-3.6, 0.2, 7.2, 1.8);
-  ctx.fillStyle = '#334055';
-  ctx.fillRect(-5.0, 6.0, 10.0, 1.7);
-  ctx.fillStyle = '#f7e4bc';
-  ctx.fillRect(-1.4, 5.9, 2.8, 1.9);
-
-  // Helmet collar ring
-  ctx.fillStyle = '#3a8c7e';
-  ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.1;
-  roundedRect(-5.2, -3.4, 10.4, 2.6, 1.2);
-  ctx.fill();
-  ctx.stroke();
-
-  // Space helmet (crisp cream dome with subtle shading & dark ink outline)
-  ctx.fillStyle = '#f7eedc';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.4;
-  ctx.beginPath();
-  ctx.arc(0, -8.2, 6.8, 0, Math.PI * 2);
+  roundedRect(-5.6, -9.8, 10.6, 19.6, 5.2);
   ctx.fill();
   ctx.stroke();
-  // Glossy dark-teal visor
-  ctx.fillStyle = '#1e3444';
-  ctx.strokeStyle = '#14202b';
-  ctx.lineWidth = 0.9;
-  roundedRect(-4.6, -11.0, 9.2, 5.4, 2.4);
+  // Teal shoulder stripes (subtle role/crew color accent)
+  ctx.fillStyle = '#58c0ae';
+  roundedRect(-3.6, -8.2, 5.8, 2.2, 1.0);
   ctx.fill();
-  ctx.stroke();
-  // Visor highlight glint
-  ctx.fillStyle = 'rgba(158, 240, 228, 0.72)';
-  roundedRect(-3.4, -10.0, 4.2, 1.5, 0.75);
+  roundedRect(-3.6, 6.0, 5.8, 2.2, 1.0);
   ctx.fill();
-  ctx.fillStyle = 'rgba(255, 255, 255, 0.65)';
-  ctx.beginPath();
-  ctx.arc(2.5, -9.2, 0.9, 0, Math.PI * 2);
-  ctx.fill();
-
-  // Tiny helmet comms antenna
+  // Brass collar ring visible underneath helmet
+  ctx.fillStyle = '#3a8c7e';
   ctx.strokeStyle = outline;
-  ctx.lineWidth = 1.1;
+  ctx.lineWidth = 1.0;
   ctx.beginPath();
-  ctx.moveTo(5.6, -11.8);
-  ctx.lineTo(7.0, -15.4);
+  ctx.arc(0.4, 0, 7.0, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Overhead round cream helmet dome
+  ctx.fillStyle = '#f7eedc';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 1.45;
+  ctx.beginPath();
+  ctx.arc(0.8, 0, 6.2, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  // Curved wrap-around dark-teal visor facing forward (+X)
+  ctx.fillStyle = '#1b3140';
+  ctx.strokeStyle = '#122029';
+  ctx.lineWidth = 0.8;
+  ctx.beginPath();
+  ctx.arc(1.2, 0, 5.3, -1.02, 1.02);
+  ctx.quadraticCurveTo(3.2, 0, 1.2 + Math.cos(-1.02) * 5.3, Math.sin(-1.02) * 5.3);
+  ctx.closePath();
+  ctx.fill();
+  ctx.stroke();
+  // Bright cyan glass glint arc on visor
+  ctx.strokeStyle = 'rgba(158, 240, 228, 0.80)';
+  ctx.lineWidth = 1.3;
+  ctx.beginPath();
+  ctx.arc(1.2, 0, 4.3, -0.78, -0.18);
+  ctx.stroke();
+  // Tiny subtle helmet crown seam + comms antenna nub
+  ctx.strokeStyle = 'rgba(20, 25, 34, 0.22)';
+  ctx.lineWidth = 0.9;
+  ctx.beginPath();
+  ctx.moveTo(-4.8, 0);
+  ctx.lineTo(1.2, 0);
   ctx.stroke();
   ctx.fillStyle = '#f2b45a';
+  ctx.strokeStyle = outline;
+  ctx.lineWidth = 0.9;
   ctx.beginPath();
-  ctx.arc(7.1, -15.7, 1.2, 0, Math.PI * 2);
+  ctx.arc(-3.6, -4.4, 1.3, 0, Math.PI * 2);
   ctx.fill();
+  ctx.stroke();
 
-  // Little tool glow when repairing / steaming mug when sipping
+  // Repair torch / coffee mug held cleanly ahead of the right glove
   if (state.crew.state === 'repair') {
     ctx.fillStyle = '#fff0a6';
     ctx.strokeStyle = '#e09a38';
-    ctx.lineWidth = 1;
+    ctx.lineWidth = 1.1;
     ctx.beginPath();
-    ctx.arc(9.4, 3.0, 2.8, 0, Math.PI * 2);
+    ctx.arc(11.6, 8.9, 2.8, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
   } else if (state.crew.state === 'sip') {
     ctx.fillStyle = '#f3e2c3';
     ctx.strokeStyle = outline;
-    ctx.lineWidth = 1;
-    roundedRect(7.4, 1.2, 3.8, 4.4, 1);
+    ctx.lineWidth = 1.0;
+    ctx.beginPath();
+    ctx.arc(10.8, 8.9, 2.4, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(255, 245, 225, 0.65)';
-    ctx.lineWidth = 0.8;
+    ctx.fillStyle = '#6e472b';
     ctx.beginPath();
-    ctx.moveTo(8.8, 0.6);
-    ctx.lineTo(9.4, -1.6);
-    ctx.stroke();
+    ctx.arc(10.8, 8.9, 1.3, 0, Math.PI * 2);
+    ctx.fill();
   }
   ctx.restore();
 }

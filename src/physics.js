@@ -1247,8 +1247,11 @@ function update(dt) {
 
   let movedThisFrame = false;
   let manualRoomChanged = false;
+  const startCrewX = c.x;
+  const startCrewY = c.y;
 
   if (hasManualInput) {
+    c.facingRad = Math.atan2(mwY * walkAspect, mwX);
     if (state.crewPath && state.crewPath.length > 0) state.crewPath.length = 0;
     const uLen = Math.hypot(mwX, mwY * walkAspect);
     const stepDist = speedNorm * dt;
@@ -1333,6 +1336,14 @@ function update(dt) {
       c.x += dx * frac;
       c.y += dy * frac;
       stepBudget = 0;
+    }
+  }
+
+  if (!hasManualInput && movedThisFrame) {
+    const mdx = c.x - startCrewX;
+    const mdy = (c.y - startCrewY) * walkAspect;
+    if (Math.hypot(mdx, mdy) > 1e-5) {
+      c.facingRad = Math.atan2(mdy, mdx);
     }
   }
 

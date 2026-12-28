@@ -334,11 +334,12 @@ function makeInitialState(keepStats = false) {
     crewPath: [],
     crew: {
       x: ROOM_STAND_NORM.nav.x, y: ROOM_STAND_NORM.nav.y, // start centered in Navigation so Helm is right ahead on launch
-      tx: 0.735, ty: 0.322,
+      tx: ROOM_STAND_NORM.nav.x, ty: ROOM_STAND_NORM.nav.y,
       targetRoom: 'nav', // 'reactor' | 'shields' | 'engines' | 'sensors' | 'nav' | 'galley'
       state: 'idle', // idle | walk | repair | sip
       actionTimer: 0,
-      bob: 0
+      bob: 0,
+      facingRad: 0 // 0 = facing right/bow (+X) in ship-local top-down space
     },
     logs: []
   };
