@@ -65,9 +65,14 @@ async function waitForServer(timeoutMs = 6000) {
 
 let serverProc = null;
 let tunnelProc = null;
+let healthTimer = null;
 let copiedUrl = '';
 
 function cleanup() {
+  if (healthTimer) {
+    clearInterval(healthTimer);
+    healthTimer = null;
+  }
   if (tunnelProc && !tunnelProc.killed) {
     try { tunnelProc.kill(); } catch {}
   }
@@ -181,8 +186,33 @@ async function main() {
         ? '  (Already copied to your clipboard!)'
         : '  (Select & copy the link above to share.)');
       console.log('  Keep this window open while playing. Press Ctrl+C to close.');
+      console.log('  (Silently checking tunnel health every 30s — will alert only if it drops.)');
       console.log('  ================================================');
       console.log('');
+
+      // Quiet periodic tunnel health monitor (alerts only on state changes)
+      if (healthTimer) clearInterval(healthTimer);
+      let wasOnline = live;
+      let failStreak = 0;
+      const stamp = () => new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit', second: '2-digit' });
+      healthTimer = setInterval(async () => {
+        try {
+          const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(4000) });
+          if (res.ok) {
+            failStreak = 0;
+            if (!wasOnline) {
+              wasOnline = true;
+              console.log(`  [${stamp()}] Tunnel is ONLINE: ${url}`);
+            }
+            return;
+          }
+        } catch {}
+        failStreak += 1;
+        if (wasOnline && failStreak >= 2) {
+          wasOnline = false;
+          console.log(`  [${stamp()}] WARNING: Tunnel unreachable — friends may disconnect. Check internet or restart start-online.bat.`);
+        }
+      }, 30000);
       announcing = false;
     }
   };
