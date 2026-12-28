@@ -4,7 +4,7 @@ import { getEffectiveEnginePower } from './ship.js';
 /* ---------- AUDIO ENGINE (WEB AUDIO API, USER-TRIGGERED) ---------- */
 const AudioEngine = {
   ctx: null,
-  enabled: false,
+  enabled: true,
   master: null,
   boosterSrc: null,
   boosterFilter: null,
@@ -84,6 +84,14 @@ const AudioEngine = {
     if (this.boosterGain) this.boosterGain.gain.setTargetAtTime(0.0, now, tau);
     if (this.rumbleGain) this.rumbleGain.gain.setTargetAtTime(0.0, now, tau);
     if (this.retroGain) this.retroGain.gain.setTargetAtTime(0.0, now, tau);
+  },
+
+  unlock() {
+    if (!this.enabled) return false;
+    this.init();
+    if (!this.ctx) return false;
+    if (this.ctx.state === 'suspended') this.ctx.resume();
+    return true;
   },
 
   toggle() {

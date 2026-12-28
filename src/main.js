@@ -138,10 +138,21 @@ document.querySelectorAll('.throttle-preset').forEach(btn => {
 });
 
 ui.modalPrimaryBtn.addEventListener('click', () => {
+  AudioEngine.unlock();
   if (state.mode === 'paused') togglePause();
   else if (state.mode === 'victory') continueNextSector();
   else startNewGame();
 });
+
+const unlockAudioOnFirstGesture = (e) => {
+  if (e.target && e.target.closest && e.target.closest('#audioBtn')) return;
+  if (e.type === 'keydown' && e.key && e.key.toLowerCase() === 'm') return;
+  AudioEngine.unlock();
+  window.removeEventListener('pointerdown', unlockAudioOnFirstGesture, true);
+  window.removeEventListener('keydown', unlockAudioOnFirstGesture, true);
+};
+window.addEventListener('pointerdown', unlockAudioOnFirstGesture, true);
+window.addEventListener('keydown', unlockAudioOnFirstGesture, true);
 
 ui.audioBtn.addEventListener('click', () => {
   const on = AudioEngine.toggle();
