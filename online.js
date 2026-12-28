@@ -109,6 +109,10 @@ async function main() {
     console.log(`  Local server ready at http://localhost:${PORT}/`);
   }
 
+  if (process.platform === 'win32') {
+    spawn('cmd.exe', ['/c', 'start', '', `http://localhost:${PORT}/`], { detached: true, stdio: 'ignore' }).unref();
+  }
+
   const cloudflaredBin = findCloudflared();
   let urlRegex;
 
@@ -137,22 +141,49 @@ async function main() {
     process.exit(1);
   }
 
-  const handleChunk = (chunk) => {
+  const waitForPublicHealth = async (url) => {
+    const deadline = Date.now() + 20000;
+    while (Date.now() < deadline) {
+      try {
+        const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500) });
+        if (res.ok) return true;
+      } catch {}
+      await new Promise((r) => setTimeout(r, 1500));
+    }
+    return false;
+  };
+
+  let announcing = false;
+  const handleChunk = async (chunk) => {
     const text = String(chunk);
     const match = text.match(urlRegex);
-    if (match && match[0] && match[0] !== copiedUrl) {
-      copiedUrl = match[0];
-      const copied = copyToClipboard(copiedUrl);
+    if (match && match[0] && match[0] !== copiedUrl && !announcing) {
+      announcing = true;
+      const url = match[0];
+      copiedUrl = url;
+      const copied = copyToClipboard(url);
       console.log('');
-      console.log('  ================================================');
-      console.log(`  SHAREABLE URL: ${copiedUrl}`);
+      console.log(`  Tunnel assigned: ${url}`);
       console.log(copied
-        ? '  (Copied to your clipboard automatically!)'
+        ? '  (Copied to clipboard — waiting a few seconds for DNS to go live...)'
+        : '  (Waiting a few seconds for DNS to go live...)');
+      const live = await waitForPublicHealth(url);
+      console.log('');
+      console.log('  ================================================');
+      console.log(`  SHAREABLE URL: ${url}`);
+      console.log(live
+        ? '  STATUS: LIVE & READY! Share this link in Discord.'
+        : '  STATUS: Still propagating DNS (normal for 10–30s on new links).');
+      if (!live) {
+        console.log('  If your browser cached NXDOMAIN, refresh in 15s or run: ipconfig /flushdns');
+      }
+      console.log(copied
+        ? '  (Already copied to your clipboard!)'
         : '  (Select & copy the link above to share.)');
-      console.log('  Keep this window open while playing.');
-      console.log('  Press Ctrl+C to close the tunnel.');
+      console.log('  Keep this window open while playing. Press Ctrl+C to close.');
       console.log('  ================================================');
       console.log('');
+      announcing = false;
     }
   };
 
