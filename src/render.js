@@ -15,11 +15,11 @@ function drawShipDoors(sx, sy, shipW, shipH) {
 
     ctx.save();
     if (d.dir === 'v') {
-      // Vertical bulkhead seam between side-by-side rooms (left/right)
+      // Vertical bulkhead seam centered cleanly inside a single tile edge
       const left = rA.x < rB.x ? rA : rB;
       const right = rA.x < rB.x ? rB : rA;
-      const mx = (left.x + left.w + right.x) * 0.5;
-      const my = (Math.max(left.y, right.y) + Math.min(left.y + left.h, right.y + right.h)) * 0.5;
+      const mx = sx + shipW * (SHIP_GRID.originX + d.tx * SHIP_GRID.tileW);
+      const my = sy + shipH * (SHIP_GRID.originY + d.ty * SHIP_GRID.tileH);
       if (shipW > 0 && shipH > 0) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
@@ -54,11 +54,11 @@ function drawShipDoors(sx, sy, shipW, shipH) {
       ctx.lineTo(mx + gapW * 0.42, my + doorH * 0.5 - leafH);
       ctx.stroke();
     } else {
-      // Horizontal bulkhead seam between top/bottom rooms
+      // Horizontal bulkhead seam centered cleanly inside a single tile edge
       const top = rA.y < rB.y ? rA : rB;
       const bot = rA.y < rB.y ? rB : rA;
-      const mx = (Math.max(top.x, bot.x) + Math.min(top.x + top.w, bot.x + bot.w)) * 0.5;
-      const my = (top.y + top.h + bot.y) * 0.5;
+      const mx = sx + shipW * (SHIP_GRID.originX + d.tx * SHIP_GRID.tileW);
+      const my = sy + shipH * (SHIP_GRID.originY + d.ty * SHIP_GRID.tileH);
       if (shipW > 0 && shipH > 0) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;

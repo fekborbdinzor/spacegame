@@ -249,17 +249,17 @@ const ROOM_STAND_NORM = Object.fromEntries(
   Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { x: (r.x0 + r.x1) * 0.5, y: (r.y0 + r.y1) * 0.5 }])
 );
 
-// 9 bulkhead doors aligned to exact shared tile edges (tx, ty in grid tile coordinates)
+// 9 bulkhead doors each centered within a single shared tile edge (non-integer .5 along the wall)
 const DOOR_GRID_DEFS = [
-  { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', tx: 3,   ty: 1 },
-  { id: 'sensors_nav',     a: 'sensors', b: 'nav',     dir: 'v', tx: 6,   ty: 1 },
-  { id: 'engines_reactor', a: 'engines', b: 'reactor', dir: 'v', tx: 2,   ty: 3 },
-  { id: 'reactor_weapons', a: 'reactor', b: 'weapons', dir: 'v', tx: 4,   ty: 3 },
-  { id: 'weapons_shields', a: 'weapons', b: 'shields', dir: 'v', tx: 6,   ty: 3 },
-  { id: 'galley_engines',  a: 'galley',  b: 'engines', dir: 'h', tx: 1,   ty: 2 },
+  { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', tx: 3,   ty: 1.5 },
+  { id: 'sensors_nav',     a: 'sensors', b: 'nav',     dir: 'v', tx: 6,   ty: 1.5 },
+  { id: 'engines_reactor', a: 'engines', b: 'reactor', dir: 'v', tx: 2,   ty: 2.5 },
+  { id: 'reactor_weapons', a: 'reactor', b: 'weapons', dir: 'v', tx: 4,   ty: 2.5 },
+  { id: 'weapons_shields', a: 'weapons', b: 'shields', dir: 'v', tx: 6,   ty: 2.5 },
+  { id: 'galley_engines',  a: 'galley',  b: 'engines', dir: 'h', tx: 1.5, ty: 2 },
   { id: 'sensors_reactor', a: 'sensors', b: 'reactor', dir: 'h', tx: 3.5, ty: 2 },
-  { id: 'sensors_weapons', a: 'sensors', b: 'weapons', dir: 'h', tx: 5,   ty: 2 },
-  { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', tx: 7,   ty: 2 }
+  { id: 'sensors_weapons', a: 'sensors', b: 'weapons', dir: 'h', tx: 4.5, ty: 2 },
+  { id: 'nav_shields',     a: 'nav',     b: 'shields', dir: 'h', tx: 6.5, ty: 2 }
 ];
 
 /* ---------- PARTICLE CAP ---------- */
