@@ -1,12 +1,22 @@
 // Asteroids, swept collisions, particles, hazards, voyage progression, and main simulation tick.
-import { CONFIG, CRUISE_LINES, RELIEF_LINES, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, getCrewRace, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
-import { broadcastBlasterBolt, isGuest, sendShipCmd } from './net.js';
+import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
+
+function mulberry32(seed) {
+  let a = (seed >>> 0) || 1;
+  return function () {
+    a = (a + 0x6D2B79F5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), 1 | a);
+    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
 
 function spawnParticles(x, y, count = 6, color = '#ffd08a') {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -114,8 +124,8 @@ function getAsteroidLabel(size) {
   return size === 1 ? 'Tiny' : size === 2 ? 'Medium' : size === 3 ? 'Large' : 'Massive';
 }
 
-function pickAsteroidSize(weights) {
-  const r = Math.random();
+function pickAsteroidSize(weights, rng = Math.random) {
+  const r = rng();
   const arr = Array.isArray(weights) ? weights : [0.46, 0.32, 0.17, 0.05];
   let acc = 0;
   for (let i = 0; i < arr.length; i++) {
@@ -125,12 +135,12 @@ function pickAsteroidSize(weights) {
   return arr.length;
 }
 
-function createAsteroidRock(wx, wy, size, driftVx, driftVy, spinScale = 1.2, grace = 0) {
+function createAsteroidRock(wx, wy, size, driftVx, driftVy, spinScale = 1.2, grace = 0, rng = Math.random) {
   const radius = size === 1 ? 9 : size === 2 ? 15 : size === 3 ? 22 : 32;
   const shape = [];
   const verts = size === 4 ? 9 : 7;
   for (let i = 0; i < verts; i++) {
-    shape.push((size === 4 ? 0.78 : 0.76) + Math.random() * (size === 4 ? 0.30 : 0.34));
+    shape.push((size === 4 ? 0.78 : 0.76) + rng() * (size === 4 ? 0.30 : 0.34));
   }
   return {
     wx,
@@ -139,10 +149,10 @@ function createAsteroidRock(wx, wy, size, driftVx, driftVy, spinScale = 1.2, gra
     driftVy,
     size,
     r: radius,
-    rot: Math.random() * Math.PI * 2,
-    vrot: (Math.random() - 0.5) * spinScale * (size === 4 ? 0.55 : 1.0),
+    rot: rng() * Math.PI * 2,
+    vrot: (rng() - 0.5) * spinScale * (size === 4 ? 0.55 : 1.0),
     shape,
-    shade: 0.85 + Math.random() * 0.28,
+    shade: 0.85 + rng() * 0.28,
     prox: false,
     proxSeen: false,
     threat: false,
@@ -300,7 +310,10 @@ function getKestrelBeltProximity(x, y) {
   };
 }
 
-function generateAsteroidField() {
+function generateAsteroidField(seed) {
+  const effSeed = Number.isFinite(seed) ? (seed >>> 0) : ((state && Number.isFinite(state.asteroidSeed)) ? (state.asteroidSeed >>> 0) : (Math.floor(Math.random() * 2147483647) >>> 0));
+  if (state) state.asteroidSeed = effSeed;
+  const rng = mulberry32(effSeed);
   setAsteroidField([]);
   const span = CONFIG.stationTravelSpanRatio;
   const safePct = CONFIG.asteroidSafeZonePct;
@@ -312,35 +325,79 @@ function generateAsteroidField() {
     let wx = 0;
     let wy = 0;
     for (let tries = 0; tries < 10; tries++) {
-      const pct = safePct + Math.random() * Math.max(1, 96 - safePct);
+      const pct = safePct + rng() * Math.max(1, 96 - safePct);
       wx = (pct / 100) * span;
-      wy = (Math.random() * 2 - 1) * halfH;
+      wy = (rng() * 2 - 1) * halfH;
       if (Math.hypot(wx - span, wy) > outerMax) break;
     }
-    const size = pickAsteroidSize(CONFIG.openSpaceSizeWeights);
-    const isFast = Math.random() < CONFIG.asteroidFastChance;
-    const spd = (CONFIG.asteroidDriftSpeedMin + Math.random() * (CONFIG.asteroidDriftSpeedMax - CONFIG.asteroidDriftSpeedMin)) * (isFast ? CONFIG.asteroidFastSpeedMult : 1.0);
-    const ang = Math.random() * Math.PI * 2;
-    const rock = createAsteroidRock(wx, wy, size, Math.cos(ang) * spd, Math.sin(ang) * spd, isFast ? 2.4 : 1.2, 0);
+    const size = pickAsteroidSize(CONFIG.openSpaceSizeWeights, rng);
+    const isFast = rng() < CONFIG.asteroidFastChance;
+    const spd = (CONFIG.asteroidDriftSpeedMin + rng() * (CONFIG.asteroidDriftSpeedMax - CONFIG.asteroidDriftSpeedMin)) * (isFast ? CONFIG.asteroidFastSpeedMult : 1.0);
+    const ang = rng() * Math.PI * 2;
+    const rock = createAsteroidRock(wx, wy, size, Math.cos(ang) * spd, Math.sin(ang) * spd, isFast ? 2.4 : 1.2, 0, rng);
     rock.inKestrelRing = false;
     asteroidField.push(rock);
   }
 
   // Dense rough-circular asteroid ring surrounding Kestrel Station (clear inner docking zone)
   for (let i = 0; i < CONFIG.beltAsteroidCount; i++) {
-    const theta = Math.random() * Math.PI * 2;
+    const theta = rng() * Math.PI * 2;
     const { inner, outer } = getKestrelBeltRadii(theta);
     // sqrt ensures uniform area density across the annulus
-    const rad = inner + Math.sqrt(Math.random()) * Math.max(1, outer - inner);
+    const rad = inner + Math.sqrt(rng()) * Math.max(1, outer - inner);
     const wx = span + Math.cos(theta) * rad;
     const wy = Math.sin(theta) * rad;
-    const size = pickAsteroidSize(CONFIG.denseBeltSizeWeights);
-    const isFast = Math.random() < CONFIG.asteroidFastChance;
-    const spd = (CONFIG.asteroidDriftSpeedMin + Math.random() * (CONFIG.asteroidDriftSpeedMax - CONFIG.asteroidDriftSpeedMin)) * (isFast ? CONFIG.asteroidFastSpeedMult : 1.0);
-    const ang = Math.random() * Math.PI * 2;
-    const rock = createAsteroidRock(wx, wy, size, Math.cos(ang) * spd, Math.sin(ang) * spd, isFast ? 2.4 : 1.2, 0);
+    const size = pickAsteroidSize(CONFIG.denseBeltSizeWeights, rng);
+    const isFast = rng() < CONFIG.asteroidFastChance;
+    const spd = (CONFIG.asteroidDriftSpeedMin + rng() * (CONFIG.asteroidDriftSpeedMax - CONFIG.asteroidDriftSpeedMin)) * (isFast ? CONFIG.asteroidFastSpeedMult : 1.0);
+    const ang = rng() * Math.PI * 2;
+    const rock = createAsteroidRock(wx, wy, size, Math.cos(ang) * spd, Math.sin(ang) * spd, isFast ? 2.4 : 1.2, 0, rng);
     rock.inKestrelRing = true;
     asteroidField.push(rock);
+  }
+}
+
+function applyAsteroidSync(data) {
+  if (!state || !data) return;
+  if (Number.isFinite(data.seed) && data.seed > 0 && state.asteroidSeed !== data.seed) {
+    generateAsteroidField(data.seed);
+  }
+  const cx = Number(data.sx) || 0;
+  const cy = Number(data.sy) || 0;
+  const radius = Number(data.r) || 12.0;
+  if (Array.isArray(data.rocks)) {
+    // Replace only rocks inside the host's active sync window
+    const keep = [];
+    for (let i = 0; i < asteroidField.length; i++) {
+      const r = asteroidField[i];
+      if (Math.abs(r.wx - cx) > radius || Math.abs(r.wy - cy) > radius) {
+        keep.push(r);
+      }
+    }
+    for (let i = 0; i < data.rocks.length; i++) {
+      const row = data.rocks[i];
+      const wx = Number(row[0]);
+      const wy = Number(row[1]);
+      const size = Math.max(1, Math.min(4, Math.round(Number(row[2]) || 1)));
+      const rot = Number(row[3]) || 0;
+      const rock = createAsteroidRock(wx, wy, size, 0, 0, 0, 0);
+      rock.rot = rot;
+      rock.vrot = 0;
+      keep.push(rock);
+    }
+    setAsteroidField(keep);
+  }
+  if (Array.isArray(data.pulses)) {
+    state.weaponPulses = data.pulses.map((p) => ({
+      wx: Number(p[0]) || 0,
+      wy: Number(p[1]) || 0,
+      vx: Number(p[2]) || 0,
+      vy: Number(p[3]) || 0,
+      ang: Number(p[4]) || 0,
+      life: Math.max(0.05, Number(p[5]) || 0.2),
+      maxLife: CONFIG.weaponPulseLifetime || 1.75,
+      pwr: Number(p[6]) || 1
+    }));
   }
 }
 
@@ -1386,6 +1443,30 @@ function update(dt) {
         const subDt = dt / steps;
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
+        // Blaster PvP vs remote crewmates (when Host's Friendly Fire is ON)
+        if (!b.remote && gameSettings.friendlyFire) {
+          const peers = getRemoteCrewList();
+          let hitPeer = null;
+          for (let pIdx = 0; pIdx < peers.length; pIdx++) {
+            const p = peers[pIdx];
+            if (!p || p.down) continue;
+            const dPx = Math.hypot((nx - p.x) * sw, (ny - p.y) * sh);
+            if (dPx <= 14.5) { hitPeer = p; break; }
+          }
+          if (hitPeer) {
+            sendCrewDamage(hitPeer.id, Number(CONFIG.blasterCrewDmg) || 16, 'blaster');
+            const hx = lastShipGeom.sx + nx * sw;
+            const hy = lastShipGeom.sy + ny * sh;
+            for (let k = 0; k < 7; k++) {
+              const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * 1.8;
+              const spd = 45 + Math.random() * 95;
+              spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.2, 2.1, k % 2 === 0 ? '#ff8b73' : '#f7d082');
+            }
+            AudioEngine.playTone(165, 0.08, 'sawtooth', 0.06, 90);
+            hit = true;
+            break;
+          }
+        }
         if (!isBoltPassableNorm(nx, ny)) {
           const hitDoor = findClosedDoorAtNorm(nx, ny);
           const hitProp = hitDoor ? null : findPropAtNorm(nx, ny);
@@ -1438,6 +1519,42 @@ function update(dt) {
         b.ny = ny;
       }
       if (hit) state.blasterBolts.splice(i, 1);
+    }
+  }
+
+  // Crew combat timers, respawn, and Ooze passive acid contact damage
+  if (c.hurtFlash > 0) c.hurtFlash = Math.max(0, c.hurtFlash - dt * 2.8);
+  if (c.meleeCooldown > 0) c.meleeCooldown = Math.max(0, c.meleeCooldown - dt);
+  if (c.acidLogCd > 0) c.acidLogCd = Math.max(0, c.acidLogCd - dt);
+  if ((Number(c.respawnTimer) || 0) > 0) {
+    c.respawnTimer = Math.max(0, c.respawnTimer - dt);
+    if (c.respawnTimer <= 0) {
+      c.maxHp = getCrewMaxHp(c.race);
+      c.hp = c.maxHp;
+      c.x = SHIP_GRID.originX + 7.45 * SHIP_GRID.tileW;
+      c.y = SHIP_GRID.originY + 1.00 * SHIP_GRID.tileH;
+      c.tx = c.x;
+      c.ty = c.y;
+      addLog('Respawned at NAV.', 'ok');
+      syncUI();
+    }
+  } else if (gameSettings.friendlyFire) {
+    const myRace = getCrewRace(c.race);
+    const acidDps = Number(myRace.contactDamagePerSec) || 0;
+    if (acidDps > 0) {
+      const sw = Math.max(1, lastShipGeom.shipW || 780);
+      const sh = Math.max(1, lastShipGeom.shipH || 355);
+      const peers = getRemoteCrewList();
+      for (let i = 0; i < peers.length; i++) {
+        const p = peers[i];
+        if (!p || p.down) continue;
+        if (Math.hypot((c.x - p.x) * sw, (c.y - p.y) * sh) <= 22) {
+          sendCrewDamage(p.id, acidDps * dt, 'acid');
+          if (Math.random() < dt * 8) {
+            spawnParticle(lastShipGeom.sx + p.x * sw, lastShipGeom.sy + p.y * sh, (Math.random() - 0.5) * 45, -20 - Math.random() * 35, 0.28, 2.3, '#4be3a6');
+          }
+        }
+      }
     }
   }
 
@@ -1599,6 +1716,46 @@ function update(dt) {
 }
 
 
+function performCrewMelee() {
+  if (!state || !state.crew || state.mode !== 'playing' || state.stationed || state.mapMode) return false;
+  const c = state.crew;
+  if ((Number(c.respawnTimer) || 0) > 0 || (Number(c.meleeCooldown) || 0) > 0) return false;
+  const sw = Math.max(1, lastShipGeom.shipW || 780);
+  const sh = Math.max(1, lastShipGeom.shipH || 355);
+  const ang = Number(c.facingRad) || 0;
+  const fx = Math.cos(ang);
+  const fy = Math.sin(ang);
+  const myRace = getCrewRace(c.race);
+  const baseDmg = Number(CONFIG.crewMeleeDmg) || 14;
+  const dmg = baseDmg * (Number(myRace.meleeDmgMult) || 1.0);
+  c.meleeCooldown = 0.42;
+  state.wrenchSwing = (Number(state.wrenchSwing) || 0) + 2.4;
+
+  // Quick swipe arc spark right in front of the player
+  const ax = lastShipGeom.sx + c.x * sw + fx * 20;
+  const ay = lastShipGeom.sy + c.y * sh + fy * 20;
+  for (let k = 0; k < 5; k++) {
+    const spread = (k - 2) * 0.26;
+    spawnParticle(ax, ay, Math.cos(ang + spread) * 75, Math.sin(ang + spread) * 75, 0.14, 2.0, myRace.id === 'chitin' ? '#e08d58' : '#f7d082');
+  }
+  AudioEngine.playTone(myRace.id === 'chitin' ? 280 : 210, 0.06, 'triangle', 0.06, 95);
+
+  if (gameSettings.friendlyFire) {
+    const peers = getRemoteCrewList();
+    for (let i = 0; i < peers.length; i++) {
+      const p = peers[i];
+      if (!p || p.down) continue;
+      const dx = (p.x - c.x) * sw;
+      const dy = (p.y - c.y) * sh;
+      const dist = Math.hypot(dx, dy);
+      if (dist <= 38) {
+        sendCrewDamage(p.id, dmg, 'melee');
+      }
+    }
+  }
+  return true;
+}
+
 function fireBlasterBolt() {
   if (!state || !isBlasterActiveOnDeck()) return false;
   if (state.blasterCooldown > 0) return false;
@@ -1635,6 +1792,8 @@ function fireBlasterBolt() {
 
 export {
   fireBlasterBolt,
+  performCrewMelee,
+  applyAsteroidSync,
   spawnParticles,
   initStars,
   computeAsteroidWorldPath,

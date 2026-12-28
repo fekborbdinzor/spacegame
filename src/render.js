@@ -2792,6 +2792,10 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
       flash: Number(p.blasterFlash) || 0,
       wrenchActive: !!p.wrenchActive,
       wrenchSwing: Number(p.wrenchSwing) || 0,
+      hp: Number.isFinite(p.hp) ? p.hp : 100,
+      maxHp: Math.max(1, Number(p.maxHp) || 100),
+      hurtFlash: Number(p.hurtFlash) || 0,
+      down: !!p.down,
       label: p.name || 'Crew',
       textCounterRot
     }, sx, sy, shipW, shipH);
@@ -2829,6 +2833,10 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     flash: Math.max(0, Number(state.blasterFlash) || 0),
     wrenchActive: !!state.wrenchActive,
     wrenchSwing: Number(state.wrenchSwing) || 0,
+    hp: Number.isFinite(state.crew.hp) ? state.crew.hp : 100,
+    maxHp: Math.max(1, Number(state.crew.maxHp) || 100),
+    hurtFlash: Number(state.crew.hurtFlash) || 0,
+    down: (Number(state.crew.respawnTimer) || 0) > 0,
     label: null,
     textCounterRot: 0
   }, sx, sy, shipW, shipH);
@@ -2839,6 +2847,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const cy = sy + shipH * actor.y;
   ctx.save();
   ctx.translate(cx, cy);
+  if (actor.down) ctx.globalAlpha = 0.38;
   ctx.scale(1.22, 1.22);
 
   const wc = Number(actor.walkCycle) || 0;
@@ -3483,6 +3492,33 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.restore();
   }
   ctx.restore();
+
+  // Hurt hit-flash ring & compact HP bar when injured (zero clutter at full HP)
+  if ((Number(actor.hurtFlash) || 0) > 0.04) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    ctx.strokeStyle = `rgba(255, 110, 90, ${Math.min(1, actor.hurtFlash).toFixed(3)})`;
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, 14.5, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.restore();
+  }
+  const aMaxHp = Math.max(1, Number(actor.maxHp) || 100);
+  const aHp = Number.isFinite(actor.hp) ? Math.max(0, actor.hp) : aMaxHp;
+  if (aHp < aMaxHp - 0.1) {
+    ctx.save();
+    ctx.translate(cx, cy);
+    if (actor.textCounterRot) ctx.rotate(actor.textCounterRot);
+    const bw = 24;
+    const bh = 3.5;
+    const frac = Math.max(0, Math.min(1, aHp / aMaxHp));
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.85)';
+    ctx.fillRect(-bw * 0.5, 15, bw, bh);
+    ctx.fillStyle = frac > 0.55 ? '#78d99c' : frac > 0.28 ? '#f2b45a' : '#ee6f57';
+    ctx.fillRect(-bw * 0.5, 15, bw * frac, bh);
+    ctx.restore();
+  }
 
   // Floating upright callsign tag above remote co-op crewmates
   if (actor.label) {

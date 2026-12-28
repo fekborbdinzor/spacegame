@@ -111,6 +111,11 @@ const CONFIG = {
   wrenchRepairDoorHpPerSec: 34.0,         // Door HP restored per sec while holding left-click with Deck Wrench near a door
   doorMaxHp: 100,                         // Max integrity for each sliding bulkhead door
   blasterDoorDmg: 25,                     // Damage per Pulse Blaster bolt hitting a shut door (Friendly Fire ON)
+  crewBaseMaxHp: 100,                     // Base crew HP before race maxHpMult (Basalt=150, Chitin=85)
+  blasterCrewDmg: 16,                     // Base blaster damage vs crew (x target race blasterDmgMult)
+  crewMeleeDmg: 14,                       // Base melee strike / bite damage (x attacker race meleeDmgMult)
+  crewRespawnSec: 3.0,                    // Auto-respawn timer when a crewmate hits 0 HP
+  ionCrewDmgMult: 1.5,                    // Bonus ion damage taken by ion-vulnerable races (Android)
   faultMaintBoost: 45,                    // Maintenance % restored when patching an acute fault
   asteroidMaintWear: 12,                  // Extra maintenance % lost on unblocked asteroid hit
   faultCheckCooldown: 12,                 // Seconds between fault checks for systems <= 50%

@@ -1,10 +1,11 @@
 // Zero-dependency WebSocket co-op client (host-authoritative room relay).
 import { RACES, SHIP_GRID, sysKeys } from './config.js';
-import { state, shipDoors, gameSettings } from './state.js';
+import { state, shipDoors, asteroidField, gameSettings } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
 const CREW_SEND_INTERVAL = 0.05;     // 20 Hz local crew pose updates
 const SNAPSHOT_SEND_INTERVAL = 0.085; // ~12 Hz host ship state snapshots
+const ASTEROID_SEND_INTERVAL = 0.16;  // ~6 Hz host nearby asteroid & turret pulse sync
 const STORAGE_NAME_KEY = 'ss_marigold_callsign';
 
 function loadSavedCallsign() {
@@ -44,6 +45,7 @@ let ws = null;
 let pendingAction = null;
 let crewSendAccum = 0;
 let snapSendAccum = 0;
+let astSendAccum = 0;
 let lastCrewSig = '';
 
 const callbacks = {
@@ -54,7 +56,9 @@ const callbacks = {
   onSettingsSync: null,
   onShipCmd: null,
   onChat: null,
-  onDeckPing: null
+  onDeckPing: null,
+  onCrewDamage: null,
+  onAsteroidSync: null
 };
 
 export function registerNetCallbacks(cbs) {
@@ -216,6 +220,10 @@ function defaultSpawnForPeer(id, name, race) {
     blasterFlash: 0,
     wrenchActive: false,
     wrenchSwing: 0,
+    hp: 100,
+    maxHp: 100,
+    hurtFlash: 0,
+    down: false,
     hasUpdate: false
   };
 }
@@ -358,11 +366,21 @@ function handleServerMessage(msg) {
       peer.blasterFlash = Number(d.bf) || 0;
       peer.wrenchActive = !!d.wa;
       peer.wrenchSwing = Number(d.ws) || 0;
+      if (Number.isFinite(Number(d.hp))) peer.hp = Number(d.hp);
+      if (Number.isFinite(Number(d.mhp))) peer.maxHp = Math.max(1, Number(d.mhp));
+      if (Number.isFinite(Number(d.hf))) peer.hurtFlash = Number(d.hf);
+      peer.down = !!d.dn;
       break;
     }
 
     case 'ship_snapshot':
       if (isGuest() && msg.data) applyShipSnapshot(msg.data);
+      break;
+
+    case 'asteroid_sync':
+      if (isGuest() && msg.data && typeof callbacks.onAsteroidSync === 'function') {
+        callbacks.onAsteroidSync(msg.data);
+      }
       break;
 
     case 'game_event':
@@ -374,8 +392,12 @@ function handleServerMessage(msg) {
 function handleGameEvent(fromId, event, data, senderName, senderRace) {
   if (event === 'start_game') {
     if (isGuest() && typeof callbacks.onRemoteStart === 'function') {
-      callbacks.onRemoteStart();
+      callbacks.onRemoteStart(data && Number.isFinite(data.seed) ? data.seed : undefined);
     }
+    return;
+  }
+  if (event === 'crew_damage' && data && typeof callbacks.onCrewDamage === 'function') {
+    callbacks.onCrewDamage(Number(data.amount) || 0, data.kind || 'blaster', senderName || 'Crew');
     return;
   }
   if (event === 'blaster_bolt' && data && typeof callbacks.onRemoteBolt === 'function') {
@@ -457,8 +479,19 @@ export function notifyProfileChanged() {
 
 export function notifyHostGameStarted() {
   if (!isHost() || !isConnected()) return;
-  sendRaw({ type: 'game_event', event: 'start_game', data: {} });
+  const seed = state && Number.isFinite(state.asteroidSeed) ? state.asteroidSeed : undefined;
+  sendRaw({ type: 'game_event', event: 'start_game', data: { seed } });
   sendShipSnapshotNow();
+  sendAsteroidSyncNow();
+}
+
+export function sendCrewDamage(targetId, amount, kind = 'blaster') {
+  if (!isMultiplayer() || !isConnected() || !targetId) return false;
+  return sendRaw({
+    type: 'game_event',
+    event: 'crew_damage',
+    data: { to: targetId, amount, kind }
+  });
 }
 
 export function broadcastBlasterBolt(bolt) {
@@ -524,7 +557,11 @@ function buildCrewPayload() {
     br: Math.round((Number(state.blasterRecoil) || 0) * 100) / 100,
     bf: Math.round((Number(state.blasterFlash) || 0) * 100) / 100,
     wa: state.wrenchActive ? 1 : 0,
-    ws: Math.round((Number(state.wrenchSwing) || 0) * 100) / 100
+    ws: Math.round((Number(state.wrenchSwing) || 0) * 100) / 100,
+    hp: Math.round((Number(state.crew.hp) ?? 100) * 10) / 10,
+    mhp: Math.max(1, Number(state.crew.maxHp) || 100),
+    hf: Math.round((Number(state.crew.hurtFlash) || 0) * 100) / 100,
+    dn: (Number(state.crew.respawnTimer) || 0) > 0 ? 1 : 0
   };
 }
 
@@ -593,6 +630,52 @@ export function sendShipSnapshotNow() {
   const snap = buildShipSnapshot();
   if (!snap) return;
   sendRaw({ type: 'ship_snapshot', data: snap });
+}
+
+export function sendAsteroidSyncNow() {
+  if (!isHost() || !isConnected() || !state || state.mode !== 'playing') return;
+  const sx = Number(state.shipX) || 0;
+  const sy = Number(state.shipY) || 0;
+  const radius = 12.0; // sync nearby active rocks around the ship (keeps packets tiny!)
+  const rocks = [];
+  for (let i = 0; i < asteroidField.length; i++) {
+    const r = asteroidField[i];
+    if (Math.abs(r.wx - sx) <= radius && Math.abs(r.wy - sy) <= radius) {
+      rocks.push([
+        Math.round(r.wx * 100) / 100,
+        Math.round(r.wy * 100) / 100,
+        r.size,
+        Math.round(r.rot * 100) / 100
+      ]);
+      if (rocks.length >= 64) break;
+    }
+  }
+  const pulses = [];
+  if (Array.isArray(state.weaponPulses)) {
+    for (let i = 0; i < state.weaponPulses.length && i < 24; i++) {
+      const p = state.weaponPulses[i];
+      pulses.push([
+        Math.round(p.wx * 100) / 100,
+        Math.round(p.wy * 100) / 100,
+        Math.round(p.vx * 100) / 100,
+        Math.round(p.vy * 100) / 100,
+        Math.round(p.ang * 1000) / 1000,
+        Math.round(p.life * 100) / 100,
+        p.pwr || 1
+      ]);
+    }
+  }
+  sendRaw({
+    type: 'asteroid_sync',
+    data: {
+      seed: state.asteroidSeed || 0,
+      sx: Math.round(sx * 100) / 100,
+      sy: Math.round(sy * 100) / 100,
+      r: radius,
+      rocks,
+      pulses
+    }
+  });
 }
 
 function applyShipSnapshot(d) {
@@ -715,6 +798,11 @@ export function tickMultiplayer(dt) {
     if (snapSendAccum >= SNAPSHOT_SEND_INTERVAL) {
       snapSendAccum = 0;
       sendShipSnapshotNow();
+    }
+    astSendAccum += dt;
+    if (astSendAccum >= ASTEROID_SEND_INTERVAL) {
+      astSendAccum = 0;
+      sendAsteroidSyncNow();
     }
   }
 }

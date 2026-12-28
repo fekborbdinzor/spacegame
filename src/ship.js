@@ -150,6 +150,54 @@ function getCrewRace(raceId) {
   return RACES[id] || RACES.human;
 }
 
+function getCrewMaxHp(raceId) {
+  const race = getCrewRace(raceId);
+  return Math.max(1, Math.round((Number(CONFIG.crewBaseMaxHp) || 100) * (Number(race.maxHpMult) || 1.0)));
+}
+
+function syncCrewRaceHp(raceId) {
+  if (!state || !state.crew) return;
+  const oldMax = Math.max(1, Number(state.crew.maxHp) || getCrewMaxHp(state.crew.race));
+  const frac = Math.max(0, Math.min(1, (Number(state.crew.hp) ?? oldMax) / oldMax));
+  const newMax = getCrewMaxHp(raceId);
+  state.crew.race = raceId;
+  state.crew.maxHp = newMax;
+  state.crew.hp = Math.max(1, Math.round(frac * newMax));
+}
+
+function applyCrewDamage(rawAmount, kind = 'blaster', sourceName = '') {
+  if (!state || !state.crew || state.mode !== 'playing') return 0;
+  const c = state.crew;
+  if ((Number(c.respawnTimer) || 0) > 0) return 0;
+  const race = getCrewRace(c.race);
+  let mult = 1.0;
+  if (kind === 'blaster') mult = Number(race.blasterDmgMult) || 1.0;
+  else if (kind === 'ion') mult = race.ionVulnerable ? (Number(CONFIG.ionCrewDmgMult) || 1.5) : 0.5;
+  const dmg = Math.max(0, rawAmount * mult);
+  if (dmg <= 0) return 0;
+  const maxHp = Math.max(1, Number(c.maxHp) || getCrewMaxHp(c.race));
+  c.hp = Math.max(0, (Number(c.hp) ?? maxHp) - dmg);
+  c.hurtFlash = Math.min(1, (Number(c.hurtFlash) || 0) + 0.85);
+  if (kind === 'acid') {
+    if ((Number(c.acidLogCd) || 0) <= 0) {
+      c.acidLogCd = 1.6;
+      addLog(sourceName ? `Burning from ${sourceName}'s Ooze contact!` : 'Acid contact damage!', 'warn');
+    }
+  } else {
+    AudioEngine.playTone(kind === 'ion' ? 310 : 145, 0.09, 'sawtooth', 0.08, 72);
+  }
+  if (c.hp <= 0) {
+    c.respawnTimer = Number(CONFIG.crewRespawnSec) || 3.0;
+    if (state.stationed) setStationed(false);
+    state.blasterFireHeld = false;
+    state.wrenchActive = false;
+    addLog(sourceName ? `Downed by ${sourceName}! Respawning at NAV…` : 'Downed! Respawning at NAV…', 'warn');
+    AudioEngine.playAsteroidCrack();
+  }
+  syncUI();
+  return dmg;
+}
+
 function isInsideShipDeckNorm(nx, ny) {
   const padX = 0.012;
   const padY = 0.026;
@@ -506,8 +554,15 @@ function makeInitialState(keepStats = false) {
       facingRad: 0, // 0 = facing right/bow (+X) in ship-local top-down space
       aimClientX: null,
       aimClientY: null,
-      race: (gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'
+      race: (gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human',
+      hp: getCrewMaxHp((gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'),
+      maxHp: getCrewMaxHp((gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'),
+      respawnTimer: 0,
+      hurtFlash: 0,
+      meleeCooldown: 0,
+      acidLogCd: 0
     },
+    asteroidSeed: Math.floor(Math.random() * 2147483647),
     inventory: makeInitialInventory(),
     logs: []
   };
@@ -1153,6 +1208,9 @@ export {
   isWrenchActiveOnDeck,
   isBlasterActiveOnDeck,
   getCrewRace,
+  getCrewMaxHp,
+  syncCrewRaceHp,
+  applyCrewDamage,
   isInsideShipDeckNorm,
   isWalkableCrewNorm,
   findRoomContainingNorm,

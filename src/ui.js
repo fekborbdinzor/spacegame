@@ -189,12 +189,13 @@ function renderLog() {
 
 
 /* ---------- GAME ACTIONS ---------- */
-function startNewGame() {
+function startNewGame(overrideSeed = null) {
   setState(makeInitialState(false));
+  if (Number.isFinite(overrideSeed)) state.asteroidSeed = overrideSeed;
   setShipDoors(makeShipDoors());
   setParticles([]);
   setAsteroids([]);
-  generateAsteroidField();
+  generateAsteroidField(state.asteroidSeed);
   setShockwaves([]);
   setFireballs([]);
   setDebris([]);
@@ -516,6 +517,18 @@ function syncUI() {
   ui.hullVal.textContent = `${hullPct}%`;
   ui.hullFill.style.width = `${hullPct}%`;
   ui.hullFill.style.backgroundColor = hullPct > 55 ? '#58c0ae' : hullPct > 28 ? '#f2b45a' : '#ee6f57';
+
+  const crewHpVal = document.getElementById('crewHpVal');
+  const crewHpFill = document.getElementById('crewHpFill');
+  if (crewHpVal && crewHpFill && state.crew) {
+    const maxHp = Math.max(1, Number(state.crew.maxHp) || 100);
+    const hp = Math.max(0, Math.round(Number(state.crew.hp) ?? maxHp));
+    const downSec = Number(state.crew.respawnTimer) || 0;
+    crewHpVal.textContent = downSec > 0 ? `DOWN ${Math.ceil(downSec)}s` : `${hp}/${maxHp}`;
+    const frac = downSec > 0 ? 0 : Math.max(0, Math.min(100, (hp / maxHp) * 100));
+    crewHpFill.style.width = `${frac}%`;
+    crewHpFill.style.backgroundColor = frac > 55 ? '#78d99c' : frac > 28 ? '#f2b45a' : '#ee6f57';
+  }
 
   const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));
 

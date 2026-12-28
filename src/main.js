@@ -3,9 +3,9 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
-import { initStars, update, fireBlasterBolt, spawnRoomBurst } from './physics.js';
+import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
@@ -183,7 +183,7 @@ document.querySelectorAll('.race-btn').forEach((btn) => {
     const rId = btn.dataset.race;
     if (!RACES[rId]) return;
     gameSettings.race = rId;
-    if (state && state.crew) state.crew.race = rId;
+    if (state && state.crew) syncCrewRaceHp(rId);
     AudioEngine.playClick();
     notifyProfileChanged();
     syncSettingsUI();
@@ -195,8 +195,14 @@ registerNetCallbacks({
   onLobbyChange: () => syncCoopUI(),
   onSettingsSync: () => syncSettingsUI(),
   onLog: (msg, kind) => addLog(msg, kind),
-  onRemoteStart: () => {
-    if (state && state.mode !== 'playing') startNewGame();
+  onRemoteStart: (seed) => {
+    if (state && state.mode !== 'playing') startNewGame(seed);
+  },
+  onCrewDamage: (amount, kind, senderName) => {
+    applyCrewDamage(amount, kind, senderName);
+  },
+  onAsteroidSync: (data) => {
+    applyAsteroidSync(data);
   },
   onRemoteBolt: (b) => {
     if (!state || !b) return;
@@ -1062,6 +1068,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'g') {
     triggerDeckPingAt(lastAimClientX, lastAimClientY);
+    return;
+  }
+  if (k === 'f') {
+    performCrewMelee();
     return;
   }
 });

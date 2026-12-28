@@ -267,6 +267,16 @@ function handleClientMessage(client, msg) {
     return;
   }
 
+  if (type === 'asteroid_sync') {
+    if (room.hostId !== client.id) return;
+    broadcastRoom(room, {
+      type: 'asteroid_sync',
+      from: client.id,
+      data: msg.data
+    }, client.id);
+    return;
+  }
+
   if (type === 'game_event') {
     if (msg.event === 'start_game' && room.hostId === client.id) {
       room.started = true;
@@ -311,6 +321,24 @@ function handleClientMessage(client, msg) {
         event: 'deck_ping',
         data: { x, y, room: String((msg.data && msg.data.room) || '').slice(0, 24) }
       }, client.id);
+      return;
+    }
+    if (msg.event === 'crew_damage') {
+      const targetId = msg.data && msg.data.to;
+      const target = targetId ? room.clients.get(targetId) : null;
+      if (target && target.id !== client.id) {
+        sendWsJson(target, {
+          type: 'game_event',
+          from: client.id,
+          name: client.name,
+          race: client.race,
+          event: 'crew_damage',
+          data: {
+            amount: Math.max(0, Math.min(100, Number(msg.data.amount) || 0)),
+            kind: String(msg.data.kind || 'blaster').slice(0, 16)
+          }
+        });
+      }
       return;
     }
     broadcastRoom(room, {
