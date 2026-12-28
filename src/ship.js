@@ -7,7 +7,7 @@ import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
 import { makeInitialInventory, getEquippedItem } from './inventory.js';
-import { getRemoteCrewList } from './net.js';
+import { getRemoteCrewList, getStationOccupant, isGuest, sendShipCmd, sendCrewUpdateNow } from './net.js';
 
 function makeShipDoors() {
   const maxHp = Number(CONFIG.doorMaxHp) || 100;
@@ -525,10 +525,15 @@ function getUsedPower() {
   return state.systems.shields.power + state.systems.engines.power + state.systems.sensors.power;
 }
 
-function toggleOvercharge(forceState) {
+function toggleOvercharge(forceState, fromRemote = false) {
   if (!state || state.mode !== 'playing') return;
   const next = typeof forceState === 'boolean' ? forceState : !state.overcharge;
   if (next === state.overcharge) return;
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('toggle_overcharge', { next });
+    AudioEngine.playClick();
+    return;
+  }
   state.overcharge = next;
   if (next) {
     addLog(`Reactor Overcharge ON — ${getPowerBudget()} pips (+50%), 3× decay rate.`, 'warn');
@@ -605,6 +610,13 @@ function setStationed(nextStationed) {
     if (state.mode !== 'playing' || state.crew.state === 'walk') return;
     const prop = getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y);
     if (!prop) return; // strictly require standing near an interactable console/object
+    const occ = getStationOccupant(prop.id);
+    if (occ) {
+      addLog(`${prop.label} is in use by ${occ.name}.`, 'warn');
+      AudioEngine.playTone(170, 0.08, 'triangle', 0.09, 130);
+      syncUI();
+      return;
+    }
     if (typeof walkKeys !== 'undefined') {
       walkKeys.w = false; walkKeys.a = false; walkKeys.s = false; walkKeys.d = false;
     }
@@ -650,6 +662,7 @@ function setStationed(nextStationed) {
     }
     AudioEngine.playClick();
   }
+  sendCrewUpdateNow();
   syncUI();
 }
 
@@ -717,6 +730,9 @@ function setWaypointFromMapClick(clientX, clientY) {
     state.waypoint = { x: wx, y: wy, label: `WP (${Math.round(wx)}, ${Math.round(wy)})`, arrived: false };
   }
   AudioEngine.playClick();
+  if (state.waypoint) {
+    sendShipCmd('set_waypoint', { x: state.waypoint.x, y: state.waypoint.y, label: state.waypoint.label });
+  }
   syncUI();
   render();
 }
@@ -724,6 +740,7 @@ function setWaypointFromMapClick(clientX, clientY) {
 function clearWaypoint() {
   if (!state || !state.waypoint) return;
   state.waypoint = null;
+  sendShipCmd('clear_waypoint', {});
   AudioEngine.playClick();
   syncUI();
   render();
@@ -739,7 +756,7 @@ function getDistAndBearingToDest() {
   };
 }
 
-function setHelmSteer(val, playSnap = true) {
+function setHelmSteer(val, playSnap = true, fromRemote = false) {
   const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
   const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
   const maxTurn = Number(CONFIG.maxTurnDegPerSec) || 38;
@@ -759,10 +776,11 @@ function setHelmSteer(val, playSnap = true) {
     state.helmLeverFloat = raw;
     state.turnRateDegPerSec = sign * frac * maxTurn;
   }
+  if (!fromRemote && isGuest()) sendShipCmd('set_helm_steer', { val: state.helmSteer, snap: !!playSnap });
   syncUI();
 }
 
-function setThrottle(val, playSnap = true) {
+function setThrottle(val, playSnap = true, fromRemote = false) {
   const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
   const detent = Math.max(0, Number(CONFIG.throttleDetentPct) || 8);
   const wasNonZero = (Number(state.throttle) || 0) !== 0;
@@ -774,6 +792,7 @@ function setThrottle(val, playSnap = true) {
       AudioEngine.playTone(620, 0.032, 'triangle', 0.05);
     }
     AudioEngine.updateBooster(0, getEffectiveEnginePower(), Number(state.velocity) || 0, state.mode === 'playing');
+    if (!fromRemote && isGuest()) sendShipCmd('set_throttle', { val: 0, snap: !!playSnap });
     syncUI();
     return;
   }
@@ -782,6 +801,7 @@ function setThrottle(val, playSnap = true) {
   if (state.throttle === raw) return;
   state.throttle = raw;
   AudioEngine.updateBooster(raw, getEffectiveEnginePower(), Number(state.velocity) || 0, state.mode === 'playing');
+  if (!fromRemote && isGuest()) sendShipCmd('set_throttle', { val: raw, snap: !!playSnap });
   syncUI();
 }
 
@@ -910,6 +930,7 @@ function setShieldBiasPreset(preset) {
     state.shieldBiasAngle = state.shieldBiasTargetAngle;
   }
   AudioEngine.playTone(preset === 'neutral' ? 420 : 510, 0.055, 'triangle', 0.07);
+  sendShipCmd('set_shield_bias', { preset, active: !!state.shieldBiasTargetActive, angle: Number(state.shieldBiasTargetAngle) || 0 });
   updateShieldLiveUI();
 }
 

@@ -5,6 +5,10 @@ import { state, asteroidField, lastAimClientX, lastAimClientY, aimByKeyboard, se
 import { clientToWorldCoords, sensorsOnline, normalizeAngleRad, isWeaponsStationed, screenToWorld } from './ship.js';
 import { spawnParticles, spawnAsteroidFragments } from './physics.js';
 import { addLog } from './ui.js';
+import { isGuest, sendShipCmd } from './net.js';
+
+let turretAimSendAccum = 0;
+let lastSentTurretAngle = null;
 
 function getTurretGeomWorld(recoilNorm = 0) {
   const shipWRef = (lastShipGeom && lastShipGeom.shipW) || ((window.__shipMetrics && window.__shipMetrics.shipW) || 780);
@@ -305,9 +309,12 @@ function getEffectiveWeaponPower() {
   return Math.max(0, Math.min(CONFIG.weaponMaxPips || 3, Number(w.power) || 0));
 }
 
-function fireSingleWeaponPulse() {
+function fireSingleWeaponPulse(fromRemote = false) {
   const pwr = getEffectiveWeaponPower();
   if (pwr <= 0 || state.weaponsOverheated) return false;
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('turret_fire', { angle: Number(state.turretAngleRad) || 0 });
+  }
   const geom = getTurretGeomWorld(0);
   const hAng = geom.hAng;
   const dirX = geom.dirX;
@@ -365,6 +372,15 @@ function updateWeaponsAndPulses(dt) {
       setAimByKeyboard(true);
       const radPerSec = ((CONFIG.weaponTurretTurnDegPerSec || 135) * Math.PI) / 180;
       state.turretAngleRad = normalizeAngleRad((Number(state.turretAngleRad) || 0) + turnDir * radPerSec * dt);
+    }
+    if (isGuest()) {
+      turretAimSendAccum += dt;
+      const ang = Number(state.turretAngleRad) || 0;
+      if (turretAimSendAccum >= 0.065 && (lastSentTurretAngle === null || Math.abs(ang - lastSentTurretAngle) > 0.008)) {
+        turretAimSendAccum = 0;
+        lastSentTurretAngle = ang;
+        sendShipCmd('turret_aim', { angle: Math.round(ang * 1000) / 1000 });
+      }
     }
   }
 

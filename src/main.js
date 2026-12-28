@@ -2,14 +2,14 @@
 import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings } from './state.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
-import { initStars, update, fireBlasterBolt } from './physics.js';
+import { initStars, update, fireBlasterBolt, spawnRoomBurst } from './physics.js';
 import { resizeCanvas, render } from './render.js';
-import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
+import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
-import { netState, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, tickMultiplayer } from './net.js';
+import { netState, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -39,6 +39,7 @@ if (shieldWheelWrap) {
     if ((state.shieldBiasStrengthCur || 0) < 0.02) {
       state.shieldBiasAngle = state.shieldBiasTargetAngle;
     }
+    sendShipCmd('set_shield_bias', { active: true, angle: state.shieldBiasTargetAngle });
     updateShieldLiveUI();
   };
   shieldWheelWrap.addEventListener('pointerdown', (e) => {
@@ -211,7 +212,173 @@ registerNetCallbacks({
       remote: true
     });
     AudioEngine.playBlaster();
+  },
+  onChat: (senderName, text) => {
+    addLog(`${senderName}: ${text}`, 'chat');
+    AudioEngine.playTone(620, 0.04, 'sine', 0.04, 760);
+  },
+  onDeckPing: (senderName, roomName) => {
+    const tag = roomName ? ` (${roomName.toUpperCase()})` : '';
+    addLog(`${senderName} pinged deck${tag}.`, 'ping');
+    AudioEngine.playTone(880, 0.14, 'sine', 0.06, 520);
+  },
+  onShipCmd: (cmd, payload, senderName) => {
+    if (!state || state.mode !== 'playing' || !payload) return;
+    switch (cmd) {
+      case 'set_throttle':
+        setThrottle(payload.val, !!payload.snap, true);
+        break;
+      case 'set_helm_steer':
+        setHelmSteer(payload.val, !!payload.snap, true);
+        break;
+      case 'set_waypoint':
+        if (Number.isFinite(payload.x) && Number.isFinite(payload.y)) {
+          state.waypoint = { x: payload.x, y: payload.y, label: String(payload.label || 'WP').slice(0, 28), arrived: false };
+          syncUI();
+        }
+        break;
+      case 'clear_waypoint':
+        state.waypoint = null;
+        syncUI();
+        break;
+      case 'set_shield_bias':
+        if (payload.preset) setShieldBiasPreset(payload.preset);
+        else {
+          state.shieldBiasTargetActive = !!payload.active;
+          if (Number.isFinite(payload.angle)) {
+            state.shieldBiasTargetAngle = payload.angle;
+            if ((state.shieldBiasStrengthCur || 0) < 0.02) state.shieldBiasAngle = payload.angle;
+          }
+          updateShieldLiveUI();
+        }
+        break;
+      case 'toggle_overcharge':
+        toggleOvercharge(typeof payload.next === 'boolean' ? payload.next : undefined, true);
+        break;
+      case 'adjust_power':
+        adjustPower(payload.key, Number(payload.delta) || 0, true);
+        break;
+      case 'set_power_exact':
+        setPowerExact(payload.key, Number(payload.level) || 0, true);
+        break;
+      case 'turret_aim':
+        if (Number.isFinite(payload.angle)) state.turretAngleRad = normalizeAngleRad(payload.angle);
+        break;
+      case 'turret_fire':
+        if (Number.isFinite(payload.angle)) state.turretAngleRad = normalizeAngleRad(payload.angle);
+        fireSingleWeaponPulse(true);
+        break;
+      case 'blaster_hit': {
+        if (!gameSettings.friendlyFire) break;
+        if (payload.kind === 'door') {
+          const d = shipDoors.find((ld) => ld.id === payload.id);
+          if (d) {
+            const dmg = Math.max(0, Math.min(50, Number(payload.dmg) || 25));
+            d.hp = Math.max(0, d.hp - dmg);
+            if (d.hp <= 0 && !d.broken) {
+              d.broken = true;
+              d.open = 1;
+              AudioEngine.playAsteroidCrack();
+              addLog(`${senderName} blasted a bulkhead door — jammed open!`, 'warn');
+            }
+          }
+        } else if (payload.kind === 'sys') {
+          const sys = state.systems[payload.id];
+          if (sys) {
+            const dmg = Math.max(0, Math.min(20, Number(payload.dmg) || 4));
+            sys.maint = Math.max(0, sys.maint - dmg);
+          }
+        }
+        break;
+      }
+      case 'wrench_repair': {
+        const dt = Math.max(0.001, Math.min(0.1, Number(payload.dt) || 0.016));
+        if (payload.kind === 'door') {
+          const d = shipDoors.find((ld) => ld.id === payload.id);
+          if (d) {
+            d.hp = Math.min(d.maxHp, d.hp + (Number(CONFIG.wrenchRepairDoorHpPerSec) || 34) * dt);
+            if (d.broken && d.hp >= d.maxHp * 0.5) {
+              d.broken = false;
+              AudioEngine.playChime([440, 587.3], 0.10, 0.06);
+              addLog(`${senderName} repaired a bulkhead door.`, 'ok');
+            }
+          }
+        } else if (payload.kind === 'maint') {
+          const sys = state.systems[payload.id];
+          if (sys && sys.fault === null) {
+            sys.maint = Math.min(100, sys.maint + (Number(CONFIG.wrenchRepairMaintPerSec) || 20) * dt);
+          }
+        } else if (payload.kind === 'fault') {
+          const sys = state.systems[payload.id];
+          if (sys && sys.fault !== null && state.components >= CONFIG.repairCost) {
+            const repairSpeed = 0.40 + (state.systems.reactor.fault === null ? 0.16 : 0);
+            sys.repair = Math.min(1, sys.repair + repairSpeed * dt);
+            if (sys.repair >= 1) {
+              const oldFault = sys.fault;
+              state.components = Math.max(0, state.components - CONFIG.repairCost);
+              sys.fault = null;
+              sys.repair = 0;
+              sys.maint = Math.min(100, sys.maint + CONFIG.faultMaintBoost);
+              state.repairsDone++;
+              spawnRoomBurst(payload.id, 14, '#79e0ce');
+              addLog(`${senderName} patched ${sys.name} (${oldFault}) with Deck Wrench.`, 'ok');
+              if (payload.id === 'sensors') setAsteroids(asteroids.filter(a => !a.ghost));
+              if (activeFaultCount() === 0 && !state.incomingAsteroid) clearAlertState();
+              syncUI();
+            }
+          }
+        }
+        break;
+      }
+    }
   }
+});
+
+/* ---------- CHAT & DECK PING CONTROLS ---------- */
+const chatForm = document.getElementById('chatForm');
+const chatInput = document.getElementById('chatInput');
+if (chatForm && chatInput) {
+  chatForm.addEventListener('submit', (e) => {
+    e.preventDefault();
+    const sent = sendCrewChat(chatInput.value);
+    if (sent) {
+      addLog(`${netState.callsign}: ${sent}`, 'chat');
+      chatInput.value = '';
+    }
+    chatInput.blur();
+  });
+  chatInput.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault();
+      chatInput.blur();
+    }
+  });
+}
+
+function triggerDeckPingAt(clientX = null, clientY = null) {
+  if (!state || state.mode !== 'playing' || state.mapMode || isExteriorView()) return;
+  let nx = state.crew.x;
+  let ny = state.crew.y;
+  if (clientX !== null && clientY !== null) {
+    const pt = screenToWorld(clientX, clientY);
+    const sw = Math.max(1, lastShipGeom.shipW || 780);
+    const sh = Math.max(1, lastShipGeom.shipH || 355);
+    const tryNx = (pt.x - lastShipGeom.sx) / sw;
+    const tryNy = (pt.y - lastShipGeom.sy) / sh;
+    if (isInsideShipDeckNorm(tryNx, tryNy)) {
+      nx = tryNx;
+      ny = tryNy;
+    }
+  }
+  const room = findRoomContainingNorm(nx, ny) || '';
+  sendDeckPing(nx, ny, room);
+  AudioEngine.playTone(880, 0.14, 'sine', 0.06, 520);
+}
+
+canvas.addEventListener('contextmenu', (e) => {
+  if (!state || state.mode !== 'playing' || state.mapMode || isExteriorView()) return;
+  e.preventDefault();
+  triggerDeckPingAt(e.clientX, e.clientY);
 });
 
 const coopNameInput = document.getElementById('coopNameInput');
@@ -887,6 +1054,16 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'r') repairMostUrgent();
+  if ((k === 't' || k === '/') && chatInput) {
+    e.preventDefault();
+    toggleLogExpanded(true);
+    setTimeout(() => chatInput.focus(), 0);
+    return;
+  }
+  if (k === 'g') {
+    triggerDeckPingAt(lastAimClientX, lastAimClientY);
+    return;
+  }
 });
 
 window.addEventListener('resize', resizeCanvas);

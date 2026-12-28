@@ -8,7 +8,7 @@ import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
 import { syncInventoryUI } from './inventory.js';
-import { netState, isMultiplayer, notifyHostGameStarted } from './net.js';
+import { netState, isMultiplayer, notifyHostGameStarted, getStationOccupant, isGuest, sendShipCmd } from './net.js';
 
 const RACE_DOT_COLORS = {
   human: '#f2b45a',
@@ -292,14 +292,20 @@ function showModal(kicker, title, body, btnLabel, showStats = false, showSetting
   ui.overlay.classList.remove('hidden');
 }
 
-function adjustPower(key, delta) {
+function adjustPower(key, delta, fromRemote = false) {
   if (state.mode !== 'playing') return;
   const sys = state.systems[key];
+  if (!sys) return;
   const target = Math.max(0, Math.min(sys.max, sys.power + delta));
   if (target === sys.power) return;
   if (delta > 0 && getUsedPower() >= getPowerBudget()) {
     // Friendly auto-hint flash via log if needed
     AudioEngine.playTone(190, 0.08, 'triangle', 0.12);
+    return;
+  }
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('adjust_power', { key, delta });
+    AudioEngine.playClick();
     return;
   }
   sys.power = target;
@@ -314,15 +320,21 @@ function adjustPower(key, delta) {
   syncUI();
 }
 
-function setPowerExact(key, level) {
+function setPowerExact(key, level, fromRemote = false) {
   if (state.mode !== 'playing') return;
   const sys = state.systems[key];
+  if (!sys) return;
   const current = sys.power;
   const budget = getPowerBudget();
   const otherUsed = getUsedPower() - current;
   const clamped = Math.max(0, Math.min(sys.max, Math.min(level, budget - otherUsed)));
   if (clamped === current) {
     AudioEngine.playTone(190, 0.07, 'triangle', 0.1);
+    return;
+  }
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('set_power_exact', { key, level: clamped });
+    AudioEngine.playClick();
     return;
   }
   sys.power = clamped;
@@ -650,12 +662,22 @@ function syncUI() {
       ui.stationToggleBtn.style.opacity = '';
       ui.stationToggleBtn.style.pointerEvents = '';
     } else if (nearProp) {
-      setLbl(`Use ${nearProp.label}`);
-      ui.stationToggleBtn.disabled = state.mode !== 'playing';
-      ui.stationToggleBtn.classList.remove('stationed');
-      ui.stationToggleBtn.classList.remove('unavailable');
-      ui.stationToggleBtn.style.opacity = '';
-      ui.stationToggleBtn.style.pointerEvents = '';
+      const occ = getStationOccupant(nearProp.id);
+      if (occ) {
+        setLbl(`In Use · ${occ.name}`);
+        ui.stationToggleBtn.disabled = true;
+        ui.stationToggleBtn.classList.remove('stationed');
+        ui.stationToggleBtn.classList.add('unavailable');
+        ui.stationToggleBtn.style.opacity = '0.78';
+        ui.stationToggleBtn.style.pointerEvents = 'none';
+      } else {
+        setLbl(`Use ${nearProp.label}`);
+        ui.stationToggleBtn.disabled = state.mode !== 'playing';
+        ui.stationToggleBtn.classList.remove('stationed');
+        ui.stationToggleBtn.classList.remove('unavailable');
+        ui.stationToggleBtn.style.opacity = '';
+        ui.stationToggleBtn.style.pointerEvents = '';
+      }
     } else {
       setLbl('No Console Nearby');
       ui.stationToggleBtn.disabled = true;

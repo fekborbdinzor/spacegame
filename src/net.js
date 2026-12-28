@@ -36,7 +36,8 @@ export const netState = {
   error: '',
   status: '',
   peers: [],            // roster summary [{ id, name, race, isHost }]
-  remoteCrew: new Map() // id -> interpolated peer render object
+  remoteCrew: new Map(), // id -> interpolated peer render object
+  deckPings: []         // active visual ping ripples [{ x, y, name, race, age, maxAge }]
 };
 
 let ws = null;
@@ -50,7 +51,10 @@ const callbacks = {
   onRemoteStart: null,
   onRemoteBolt: null,
   onLog: null,
-  onSettingsSync: null
+  onSettingsSync: null,
+  onShipCmd: null,
+  onChat: null,
+  onDeckPing: null
 };
 
 export function registerNetCallbacks(cbs) {
@@ -85,6 +89,30 @@ export function isGuest() {
 
 export function getRemoteCrewList() {
   return Array.from(netState.remoteCrew.values());
+}
+
+export function getStationOccupant(propId) {
+  if (!propId || !isMultiplayer()) return null;
+  for (const peer of netState.remoteCrew.values()) {
+    if (peer.stationed && peer.stationPropId === propId) return peer;
+  }
+  return null;
+}
+
+export function getActiveDeckPings() {
+  return netState.deckPings;
+}
+
+export function pushLocalDeckPing(x, y, name, race = 'human') {
+  netState.deckPings.push({
+    x,
+    y,
+    name: name || netState.callsign || 'Crew',
+    race: RACES[race] ? race : 'human',
+    age: 0,
+    maxAge: 2.6
+  });
+  if (netState.deckPings.length > 12) netState.deckPings.shift();
 }
 
 function wsUrl() {
@@ -338,12 +366,12 @@ function handleServerMessage(msg) {
       break;
 
     case 'game_event':
-      handleGameEvent(msg.from, msg.event, msg.data);
+      handleGameEvent(msg.from, msg.event, msg.data, msg.name, msg.race);
       break;
   }
 }
 
-function handleGameEvent(fromId, event, data) {
+function handleGameEvent(fromId, event, data, senderName, senderRace) {
   if (event === 'start_game') {
     if (isGuest() && typeof callbacks.onRemoteStart === 'function') {
       callbacks.onRemoteStart();
@@ -352,6 +380,21 @@ function handleGameEvent(fromId, event, data) {
   }
   if (event === 'blaster_bolt' && data && typeof callbacks.onRemoteBolt === 'function') {
     callbacks.onRemoteBolt(data, fromId);
+    return;
+  }
+  if (event === 'ship_cmd' && isHost() && data && typeof callbacks.onShipCmd === 'function') {
+    callbacks.onShipCmd(data.cmd, data.payload || {}, senderName || 'Crew', fromId);
+    return;
+  }
+  if (event === 'crew_chat' && data && data.text && typeof callbacks.onChat === 'function') {
+    callbacks.onChat(senderName || 'Crew', data.text, senderRace || 'human');
+    return;
+  }
+  if (event === 'deck_ping' && data && Number.isFinite(Number(data.x)) && Number.isFinite(Number(data.y))) {
+    pushLocalDeckPing(Number(data.x), Number(data.y), senderName || 'Crew', senderRace || 'human');
+    if (typeof callbacks.onDeckPing === 'function') {
+      callbacks.onDeckPing(senderName || 'Crew', data.room || '');
+    }
   }
 }
 
@@ -434,6 +477,33 @@ export function broadcastBlasterBolt(bolt) {
   });
 }
 
+export function sendShipCmd(cmd, payload = {}) {
+  if (!isGuest() || !isConnected() || !cmd) return false;
+  return sendRaw({
+    type: 'game_event',
+    event: 'ship_cmd',
+    data: { cmd, payload }
+  });
+}
+
+export function sendCrewChat(text) {
+  const clean = String(text || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 140);
+  if (!clean) return '';
+  if (isMultiplayer() && isConnected()) {
+    sendRaw({ type: 'game_event', event: 'crew_chat', data: { text: clean } });
+  }
+  return clean;
+}
+
+export function sendDeckPing(x, y, room = '') {
+  if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+  pushLocalDeckPing(x, y, netState.callsign, gameSettings.race || 'human');
+  if (isMultiplayer() && isConnected()) {
+    sendRaw({ type: 'game_event', event: 'deck_ping', data: { x, y, room } });
+  }
+  return true;
+}
+
 /* ---------- CREW & SHIP SYNC ---------- */
 function buildCrewPayload() {
   if (!state || !state.crew) return null;
@@ -509,6 +579,9 @@ function buildShipSnapshot() {
     ta: Math.round((Number(state.turretAngleRad) || 0) * 1000) / 1000,
     wh: Math.round((Number(state.weaponHeat) || 0) * 10) / 10,
     wo: state.weaponsOverheated ? 1 : 0,
+    sba: state.shieldBiasTargetActive ? 1 : 0,
+    sbang: Math.round((Number(state.shieldBiasTargetAngle) || 0) * 1000) / 1000,
+    wp: state.waypoint ? { x: Math.round(state.waypoint.x * 100) / 100, y: Math.round(state.waypoint.y * 100) / 100, label: state.waypoint.label, arrived: !!state.waypoint.arrived } : null,
     ff: gameSettings.friendlyFire ? 1 : 0,
     sys: systems,
     doors
@@ -540,9 +613,21 @@ function applyShipSnapshot(d) {
   state.vy = Number.isFinite(d.vy) ? d.vy : state.vy;
   state.velocity = Number.isFinite(d.vel) ? d.vel : state.velocity;
   state.overcharge = !!d.oc;
-  state.turretAngleRad = Number.isFinite(d.ta) ? d.ta : state.turretAngleRad;
+  if (!(state.stationed && state.stationPropId === 'weapons')) {
+    state.turretAngleRad = Number.isFinite(d.ta) ? d.ta : state.turretAngleRad;
+  }
   state.weaponHeat = Number.isFinite(d.wh) ? d.wh : state.weaponHeat;
   state.weaponsOverheated = !!d.wo;
+  if (d.sba !== undefined) {
+    state.shieldBiasTargetActive = !!d.sba;
+    if (Number.isFinite(d.sbang)) {
+      state.shieldBiasTargetAngle = d.sbang;
+      if ((state.shieldBiasStrengthCur || 0) < 0.02) state.shieldBiasAngle = d.sbang;
+    }
+  }
+  if (d.wp !== undefined) {
+    state.waypoint = d.wp ? { x: d.wp.x, y: d.wp.y, label: d.wp.label, arrived: !!d.wp.arrived } : null;
+  }
 
   const nextFf = !!d.ff;
   if (gameSettings.friendlyFire !== nextFf) {
@@ -581,6 +666,16 @@ function shortestDiff(a, b) {
 }
 
 export function tickMultiplayer(dt) {
+  // Always age active deck pings (works in solo too!)
+  if (netState.deckPings.length > 0) {
+    for (let i = netState.deckPings.length - 1; i >= 0; i--) {
+      netState.deckPings[i].age += dt;
+      if (netState.deckPings[i].age >= netState.deckPings[i].maxAge) {
+        netState.deckPings.splice(i, 1);
+      }
+    }
+  }
+
   if (!isMultiplayer()) return;
 
   // Smoothly interpolate all remote crewmates at full display framerate

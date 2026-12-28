@@ -6,7 +6,7 @@ import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidFie
 import { isWalkableCrewNorm, getCrewRace, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
-import { broadcastBlasterBolt } from './net.js';
+import { broadcastBlasterBolt, isGuest, sendShipCmd } from './net.js';
 
 function spawnParticles(x, y, count = 6, color = '#ffd08a') {
   if (!Number.isFinite(x) || !Number.isFinite(y)) return;
@@ -1393,23 +1393,33 @@ function update(dt) {
             ? state.systems[hitProp.station]
             : null;
           let damagedSomething = false;
-          if (gameSettings.friendlyFire && hitDoor) {
+          if (!b.remote && gameSettings.friendlyFire && hitDoor) {
             damagedSomething = true;
             const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
-            hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
-            if (hitDoor.hp <= 0 && !hitDoor.broken) {
-              hitDoor.broken = true;
-              hitDoor.open = 1;
-              AudioEngine.playAsteroidCrack();
-              addLog('Bulkhead door destroyed — jammed open!', 'warn');
-            } else {
+            if (isGuest()) {
+              sendShipCmd('blaster_hit', { kind: 'door', id: hitDoor.id, dmg: dDmg });
               AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+            } else {
+              hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
+              if (hitDoor.hp <= 0 && !hitDoor.broken) {
+                hitDoor.broken = true;
+                hitDoor.open = 1;
+                AudioEngine.playAsteroidCrack();
+                addLog('Bulkhead door destroyed — jammed open!', 'warn');
+              } else {
+                AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+              }
             }
-          } else if (hitSys) {
+          } else if (!b.remote && hitSys) {
             damagedSomething = true;
             const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
-            hitSys.maint = Math.max(0, hitSys.maint - dmg);
-            AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+            if (isGuest()) {
+              sendShipCmd('blaster_hit', { kind: 'sys', id: hitProp.station, dmg });
+              AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+            } else {
+              hitSys.maint = Math.max(0, hitSys.maint - dmg);
+              AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+            }
           }
           // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a door/console; teal otherwise)
           const hx = lastShipGeom.sx + b.nx * sw;
@@ -1465,6 +1475,13 @@ function update(dt) {
         if (state.components < CONFIG.repairCost) {
           state.wrenchActive = false;
           flashNoComponents();
+        } else if (isGuest()) {
+          sendShipCmd('wrench_repair', { kind: 'fault', id: nearConsole.station, dt });
+          if (Math.random() < dt * 10) spawnParticle(sxPt + (Math.random() - 0.5) * 18, syPt + (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 60, -25 - Math.random() * 40, 0.22, 2.2, '#f7d082');
+          if (state.wrenchTickCd <= 0) {
+            state.wrenchTickCd = 0.22;
+            AudioEngine.playRepairTick();
+          }
         } else {
           const repairSpeed = 0.40 + (state.systems.reactor.fault === null ? 0.16 : 0);
           nearSys.repair = Math.min(1, nearSys.repair + repairSpeed * dt);
@@ -1496,6 +1513,13 @@ function update(dt) {
             syncUI();
           }
         }
+      } else if (isGuest()) {
+        sendShipCmd('wrench_repair', { kind: 'maint', id: nearConsole.station, dt });
+        if (Math.random() < dt * 9) spawnParticle(sxPt + (Math.random() - 0.5) * 18, syPt + (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 50, -20 - Math.random() * 35, 0.20, 2.0, '#f2b45a');
+        if (state.wrenchTickCd <= 0) {
+          state.wrenchTickCd = 0.24;
+          AudioEngine.playRepairTick();
+        }
       } else {
         nearSys.maint = Math.min(100, nearSys.maint + (Number(CONFIG.wrenchRepairMaintPerSec) || 20) * dt);
         if (Math.random() < dt * 9) spawnParticle(sxPt + (Math.random() - 0.5) * 18, syPt + (Math.random() - 0.5) * 14, (Math.random() - 0.5) * 50, -20 - Math.random() * 35, 0.20, 2.0, '#f2b45a');
@@ -1510,11 +1534,15 @@ function update(dt) {
       state.wrenchSwing = (Number(state.wrenchSwing) || 0) + dt * 16;
       const sxPt = lastShipGeom.sx + nearDoor.nx * sw;
       const syPt = lastShipGeom.sy + nearDoor.ny * sh;
-      nearDoor.hp = Math.min(nearDoor.maxHp, nearDoor.hp + (Number(CONFIG.wrenchRepairDoorHpPerSec) || 34) * dt);
-      if (nearDoor.broken && nearDoor.hp >= nearDoor.maxHp * 0.5) {
-        nearDoor.broken = false;
-        AudioEngine.playChime([440, 587.3], 0.10, 0.06);
-        addLog('Bulkhead door repaired and back online.', 'ok');
+      if (isGuest()) {
+        sendShipCmd('wrench_repair', { kind: 'door', id: nearDoor.id, dt });
+      } else {
+        nearDoor.hp = Math.min(nearDoor.maxHp, nearDoor.hp + (Number(CONFIG.wrenchRepairDoorHpPerSec) || 34) * dt);
+        if (nearDoor.broken && nearDoor.hp >= nearDoor.maxHp * 0.5) {
+          nearDoor.broken = false;
+          AudioEngine.playChime([440, 587.3], 0.10, 0.06);
+          addLog('Bulkhead door repaired and back online.', 'ok');
+        }
       }
       if (Math.random() < dt * 9) spawnParticle(sxPt + (Math.random() - 0.5) * 10, syPt + (Math.random() - 0.5) * 10, (Math.random() - 0.5) * 55, -20 - Math.random() * 35, 0.20, 2.0, '#79e0ce');
       if (state.wrenchTickCd <= 0) {

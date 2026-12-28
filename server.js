@@ -271,9 +271,53 @@ function handleClientMessage(client, msg) {
     if (msg.event === 'start_game' && room.hostId === client.id) {
       room.started = true;
     }
+    if (msg.event === 'ship_cmd') {
+      // Forward guest ship/action commands straight to the authoritative host
+      const host = room.clients.get(room.hostId);
+      if (host && host.id !== client.id) {
+        sendWsJson(host, {
+          type: 'game_event',
+          from: client.id,
+          name: client.name,
+          race: client.race,
+          event: 'ship_cmd',
+          data: msg.data
+        });
+      }
+      return;
+    }
+    if (msg.event === 'crew_chat') {
+      const text = String((msg.data && msg.data.text) || '').replace(/[\r\n\t]/g, ' ').trim().slice(0, 140);
+      if (!text) return;
+      broadcastRoom(room, {
+        type: 'game_event',
+        from: client.id,
+        name: client.name,
+        race: client.race,
+        event: 'crew_chat',
+        data: { text }
+      }, client.id);
+      return;
+    }
+    if (msg.event === 'deck_ping') {
+      const x = Number(msg.data && msg.data.x);
+      const y = Number(msg.data && msg.data.y);
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return;
+      broadcastRoom(room, {
+        type: 'game_event',
+        from: client.id,
+        name: client.name,
+        race: client.race,
+        event: 'deck_ping',
+        data: { x, y, room: String((msg.data && msg.data.room) || '').slice(0, 24) }
+      }, client.id);
+      return;
+    }
     broadcastRoom(room, {
       type: 'game_event',
       from: client.id,
+      name: client.name,
+      race: client.race,
       event: msg.event,
       data: msg.data
     }, client.id);

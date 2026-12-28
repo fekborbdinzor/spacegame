@@ -3800,3 +3800,52 @@ body.map-open .log-overlay {
   color: #ff9c87;
   font-weight: 600;
 }
+
+/* ---------- CREW CHAT IN SHIP LOG ---------- */
+.chat-form {
+  display: flex;
+  gap: 5px;
+  padding-top: 6px;
+  margin-top: 6px;
+  border-top: 1px solid rgba(64, 74, 96, 0.55);
+}
+
+.chat-input {
+  flex: 1 1 auto;
+  min-width: 0;
+  padding: 5px 8px;
+  border-radius: 7px;
+  border: 1px solid rgba(74, 86, 112, 0.8);
+  background: rgba(14, 18, 28, 0.94);
+  color: var(--text-main);
+  font-size: 11px;
+  outline: none;
+}
+
+.chat-input:focus {
+  border-color: var(--accent-teal);
+}
+
+.chat-send-btn {
+  flex: 0 0 auto;
+  padding: 5px 9px;
+  border-radius: 7px;
+  border: 1px solid rgba(88, 192, 174, 0.7);
+  background: rgba(24, 62, 60, 0.9);
+  color: #c8f9f0;
+  font-size: 10.5px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.chat-send-btn:hover {
+  border-color: var(--accent-amber);
+}
+
+.log-entry.chat .log-msg {
+  color: #c8f9f0;
+}
+
+.log-entry.ping .log-msg {
+  color: #f7d082;
+}

@@ -6,7 +6,7 @@ import { getCrewRace, sensorsOnline, getEffectiveShieldPower, getEffectiveEngine
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
-import { getRemoteCrewList } from './net.js';
+import { getRemoteCrewList, getActiveDeckPings } from './net.js';
 
 function drawShipDoors(sx, sy, shipW, shipH) {
   for (let i = 0; i < shipDoors.length; i++) {
@@ -1750,6 +1750,7 @@ function render() {
   // Draw remote co-op crewmates first, then local crewmate cleanly on top
   drawRemoteCrewmates(sx, sy, shipW, shipH, shipTextCounterRot);
   drawCrewmate(sx, sy, shipW, shipH);
+  drawDeckPings(sx, sy, shipW, shipH, shipTextCounterRot);
 
   // Draw ship-local Pulse Blaster bolts inside cutaway frame
   if (Array.isArray(state.blasterBolts) && state.blasterBolts.length > 0) {
@@ -2705,6 +2706,68 @@ function drawShipProps(sx, sy, shipW, shipH) {
       ctx.restore();
     }
 
+    ctx.restore();
+  }
+}
+
+function drawDeckPings(sx, sy, shipW, shipH, textCounterRot = 0) {
+  const pings = getActiveDeckPings();
+  if (!pings || pings.length === 0) return;
+  const raceCols = {
+    human: '#f2b45a',
+    android: '#7ee8ff',
+    ooze: '#4be3a6',
+    basalt: '#ff9d57',
+    chitin: '#e08d58'
+  };
+  for (let i = 0; i < pings.length; i++) {
+    const p = pings[i];
+    const t = Math.max(0, Math.min(1, p.age / Math.max(0.1, p.maxAge)));
+    const fade = 1 - t;
+    const col = raceCols[p.race] || '#f2b45a';
+    const px = sx + p.x * shipW;
+    const py = sy + p.y * shipH;
+    ctx.save();
+    ctx.translate(px, py);
+    // Expanding radar ripple rings
+    const r1 = 6 + t * 34;
+    const r2 = 3 + ((t * 1.6) % 1) * 26;
+    ctx.strokeStyle = col;
+    ctx.globalAlpha = fade * 0.9;
+    ctx.lineWidth = 2.1;
+    ctx.beginPath();
+    ctx.arc(0, 0, r1, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = fade * 0.55;
+    ctx.lineWidth = 1.4;
+    ctx.beginPath();
+    ctx.arc(0, 0, r2, 0, Math.PI * 2);
+    ctx.stroke();
+    // Crisp center beacon diamond
+    ctx.globalAlpha = Math.min(1, fade * 1.4);
+    ctx.fillStyle = col;
+    ctx.beginPath();
+    ctx.moveTo(0, -5);
+    ctx.lineTo(5, 0);
+    ctx.lineTo(0, 5);
+    ctx.lineTo(-5, 0);
+    ctx.closePath();
+    ctx.fill();
+    // Upright sender label
+    if (textCounterRot) ctx.rotate(textCounterRot);
+    ctx.font = '700 8.5px system-ui, -apple-system, sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    const label = `${p.name || 'Crew'} !`;
+    const tw = ctx.measureText(label).width + 8;
+    ctx.fillStyle = 'rgba(12, 16, 24, 0.85)';
+    ctx.strokeStyle = col;
+    ctx.lineWidth = 1;
+    roundedRect(-tw * 0.5, -24, tw, 13, 4);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#fff8ec';
+    ctx.fillText(label, 0, -17.2);
     ctx.restore();
   }
 }
