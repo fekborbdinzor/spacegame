@@ -147,7 +147,7 @@ async function main() {
   }
 
   const waitForPublicHealth = async (url) => {
-    const deadline = Date.now() + 20000;
+    const deadline = Date.now() + 60000;
     while (Date.now() < deadline) {
       try {
         const res = await fetch(`${url}/health`, { signal: AbortSignal.timeout(2500) });
@@ -166,29 +166,31 @@ async function main() {
       announcing = true;
       const url = match[0];
       copiedUrl = url;
-      const copied = copyToClipboard(url);
       console.log('');
-      console.log(`  Tunnel assigned: ${url}`);
-      console.log(copied
-        ? '  (Copied to clipboard — waiting a few seconds for DNS to go live...)'
-        : '  (Waiting a few seconds for DNS to go live...)');
+      console.log('  Waiting for tunnel DNS to go live (usually 5–30s)...');
       const live = await waitForPublicHealth(url);
-      console.log('');
-      console.log('  ================================================');
-      console.log(`  SHAREABLE URL: ${url}`);
-      console.log(live
-        ? '  STATUS: LIVE & READY! Share this link in Discord.'
-        : '  STATUS: Still propagating DNS (normal for 10–30s on new links).');
-      if (!live) {
-        console.log('  If your browser cached NXDOMAIN, refresh in 15s or run: ipconfig /flushdns');
+      if (live) {
+        const copied = copyToClipboard(url);
+        console.log('');
+        console.log('  ================================================');
+        console.log(`  READY! SHAREABLE URL: ${url}`);
+        console.log(copied
+          ? '  (Verified ONLINE & copied to your clipboard!)'
+          : '  (Verified ONLINE — select & copy the link above!)');
+        console.log('  Keep this window open while playing. Press Ctrl+C to close.');
+        console.log('  (Silently checking tunnel health every 30s — will alert only if it drops.)');
+        console.log('  ================================================');
+        console.log('');
+      } else {
+        console.log('');
+        console.log('  ================================================');
+        console.log('  Still could not verify the tunnel after 60s.');
+        console.log(`  Assigned URL: ${url}`);
+        console.log('  Try waiting a moment, or run: ipconfig /flushdns');
+        console.log('  (Not copied yet to avoid sharing an unready link.)');
+        console.log('  ================================================');
+        console.log('');
       }
-      console.log(copied
-        ? '  (Already copied to your clipboard!)'
-        : '  (Select & copy the link above to share.)');
-      console.log('  Keep this window open while playing. Press Ctrl+C to close.');
-      console.log('  (Silently checking tunnel health every 30s — will alert only if it drops.)');
-      console.log('  ================================================');
-      console.log('');
 
       // Quiet periodic tunnel health monitor (alerts only on state changes)
       if (healthTimer) clearInterval(healthTimer);
@@ -202,7 +204,8 @@ async function main() {
             failStreak = 0;
             if (!wasOnline) {
               wasOnline = true;
-              console.log(`  [${stamp()}] Tunnel is ONLINE: ${url}`);
+              const copied = copyToClipboard(url);
+              console.log(`  [${stamp()}] Tunnel is ONLINE: ${url}${copied ? ' (copied to clipboard!)' : ''}`);
             }
             return;
           }
