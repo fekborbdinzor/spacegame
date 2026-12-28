@@ -921,7 +921,8 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     const tx = sx + shipW * TURRET_PIVOT_FRAC_X;
     const ty = sy + shipH * TURRET_PIVOT_FRAC_Y;
     const tAng = Number(state.turretAngleRad) || 0;
-    const recoilPx = (Number(state.turretRecoil) || 0) * (shipH * 0.032);
+    const recoilPxL = (Number(state.turretRecoilL) || 0) * (shipH * 0.032);
+    const recoilPxR = (Number(state.turretRecoilR) || 0) * (shipH * 0.032);
     const wSys = state.systems.weapons;
     const wOnline = wSys && wSys.power > 0 && !wSys.fault && !state.weaponsOverheated;
     ctx.save();
@@ -938,23 +939,30 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     ctx.strokeStyle = state.weaponsOverheated ? '#ff6b57' : (wOnline ? '#ffae7a' : '#6c768a');
     ctx.lineWidth = 1.6;
     const bOff = shipH * TURRET_BARREL_OFF_H;
-    const bStart = shipH * TURRET_BARREL_START_H - recoilPx * 0.6;
-    const bLen = shipH * TURRET_BARREL_LEN_H - recoilPx;
-    ctx.fillRect(bStart, -bOff - 2.4, bLen, 4.8);
-    ctx.strokeRect(bStart, -bOff - 2.4, bLen, 4.8);
-    ctx.fillRect(bStart, bOff - 2.4, bLen, 4.8);
-    ctx.strokeRect(bStart, bOff - 2.4, bLen, 4.8);
+    const bStartL = shipH * TURRET_BARREL_START_H - recoilPxL * 0.6;
+    const bLenL = shipH * TURRET_BARREL_LEN_H - recoilPxL;
+    const bStartR = shipH * TURRET_BARREL_START_H - recoilPxR * 0.6;
+    const bLenR = shipH * TURRET_BARREL_LEN_H - recoilPxR;
+    ctx.fillRect(bStartL, -bOff - 2.4, bLenL, 4.8);
+    ctx.strokeRect(bStartL, -bOff - 2.4, bLenL, 4.8);
+    ctx.fillRect(bStartR, bOff - 2.4, bLenR, 4.8);
+    ctx.strokeRect(bStartR, bOff - 2.4, bLenR, 4.8);
     ctx.beginPath();
     ctx.arc(0, 0, shipH * 0.052, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    if ((Number(state.turretFlash) || 0) > 0.04) {
-      const mf = state.turretFlash;
-      const fx = bStart + bLen + 2;
-      ctx.fillStyle = `rgba(255, 224, 150, ${0.85 * mf})`;
+    const mfL = Number(state.turretFlashL) || 0;
+    const mfR = Number(state.turretFlashR) || 0;
+    if (mfL > 0.04) {
+      ctx.fillStyle = `rgba(255, 224, 150, ${0.85 * mfL})`;
       ctx.beginPath();
-      ctx.arc(fx, -bOff, 5.5 + mf * 5, 0, Math.PI * 2);
-      ctx.arc(fx, bOff, 5.5 + mf * 5, 0, Math.PI * 2);
+      ctx.arc(bStartL + bLenL + 2, -bOff, 5.5 + mfL * 5, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    if (mfR > 0.04) {
+      ctx.fillStyle = `rgba(255, 224, 150, ${0.85 * mfR})`;
+      ctx.beginPath();
+      ctx.arc(bStartR + bLenR + 2, bOff, 5.5 + mfR * 5, 0, Math.PI * 2);
       ctx.fill();
     }
     ctx.restore();

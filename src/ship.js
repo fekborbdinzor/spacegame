@@ -517,8 +517,13 @@ function makeInitialState(keepStats = false) {
     overcharge: false,
     incomingAsteroid: null, // { timer, targetSys }
     turretAngleRad: 0,       // Dorsal turret angle relative to ship nose (0 = forward/bow, full 360°)
-    turretRecoil: 0,         // 0..1 visual barrel recoil decay
-    turretFlash: 0,          // 0..1 muzzle flash decay
+    turretBarrelIndex: 0,    // Strictly alternates 0 (port) <-> 1 (starboard) per shot
+    turretRecoil: 0,         // 0..1 legacy peak visual recoil (kept in sync with L/R)
+    turretRecoilL: 0,        // 0..1 port barrel recoil
+    turretRecoilR: 0,        // 0..1 starboard barrel recoil
+    turretFlash: 0,          // 0..1 legacy peak muzzle flash
+    turretFlashL: 0,         // 0..1 port barrel flash
+    turretFlashR: 0,         // 0..1 starboard barrel flash
     weaponHeat: 0,           // 0..100 heat gauge
     weaponsOverheated: false,
     weaponFireCooldown: 0,

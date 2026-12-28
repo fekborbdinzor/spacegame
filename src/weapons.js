@@ -312,9 +312,13 @@ function getEffectiveWeaponPower() {
 function fireSingleWeaponPulse(fromRemote = false) {
   const pwr = getEffectiveWeaponPower();
   if (pwr <= 0 || state.weaponsOverheated) return false;
+  const barrelIdx = (Number(state.turretBarrelIndex) || 0) % 2;
+  state.turretBarrelIndex = barrelIdx === 0 ? 1 : 0;
   if (!fromRemote && isGuest()) {
-    // Guest requests authoritative fire from host; play snappy local muzzle feel only
+    // Guest requests authoritative fire from host; play snappy alternating local barrel feel
     sendShipCmd('turret_fire', { angle: Number(state.turretAngleRad) || 0 });
+    if (barrelIdx === 0) { state.turretRecoilL = 1.0; state.turretFlashL = 1.0; }
+    else { state.turretRecoilR = 1.0; state.turretFlashR = 1.0; }
     state.turretRecoil = 1.0;
     state.turretFlash = 1.0;
     AudioEngine.playLaser(pwr, (Number(state.weaponHeat) || 0) / 100);
@@ -327,7 +331,7 @@ function fireSingleWeaponPulse(fromRemote = false) {
   const perpX = geom.perpX;
   const perpY = geom.perpY;
   const spd = CONFIG.weaponPulseSpeedWorld || 14.5;
-  const sideSign = ((state.weaponPulses.length % 2) === 0 ? -1 : 1) * geom.barrelOffWorld;
+  const sideSign = (barrelIdx === 0 ? -1 : 1) * geom.barrelOffWorld;
   const wx = geom.muzzleWx + perpX * sideSign;
   const wy = geom.muzzleWy + perpY * sideSign;
   const centerWx = geom.muzzleWx;
@@ -345,6 +349,8 @@ function fireSingleWeaponPulse(fromRemote = false) {
     maxLife: CONFIG.weaponPulseLifetime || 1.75,
     pwr
   });
+  if (barrelIdx === 0) { state.turretRecoilL = 1.0; state.turretFlashL = 1.0; }
+  else { state.turretRecoilR = 1.0; state.turretFlashR = 1.0; }
   state.turretRecoil = 1.0;
   state.turretFlash = 1.0;
   const heatAdd = CONFIG.weaponHeatPerShot || 7.0;
@@ -389,8 +395,12 @@ function updateWeaponsAndPulses(dt) {
     }
   }
 
-  state.turretRecoil = Math.max(0, (Number(state.turretRecoil) || 0) - dt * 7.5);
-  state.turretFlash = Math.max(0, (Number(state.turretFlash) || 0) - dt * 11.0);
+  state.turretRecoilL = Math.max(0, (Number(state.turretRecoilL) || 0) - dt * 7.5);
+  state.turretRecoilR = Math.max(0, (Number(state.turretRecoilR) || 0) - dt * 7.5);
+  state.turretFlashL = Math.max(0, (Number(state.turretFlashL) || 0) - dt * 11.0);
+  state.turretFlashR = Math.max(0, (Number(state.turretFlashR) || 0) - dt * 11.0);
+  state.turretRecoil = Math.max(state.turretRecoilL, state.turretRecoilR);
+  state.turretFlash = Math.max(state.turretFlashL, state.turretFlashR);
   state.weaponFireCooldown = Math.max(0, (Number(state.weaponFireCooldown) || 0) - dt);
 
   const coolRate = CONFIG.weaponCoolingPerSec || 18.0;
