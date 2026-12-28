@@ -1,4 +1,8 @@
 @echo off
+if not "%~1"=="min" (
+  start "" /min "%~f0" min
+  exit /b
+)
 title SS Marigold Local Server
 cd /d "%~dp0"
 
@@ -14,5 +18,5 @@ if errorlevel 1 (
   )
 )
 
-"%NODE_EXE%" server.js --open
-pause
+"%NODE_EXE%" server.js --open --auto-exit
+if errorlevel 1 pause

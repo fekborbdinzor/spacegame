@@ -9,6 +9,7 @@ import { spawn } from 'node:child_process';
 
 const PORT = Number(process.env.PORT) || 3000;
 const HOST = process.env.HOST || '0.0.0.0';
+const AUTO_EXIT = process.argv.includes('--auto-exit');
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MAX_ROOM_SIZE = 8;
 const MAX_FRAME_BYTES = 256 * 1024;
@@ -151,6 +152,7 @@ function closeClient(client) {
   leaveCurrentRoom(client, 'disconnect');
   clients.delete(client);
   try { client.socket.destroy(); } catch {}
+  scheduleAutoExitIfIdle();
 }
 
 function handleClientMessage(client, msg) {
@@ -353,6 +355,34 @@ function handleClientMessage(client, msg) {
   }
 }
 
+/* ---------- OPTIONAL AUTO-EXIT WHEN LAST LOCAL TAB CLOSES (start.bat only) ---------- */
+let everOpenedTab = false;
+let openTabs = 0;
+let autoExitTimer = null;
+
+function cancelAutoExit() {
+  if (autoExitTimer) {
+    clearTimeout(autoExitTimer);
+    autoExitTimer = null;
+  }
+}
+
+function scheduleAutoExitIfIdle() {
+  if (!AUTO_EXIT || !everOpenedTab) return;
+  if (openTabs > 0 || clients.size > 0) {
+    cancelAutoExit();
+    return;
+  }
+  if (autoExitTimer) return;
+  autoExitTimer = setTimeout(() => {
+    if (openTabs <= 0 && clients.size === 0) {
+      console.log('  All browser tabs closed — shutting down SS Marigold server.');
+      process.exit(0);
+    }
+    autoExitTimer = null;
+  }, 6000);
+}
+
 /* ---------- HTTP STATIC SERVER ---------- */
 const server = http.createServer((req, res) => {
   const reqPath = (req.url || '/').split('?')[0];
@@ -371,6 +401,14 @@ const server = http.createServer((req, res) => {
     return;
   }
 
+  if (decoded === '/tab-close') {
+    openTabs = Math.max(0, openTabs - 1);
+    scheduleAutoExitIfIdle();
+    res.writeHead(204, { 'Cache-Control': 'no-store' });
+    res.end();
+    return;
+  }
+
   const rel = decoded === '/' ? 'index.html' : decoded.replace(/^\/+/, '');
   const fullPath = path.resolve(ROOT, rel);
 
@@ -385,6 +423,11 @@ const server = http.createServer((req, res) => {
       res.writeHead(err.code === 'ENOENT' ? 404 : 500, { 'Content-Type': 'text/plain; charset=utf-8' });
       res.end(err.code === 'ENOENT' ? `Not found: ${rel}` : 'Server error');
       return;
+    }
+    if (rel === 'index.html') {
+      everOpenedTab = true;
+      openTabs += 1;
+      cancelAutoExit();
     }
     const ext = path.extname(fullPath).toLowerCase();
     res.writeHead(200, {

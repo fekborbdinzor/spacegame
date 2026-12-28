@@ -921,6 +921,11 @@ window.addEventListener('blur', () => { clearHeldKeys(); if (state) { state.weap
 document.addEventListener('visibilitychange', () => {
   if (document.hidden) clearHeldKeys();
 });
+window.addEventListener('pagehide', () => {
+  try {
+    if (navigator.sendBeacon) navigator.sendBeacon('/tab-close');
+  } catch {}
+});
 
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
