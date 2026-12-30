@@ -2490,7 +2490,7 @@ function render() {
         maxHp: bt.maxHp,
         hurtFlash: Number(bt.hurtFlash) || 0,
         down: false,
-        label: hostileBots ? 'SEC-BOT' : (warnedBots ? 'SEC-BOT !' : (bt.alert && bDraw > 0.25 ? 'SEC-BOT' : 'UNIT')),
+        label: 'SEC-BOT',
         textCounterRot: shipTextCounterRot
       }, sx, sy, shipW, shipH);
       if (warnedBots) {
