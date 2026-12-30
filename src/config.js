@@ -432,7 +432,7 @@ const DOOR_GRID_DEFS = [
 // so central corridors and all 9 doorways remain completely unobstructed.
 const CREW_COLLISION_RADIUS_TILES = 0.14;
 const SHIP_PROPS = [
-  { id: 'nav',     room: 'nav',     station: 'nav',     label: 'Helm',    tx: 8.58, ty: 1.00, w: 0.64, h: 1.24, solid: true, interactRadius: 1.05 },
+  { id: 'nav',     room: 'nav',     station: 'nav',     label: 'Helm',    tx: 8.58, ty: 0.72, w: 0.64, h: 0.92, solid: true, interactRadius: 1.05 },
   { id: 'sensors', room: 'sensors', station: 'sensors', label: 'Sensors', tx: 4.50, ty: 0.34, w: 1.50, h: 0.52, solid: true, interactRadius: 1.05 },
   { id: 'engines', room: 'engines', station: 'engines', label: 'Engines', tx: 0.38, ty: 3.12, w: 0.58, h: 1.18, solid: true, interactRadius: 1.05 },
   { id: 'reactor', room: 'reactor', station: 'reactor', label: 'Reactor', tx: 3.00, ty: 3.52, w: 0.96, h: 0.76, solid: true, interactRadius: 1.05 },
