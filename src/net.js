@@ -521,6 +521,7 @@ function handleServerMessage(msg) {
       if (RACES[msg.race]) peer.race = msg.race;
       else if (RACES[d.race]) peer.race = d.race;
       if (Number.isFinite(Number(d.sk))) peer.skin = Math.max(0, Math.floor(Number(d.sk)));
+      peer.handed = d.lh ? 'left' : 'right';
       const nx = Number(d.x);
       const ny = Number(d.y);
       if (Number.isFinite(nx) && Number.isFinite(ny)) {
@@ -764,6 +765,7 @@ function buildCrewPayload() {
     eq: eq ? eq.id : null,
     race: c.race || gameSettings.race || 'human',
     sk: getRaceSkinIdx(c.race || gameSettings.race || 'human'),
+    lh: gameSettings.handed === 'left' ? 1 : 0,
     br: Math.round((Number(state.blasterRecoil) || 0) * 100) / 100,
     bf: Math.round((Number(state.blasterFlash) || 0) * 100) / 100,
     wa: state.wrenchActive ? 1 : 0,

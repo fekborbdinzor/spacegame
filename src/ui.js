@@ -333,6 +333,11 @@ function syncSettingsUI() {
   });
   const rt = document.getElementById('raceTagline');
   if (rt && raceDef) rt.textContent = raceDef.tagline;
+  document.querySelectorAll('#handedTabs [data-handed]').forEach((btn) => {
+    const on = btn.dataset.handed === (gameSettings.handed === 'left' ? 'left' : 'right');
+    btn.classList.toggle('active', on);
+    btn.setAttribute('aria-checked', on ? 'true' : 'false');
+  });
   const skinRow = document.getElementById('skinSwatches');
   const skinLabel = document.getElementById('skinNameLabel');
   if (skinRow) {

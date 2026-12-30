@@ -1729,7 +1729,7 @@ function update(dt) {
       c.facingRad = Math.atan2(mdy, mdx);
     }
   }
-  // Compute natural close-range wrist/arm convergence angle so the blaster barrel points straight down the laser path!
+  // Compute natural close-range wrist/arm convergence angle (mirrored cleanly for left-handed players!)
   if (blasterEqNow && !state.stationed && !state.mapMode && c.aimClientX !== null && c.aimClientY !== null) {
     const pt = screenToWorld(c.aimClientX, c.aimClientY);
     const crewPx = lastShipGeom.sx + lastShipGeom.shipW * c.x;
@@ -1741,8 +1741,9 @@ function update(dt) {
     const sF = Math.sin(-fAng);
     const locX = (dxW * cF - dyW * sF) / 1.22;
     const locY = (dxW * sF + dyW * cF) / 1.22;
+    const handSign = gameSettings.handed === 'left' ? -1 : 1;
     const dcx = locX - 9.0;
-    const dcy = locY - 8.9;
+    const dcy = (locY - handSign * 8.9) * handSign;
     const rawOff = Math.hypot(dcx, dcy) >= 12 ? Math.atan2(dcy, dcx) : 0;
     state.blasterAimOff = Math.max(-0.72, Math.min(0.32, rawOff));
   } else {
@@ -2098,8 +2099,11 @@ function update(dt) {
             spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
           }
           if (!b.remote && !b.bot && !b.eva && !damagedSomething && !state.oakhavenHostile) {
-            if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: c.x, y: c.y });
-            else registerHarmlessShotWarning(c.x, c.y);
+            const isCollarDoor = !!(hitDoor && hitDoor.id === 'airlock_collar');
+            const warnX = isCollarDoor ? c.x : hitNormX;
+            const warnY = isCollarDoor ? c.y : Math.max(hitNormY, c.y);
+            if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: warnX, y: warnY });
+            else registerHarmlessShotWarning(warnX, warnY);
           }
           hit = true;
           break;
@@ -2889,14 +2893,15 @@ function fireBlasterBolt() {
   const ang = Number(c.facingRad) || 0;
   const cosA = Math.cos(ang);
   const sinA = Math.sin(ang);
-  // Match rendered pivoted hand + rotated barrel tip in drawCrewmate() (scale 1.22)!
+  // Match rendered pivoted hand + rotated barrel tip in drawCrewmate() (scale 1.22, mirrored for lefty!)
   const scale = 1.22;
+  const handSign = gameSettings.handed === 'left' ? -1 : 1;
   const aimOff = Math.max(-0.72, Math.min(0.32, Number(state.blasterAimOff) || 0));
   const armPivotAng = aimOff * 0.45;
   const gripLocX = 0.4 + Math.cos(armPivotAng) * 8.6;
   const gripLocY = 8.9 + Math.sin(armPivotAng) * 8.6;
   const lx = (gripLocX + Math.cos(aimOff) * 8.0) * scale;
-  const ly = (gripLocY + Math.sin(aimOff) * 8.0) * scale;
+  const ly = handSign * (gripLocY + Math.sin(aimOff) * 8.0) * scale;
   const mx = c.x + (cosA * lx - sinA * ly) / sw;
   const my = c.y + (sinA * lx + cosA * ly) / sh;
   // Prevent poking the blaster muzzle through a closed door, wall, or prop!
@@ -2989,8 +2994,8 @@ function fireBlasterBolt() {
     }
     return true;
   }
-  // Fire straight down the visually aimed barrel (matches rotated blaster barrel tip 100%!)
-  const boltAng = ang + aimOff;
+  // Fire straight down the visually aimed barrel (matches rotated blaster barrel tip 100%, lefty & righty!)
+  const boltAng = ang + handSign * aimOff;
   const bolt = {
     nx: spawnX,
     ny: spawnY,

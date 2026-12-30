@@ -3735,6 +3735,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
       crewState: p.crewState || 'idle',
       raceId: p.race || 'human',
       skin: Number(p.skin) || 0,
+      handed: p.handed === 'left' ? 'left' : 'right',
       equippedId: p.equippedId || null,
       recoil: Number(p.blasterRecoil) || 0,
       flash: Number(p.blasterFlash) || 0,
@@ -3787,6 +3788,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     crewState: state.crew.state || 'idle',
     raceId: getCrewRace().id,
     skin: getRaceSkinIdx(getCrewRace().id),
+    handed: gameSettings.handed === 'left' ? 'left' : 'right',
     equippedId: shownEqId,
     drawProg: shownDrawProg,
     handReturnProg: returningHand ? Math.max(0, Math.min(1, Number(state.handReturnProg) || 0)) : 1,
@@ -3842,6 +3844,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
 
   // Top-down facing rotation (+X = forward toward visor/hands; 0 = nose-right)
   ctx.rotate(Number(actor.facingRad) || 0);
+  if (actor.handed === 'left') ctx.scale(1, -1); // Mirror entire rig cleanly for left-handed crew!
 
   const race = getCrewRace(actor.raceId);
   const raceId = race.id;
@@ -4606,10 +4609,11 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     const sprScale = 1.22;
     let prevRx = actor.x;
     let prevRy = actor.y;
+    const handSignR = actor.handed === 'left' ? -1 : 1;
     for (let ts = 1; ts <= 6; ts++) {
       const f = ts / 6;
       const lx = (17.0 * f) * sprScale;
-      const ly = (8.85 * f) * sprScale;
+      const ly = handSignR * (8.85 * f) * sprScale;
       const rx = actor.x + (cosF * lx - sinF * ly) / swR;
       const ry = actor.y + (sinF * lx + cosF * ly) / shR;
       if (checkBoltStepObstacle(prevRx, prevRy, rx, ry).hit) {

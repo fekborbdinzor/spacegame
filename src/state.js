@@ -101,14 +101,28 @@ function loadSkinsPref() {
   return {};
 }
 
+function loadHandedPref() {
+  try {
+    return localStorage.getItem('ss_marigold_handed') === 'left' ? 'left' : 'right';
+  } catch {}
+  return 'right';
+}
+
 // Persistent session/host settings (synced across restarts; colorblind is per-player local preference)
 export const gameSettings = {
   friendlyFire: false,
   race: 'human',
   skins: loadSkinsPref(),
+  handed: loadHandedPref(),
   colorblind: loadColorblindPref(),
   shipName: loadShipNamePref()
 };
+
+export function setHanded(side) {
+  gameSettings.handed = side === 'left' ? 'left' : 'right';
+  try { localStorage.setItem('ss_marigold_handed', gameSettings.handed); } catch {}
+  return gameSettings.handed;
+}
 
 export function getRaceSkinIdx(raceId) {
   const r = raceId || gameSettings.race || 'human';

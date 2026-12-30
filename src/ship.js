@@ -386,8 +386,8 @@ function toggleCargoCrate(forceState) {
 function registerHarmlessShotWarning(normX, normY, shooterName = '') {
   if (!state || state.oakhavenHostile) return false;
   const docked = isDockedAtOakhaven();
-  // Only get annoyed if the shooter is genuinely inside Oakhaven Station or its collar (strict margin past airlock_collar!)
-  const inStation = docked && normY > SHIP_GRID.originY + 4.06 * SHIP_GRID.tileH;
+  // Triggers when a stray shot lands past the airlock hatch seam deep into the collar/station (never on AIRLOCK door corners!)
+  const inStation = docked && normY > SHIP_GRID.originY + 4.18 * SHIP_GRID.tileH;
   if (!inStation) return false;
   if ((Number(state.oakhavenWarnLevel) || 0) < 1) {
     state.oakhavenWarnLevel = 1;
