@@ -173,6 +173,7 @@ function getNearbyInteractable(nx, ny) {
   let bestDist = Infinity;
   for (let i = 0; i < SHIP_PROPS.length; i++) {
     const p = SHIP_PROPS[i];
+    if (p.id === 'medbay') continue; // passive healing/respawn pod — no E interaction needed
     if (p.room && crewRoom && p.room !== crewRoom) continue; // never interact through walls
     const r = getPropNormRect(p);
     const cx = Math.max(r.x0, Math.min(r.x1, nx));

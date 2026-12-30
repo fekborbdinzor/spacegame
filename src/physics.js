@@ -2042,15 +2042,20 @@ function update(dt) {
       if (target) {
         bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
         if (state.oakhavenHostile && !isGuest()) {
-          // Check clear line of sight (never shoot through/damage closed doors or walls!)
+          // Dense ray-step line-of-sight check (~every 4px) so thin closed doors NEVER slip between samples!
           let hasLOS = true;
+          const distPxLOS = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
+          const losSteps = Math.max(16, Math.ceil(distPxLOS / 4));
           let lx = bt.x;
           let ly = bt.y;
-          for (let rs = 1; rs <= 10; rs++) {
-            const f = rs / 10;
+          for (let rs = 1; rs <= losSteps; rs++) {
+            const f = rs / losSteps;
             const tx = bt.x + (target.x - bt.x) * f;
             const ty = bt.y + (target.y - bt.y) * f;
-            if (checkBoltStepObstacle(lx, ly, tx, ty).hit) { hasLOS = false; break; }
+            if (checkBoltStepObstacle(lx, ly, tx, ty).hit || findClosedDoorAtNorm(tx, ty)) {
+              hasLOS = false;
+              break;
+            }
             lx = tx;
             ly = ty;
           }
