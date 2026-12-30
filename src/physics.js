@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, O
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1765,8 +1765,8 @@ function update(dt) {
             break;
           }
         }
-        // Player blaster vs Oakhaven Station Security Bots!
-        if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && Array.isArray(state.stationBots)) {
+        // Player blaster vs Oakhaven Station Security Bots (works both on station AND when boarding ship!)
+        if (!b.remote && !b.bot && !b.eva && Array.isArray(state.stationBots)) {
           let hitBot = null;
           for (let bi = 0; bi < state.stationBots.length; bi++) {
             const bt = state.stationBots[bi];
@@ -2021,24 +2021,27 @@ function update(dt) {
     }
   }
 
-  // Oakhaven Station Security Bots AI (1 Android per dock bay; ALL rally when hostile, never chase into collar!)
-  if (isDockedAtOakhaven() && Array.isArray(state.stationBots)) {
+  // Oakhaven Station Security Bots AI (BFS pathfinding; rally across station & chase onto SS Marigold!)
+  if (Array.isArray(state.stationBots)) {
     const swB = Math.max(1, lastShipGeom.shipW || 780);
     const shB = Math.max(1, lastShipGeom.shipH || 355);
     const peersB = getRemoteCrewList();
-    const collarLimitY = SHIP_GRID.originY + 6.32 * SHIP_GRID.tileH; // hard stop inside NORTH DOCK (never enter collar!)
+    const dockedBots = isDockedAtOakhaven();
     const hostileAll = !!state.oakhavenHostile;
     for (let i = 0; i < state.stationBots.length; i++) {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
+      const botOnStation = isCrewInOakhaven(bt.x, bt.y);
+      if (botOnStation && !dockedBots) continue; // stays hidden inside closed station when undocked
       if (bt.hurtFlash > 0) bt.hurtFlash = Math.max(0, bt.hurtFlash - dt * 3.0);
-      // When hostile, rally from ANY distance on the station (otherwise only notice within 6.5 tiles)
+      // When hostile, rally from anywhere on the station OR chase players aboard SS Marigold!
       let target = null;
-      let bestDistT = hostileAll ? 60 : 6.5;
-      const cand = [{ x: c.x, y: c.y, down: (Number(c.respawnTimer) || 0) > 0 }].concat(peersB);
+      let bestDistT = hostileAll ? 80 : 6.5;
+      const cand = [{ x: c.x, y: c.y, eva: !!c.eva, down: (Number(c.respawnTimer) || 0) > 0 }].concat(peersB);
       for (const p of cand) {
-        if (!p || p.down || !isCrewInOakhaven(p.x, p.y)) continue;
-        if (p.y < collarLimitY) continue; // ignore players standing inside collar / on ship
+        if (!p || p.down || p.eva) continue;
+        if (!dockedBots && isCrewInOakhaven(p.x, p.y)) continue;
+        if (!hostileAll && !isCrewInOakhaven(p.x, p.y)) continue;
         const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
         if (dT < bestDistT) { bestDistT = dT; target = p; }
       }
@@ -2068,29 +2071,36 @@ function update(dt) {
           if (isLowHp && hasLOS && bestDistT <= 6.5) {
             // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
             moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
-            mvSpd = 0.085;
+            mvSpd = 0.09;
           } else if (!hasLOS || bestDistT > 3.6) {
-            // Rally & advance smoothly toward the player along Oakhaven's hallways (stop outside collar!)
-            moveAng = bt.facingRad;
-            mvSpd = 0.115;
+            // Recompute real tile-grid BFS path every 0.35s so bots smoothly navigate corridors, doors & collar!
+            bt.pathTimer = (Number(bt.pathTimer) || 0) - dt;
+            if (bt.pathTimer <= 0 || !bt.nextWp) {
+              bt.pathTimer = 0.35;
+              bt.nextWp = findBotNextWaypoint(bt.x, bt.y, target.x, target.y);
+            }
+            if (bt.nextWp) {
+              moveAng = Math.atan2((bt.nextWp.y - bt.y) * shB, (bt.nextWp.x - bt.x) * swB);
+              mvSpd = 0.13;
+            } else {
+              moveAng = bt.facingRad;
+              mvSpd = 0.11;
+            }
           }
           if (moveAng !== null && mvSpd > 0) {
             const stepX = Math.cos(moveAng) * mvSpd * dt;
             const stepY = (Math.sin(moveAng) * mvSpd * dt) / walkAspect;
             const tryX = bt.x + stepX;
-            const tryY = Math.max(collarLimitY, bt.y + stepY);
-            if (isWalkableCrewNorm(tryX, tryY, true)) {
-              bt.x = tryX; bt.y = tryY;
-              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
-            } else if (isWalkableCrewNorm(tryX, bt.y, true)) {
-              bt.x = tryX;
-              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
-            } else if (isWalkableCrewNorm(bt.x, tryY, true)) {
-              bt.y = tryY;
-              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
+            const tryY = bt.y + stepY;
+            if (isLowHp && hasLOS && bestDistT <= 6.5) {
+              if (isWalkableCrewNorm(tryX, tryY, true)) { bt.x = tryX; bt.y = tryY; }
+              else if (isWalkableCrewNorm(tryX, bt.y, true)) bt.x = tryX;
+              else if (isWalkableCrewNorm(bt.x, tryY, true)) bt.y = tryY;
             } else {
-              bt.walkCycle = 0;
+              bt.x = tryX;
+              bt.y = tryY;
             }
+            bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
           } else {
             bt.walkCycle = 0;
           }

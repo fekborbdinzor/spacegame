@@ -2392,12 +2392,14 @@ function render() {
     ctx.restore();
   }
 
-  // Draw Oakhaven Station Security Bots (1 Android per port; draws blaster when hostile!)
-  if (oakhavenRects && Array.isArray(state.stationBots)) {
+  // Draw Oakhaven Station Security Bots (visible on open station OR whenever boarding SS Marigold!)
+  if (Array.isArray(state.stationBots)) {
     const hostileBots = !!state.oakhavenHostile;
+    const extCover = !oakhavenRects;
     for (let i = 0; i < state.stationBots.length; i++) {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
+      if (extCover && isCrewInOakhaven(bt.x, bt.y)) continue;
       drawCrewmateSprite({
         x: bt.x,
         y: bt.y,

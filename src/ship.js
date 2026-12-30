@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, ROOM_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
@@ -751,10 +751,24 @@ function updateShipDoors(dt) {
       d.open = 1; // damaged out of HP -> jammed wide open until repaired with Deck Wrench
       continue;
     }
+    let botNear = false;
+    if (Array.isArray(state.stationBots)) {
+      for (let bi = 0; bi < state.stationBots.length; bi++) {
+        const bt = state.stationBots[bi];
+        if (bt && !bt.dead && Math.hypot(bt.x - d.nx, bt.y - d.ny) < 0.135) {
+          botNear = true;
+          break;
+        }
+      }
+    }
     if (d.faction === 'station' && state.oakhavenHostile) {
-      // Hostile station locks intact bulkheads (players must blast them open!)
-      d.open = Math.max(0, d.open - 5.5 * dt);
-      d.sounded = false;
+      // Hostile station locks intact bulkheads against PLAYERS, while its own Security Bots pass freely!
+      if (botNear) {
+        d.open = Math.min(1, d.open + 8.0 * dt);
+      } else {
+        d.open = Math.max(0, d.open - 5.5 * dt);
+        d.sounded = false;
+      }
       continue;
     }
     if (isAirlockDoorLockedByAtmo(d)) {
@@ -780,7 +794,7 @@ function updateShipDoors(dt) {
         break;
       }
     }
-    const shouldOpen = dist < 0.125 || onUpcomingPath || remoteNear;
+    const shouldOpen = dist < 0.125 || onUpcomingPath || remoteNear || botNear;
     if (shouldOpen) {
       if (d.open < 0.05 && !d.sounded) {
         d.sounded = true;
@@ -796,6 +810,72 @@ function updateShipDoors(dt) {
   }
 }
 
+
+// Fast 4-way tile-grid BFS across BOTH Oakhaven Station and SS Marigold so hostile bots smoothly rally & board!
+const _shipDoorPairs = DOOR_GRID_DEFS.concat(OAKHAVEN_DOORS);
+const _shipRoomAtTile = (c, r) => {
+  for (const rk of Object.keys(ROOM_GRID)) {
+    const g = ROOM_GRID[rk];
+    if (c >= g.c && c < g.c + g.w && r >= g.r && r < g.r + g.h) return rk;
+  }
+  return null;
+};
+function _canBotStepTiles(c1, r1, c2, r2, docked) {
+  const s1 = _shipRoomAtTile(c1, r1);
+  const s2 = _shipRoomAtTile(c2, r2);
+  const o1 = OAKHAVEN_TILE_SET.has(`${c1},${r1}`);
+  const o2 = OAKHAVEN_TILE_SET.has(`${c2},${r2}`);
+  if (s2 && s1 === s2) return true;
+  if (o2 && o1 && docked) return true;
+  // Door crossing between two ship rooms or ship airlock <-> station collar
+  if (s1 && s2 && s1 !== s2) {
+    return _shipDoorPairs.some((d) => {
+      if (!((d.a === s1 && d.b === s2) || (d.a === s2 && d.b === s1))) return false;
+      if (d.dir === 'v') return Math.max(c1, c2) === d.tx && Math.floor(d.ty) === r1;
+      return Math.max(r1, r2) === d.ty && Math.floor(d.tx) === c1;
+    });
+  }
+  if (docked && ((s1 === 'airlock' && c2 === 8 && r2 === 4) || (c1 === 8 && r1 === 4 && s2 === 'airlock'))) return true;
+  return false;
+}
+function findBotNextWaypoint(fromX, fromY, toX, toY) {
+  const docked = isDockedAtOakhaven();
+  const sc = Math.floor((fromX - SHIP_GRID.originX) / SHIP_GRID.tileW);
+  const sr = Math.floor((fromY - SHIP_GRID.originY) / SHIP_GRID.tileH);
+  const tc = Math.floor((toX - SHIP_GRID.originX) / SHIP_GRID.tileW);
+  const tr = Math.floor((toY - SHIP_GRID.originY) / SHIP_GRID.tileH);
+  if (sc === tc && sr === tr) return { x: toX, y: toY };
+  const startKey = `${sc},${sr}`;
+  const goalKey = `${tc},${tr}`;
+  const queue = [[sc, sr]];
+  const parent = new Map([[startKey, null]]);
+  let found = false;
+  let guard = 0;
+  while (queue.length > 0 && guard++ < 420) {
+    const [cc, cr] = queue.shift();
+    if (cc === tc && cr === tr) { found = true; break; }
+    for (const [dc, dr] of [[1, 0], [-1, 0], [0, 1], [0, -1]]) {
+      const nc = cc + dc;
+      const nr = cr + dr;
+      const nk = `${nc},${nr}`;
+      if (parent.has(nk)) continue;
+      if (!_canBotStepTiles(cc, cr, nc, nr, docked)) continue;
+      parent.set(nk, [cc, cr]);
+      queue.push([nc, nr]);
+    }
+  }
+  if (!found) return null;
+  let cur = [tc, tr];
+  let prev = parent.get(goalKey);
+  while (prev && !(prev[0] === sc && prev[1] === sr)) {
+    cur = prev;
+    prev = parent.get(`${cur[0]},${cur[1]}`);
+  }
+  return {
+    x: SHIP_GRID.originX + (cur[0] + 0.5) * SHIP_GRID.tileW,
+    y: SHIP_GRID.originY + (cur[1] + 0.5) * SHIP_GRID.tileH
+  };
+}
 
 function makeInitialStationBots() {
   const bHp = Number(CONFIG.oakhavenBotMaxHp) || 85;
@@ -1649,6 +1729,7 @@ export {
   toggleCargoCrate,
   isNearOakhavenKiosk,
   toggleKiosk,
+  findBotNextWaypoint,
   applySystemBlasterDamage,
   isAirlockDoorLockedByAtmo,
   isCrewInOakhaven,
