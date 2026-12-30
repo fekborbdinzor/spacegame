@@ -7,6 +7,7 @@ import { isWalkableCrewNorm, isBlockedBySolidProp, isDockedAtOakhaven, isShipMot
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
+import { getEquippedItem } from './inventory.js';
 
 function mulberry32(seed) {
   let a = (seed >>> 0) || 1;
@@ -1661,43 +1662,73 @@ function update(dt) {
     }
   }
 
-  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw (~0.26s) & 2-beat holster (stow -> empty hand return)!
-  const blasterDrawDur = 0.26;
-  const blasterHolsterDur = 0.20;
+  // Unified tool draw/stow/swap (~0.24s draw, ~0.18s stow, ~0.16s empty-hand return) for Blaster, Wrench & Med Injector!
+  const toolDrawDur = 0.24;
+  const toolStowDur = 0.18;
   const handReturnDur = 0.16;
   const blasterEqNow = isBlasterActiveOnDeck();
-  if (blasterEqNow && !state.wasBlasterEquipped) {
-    // If re-drawing mid-return, pick up cleanly from where the hand already is!
-    const curP = Math.max(0, Math.min(1, Number(state.blasterDrawProg) || 0));
-    state.blasterDrawProg = curP;
-    state.blasterDrawTimer = blasterDrawDur * (1 - curP);
+  const eqItemNow = getEquippedItem();
+  const rawEqId = (eqItemNow && (eqItemNow.id === 'blaster' || eqItemNow.id === 'wrench' || eqItemNow.id === 'injector'))
+    ? eqItemNow.id
+    : null;
+  const targetToolId = (state.mode === 'playing' && !state.stationed && !state.mapMode && !isDown && (rawEqId !== 'blaster' || blasterEqNow))
+    ? rawEqId
+    : null;
+  if (state.shownToolId === undefined) {
+    state.shownToolId = targetToolId;
+    state.toolDrawProg = targetToolId ? 1 : 0;
     state.handReturnProg = 1;
-    AudioEngine.playBlasterDraw(0.095);
-  } else if (!blasterEqNow && state.wasBlasterEquipped && !state.stationed && !state.mapMode) {
-    state.handReturnProg = 0; // armed to start returning once gun is stowed!
-    AudioEngine.playBlasterDraw(0.065);
+    state._stowingSounded = false;
   }
-  state.wasBlasterEquipped = blasterEqNow;
-  if (blasterEqNow) {
+  if (state.stationed || state.mapMode || isDown) {
+    state.shownToolId = null;
+    state.toolDrawProg = 0;
     state.handReturnProg = 1;
-    if ((Number(state.blasterDrawTimer) || 0) > 0) {
-      state.blasterDrawTimer = Math.max(0, state.blasterDrawTimer - dt);
-      state.blasterDrawProg = Math.min(1, 1 - (state.blasterDrawTimer / blasterDrawDur));
+    state._stowingSounded = false;
+  } else if (state.shownToolId === targetToolId) {
+    state._stowingSounded = false;
+    if (targetToolId) {
+      state.handReturnProg = 1;
+      state.toolDrawProg = Math.min(1, (Number(state.toolDrawProg) || 0) + dt / toolDrawDur);
     } else {
-      state.blasterDrawTimer = 0;
-      state.blasterDrawProg = 1;
+      state.toolDrawProg = 0;
+      if ((Number(state.handReturnProg) ?? 1) < 1) {
+        state.handReturnProg = Math.min(1, (Number(state.handReturnProg) || 0) + dt / handReturnDur);
+      }
     }
   } else {
-    state.blasterDrawTimer = 0;
-    if (state.stationed || state.mapMode) {
-      state.blasterDrawProg = 0;
+    // Switching tools or holstering: stow current tool smoothly FIRST!
+    if (state.shownToolId) {
+      if (!state._stowingSounded) {
+        state._stowingSounded = true;
+        AudioEngine.playBlasterDraw(0.065);
+      }
+      state.toolDrawProg = Math.max(0, (Number(state.toolDrawProg) || 0) - dt / toolStowDur);
+      if (state.toolDrawProg <= 0) {
+        state.shownToolId = targetToolId;
+        state._stowingSounded = false;
+        if (targetToolId) {
+          state.toolDrawProg = 0;
+          state.handReturnProg = 1;
+          AudioEngine.playBlasterDraw(0.092);
+        } else {
+          state.handReturnProg = 0; // start Phase 2 empty-hand return!
+        }
+      }
+    } else {
+      // Coming from empty hands: start drawing new tool immediately (picking up smoothly if hand was returning!)
+      state.shownToolId = targetToolId;
+      state._stowingSounded = false;
+      state.toolDrawProg = Math.max(0, 1 - (Number(state.handReturnProg) ?? 1));
       state.handReturnProg = 1;
-    } else if ((Number(state.blasterDrawProg) || 0) > 0) {
-      state.blasterDrawProg = Math.max(0, (Number(state.blasterDrawProg) || 0) - dt / blasterHolsterDur);
-    } else if ((Number(state.handReturnProg) ?? 1) < 1) {
-      state.handReturnProg = Math.min(1, (Number(state.handReturnProg) || 0) + dt / handReturnDur);
+      AudioEngine.playBlasterDraw(0.092);
     }
   }
+  state.wasBlasterEquipped = blasterEqNow;
+  state.blasterDrawProg = state.shownToolId === 'blaster' ? (Number(state.toolDrawProg) || 0) : 0;
+  state.blasterDrawTimer = (blasterEqNow && (state.shownToolId !== 'blaster' || (Number(state.toolDrawProg) || 0) < 0.999))
+    ? Math.max(0.01, (1 - (Number(state.blasterDrawProg) || 0)) * toolDrawDur)
+    : 0;
   if (state.blasterCooldown > 0) state.blasterCooldown = Math.max(0, state.blasterCooldown - dt);
   if (state.blasterRecoil > 0) state.blasterRecoil = Math.max(0, state.blasterRecoil - dt * 9.5);
   if (state.blasterFlash > 0) state.blasterFlash = Math.max(0, state.blasterFlash - dt * 14.0);

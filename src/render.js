@@ -3772,12 +3772,12 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     turnRate: Number(state.turnRateDegPerSec) || 0
   };
   const eq = getEquippedItem();
-  const holsteringBlaster = !eq && !state.stationed && (Number(state.blasterDrawProg) || 0) > 0.02;
-  const returningHand = !eq && !holsteringBlaster && !state.stationed && (Number(state.handReturnProg) ?? 1) < 0.999;
-  const shownEqId = eq ? eq.id : (holsteringBlaster ? 'blaster' : null);
-  const shownDrawProg = shownEqId === 'blaster'
-    ? Math.max(0, Math.min(1, Number(state.blasterDrawProg) ?? 1))
+  const useUnifiedTool = state.shownToolId !== undefined;
+  const shownEqId = useUnifiedTool ? (state.shownToolId || null) : (eq ? eq.id : null);
+  const shownDrawProg = (shownEqId === 'blaster' || shownEqId === 'wrench' || shownEqId === 'injector')
+    ? Math.max(0, Math.min(1, Number(useUnifiedTool ? state.toolDrawProg : state.blasterDrawProg) ?? 1))
     : 1;
+  const returningHand = !shownEqId && !state.stationed && (Number(state.handReturnProg) ?? 1) < 0.999;
   drawCrewmateSprite({
     x: state.crew.x,
     y: state.crew.y,
@@ -3860,7 +3860,8 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const rawDraw = actor.drawProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.drawProg) || 0));
   const rawReturn = actor.handReturnProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.handReturnProg) || 0));
   const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
-  const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
+  const isToolAnimable = !!(equippedItem && (equippedItem.id === 'blaster' || equippedItem.id === 'wrench' || equippedItem.id === 'injector'));
+  const isBlasterDraw = !isOperating && isToolAnimable && rawDraw < 0.999;
   const isHandReturning = !isOperating && !equippedItem && rawReturn < 0.999;
   const aimOff = (!isOperating && equippedItem && equippedItem.id === 'blaster' && !isBlasterDraw)
     ? Math.max(-0.72, Math.min(0.32, Number(actor.blasterAimOff) || 0))
@@ -4688,22 +4689,52 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       }
     }
   } else if (!isOperating && equippedItem && equippedItem.id === 'injector') {
-    // Emerald & cream Med Injector / Stimpack held forward (+X)
-    ctx.fillStyle = '#e8edf5';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.0;
-    roundedRect(8.8, 7.2, 7.2, 3.3, 1.0);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#4be3a6';
-    ctx.fillRect(10.8, 7.9, 3.6, 1.9);
-    ctx.fillStyle = '#d49b54';
-    ctx.fillRect(7.4, 7.6, 1.8, 2.5);
+    // Emerald & cream Med Injector / Stimpack (supports cross-draw, holster & lefty mirror!)
+    if (isBlasterDraw) {
+      if (raceId === 'chitin') drawCrossDrawArm(skin.leg || '#7a3e26', 1.4, 0.7, 2.0, 4.4, 8.2);
+      drawAnimatedHand(drawGripX, drawGripY);
+      ctx.save();
+      ctx.translate(drawGripX, drawGripY);
+      ctx.rotate(drawRot);
+      ctx.globalAlpha = Math.max(0.45, Math.min(1, 0.4 + eDraw * 0.75));
+      ctx.fillStyle = '#e8edf5';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.0;
+      roundedRect(-0.2, -1.7, 7.2, 3.3, 1.0);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = '#4be3a6';
+      ctx.fillRect(1.8, -1.0, 3.6, 1.9);
+      ctx.fillStyle = '#d49b54';
+      ctx.fillRect(-1.6, -1.3, 1.8, 2.5);
+      ctx.restore();
+    } else {
+      ctx.fillStyle = '#e8edf5';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.0;
+      roundedRect(8.8, 7.2, 7.2, 3.3, 1.0);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#4be3a6';
+      ctx.fillRect(10.8, 7.9, 3.6, 1.9);
+      ctx.fillStyle = '#d49b54';
+      ctx.fillRect(7.4, 7.6, 1.8, 2.5);
+    }
   } else if (!isOperating && equippedItem && equippedItem.id === 'wrench') {
-    // Brass Deck Wrench held forward (+X), swinging cleanly while repairing
+    // Brass Deck Wrench (supports cross-draw, holster & lefty mirror!)
     const swingAng = actor.wrenchActive ? Math.sin(Number(actor.wrenchSwing) || 0) * 0.55 : 0;
+    if (isBlasterDraw) {
+      if (raceId === 'chitin') drawCrossDrawArm(skin.leg || '#7a3e26', 1.4, 0.7, 2.0, 4.4, 8.2);
+      drawAnimatedHand(drawGripX, drawGripY);
+    }
     ctx.save();
-    ctx.translate(8.4, 8.9);
+    if (isBlasterDraw) {
+      ctx.translate(drawGripX, drawGripY);
+      ctx.rotate(drawRot);
+      ctx.translate(-0.6, 0);
+      ctx.globalAlpha = Math.max(0.45, Math.min(1, 0.4 + eDraw * 0.75));
+    } else {
+      ctx.translate(8.4, 8.9);
+    }
     ctx.rotate(swingAng);
     ctx.strokeStyle = outline;
     ctx.lineWidth = 3.2;
