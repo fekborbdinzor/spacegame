@@ -3790,6 +3790,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     equippedId: shownEqId,
     drawProg: shownDrawProg,
     handReturnProg: returningHand ? Math.max(0, Math.min(1, Number(state.handReturnProg) || 0)) : 1,
+    blasterAimOff: (shownEqId === 'blaster') ? (Number(state.blasterAimOff) || 0) : 0,
     recoil: Math.max(0, Number(state.blasterRecoil) || 0),
     flash: Math.max(0, Number(state.blasterFlash) || 0),
     wrenchActive: !!state.wrenchActive,
@@ -3858,15 +3859,19 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
   const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
   const isHandReturning = !isOperating && !equippedItem && rawReturn < 0.999;
-  const isArmPivot = isBlasterDraw || isHandReturning;
+  const aimOff = (!isOperating && equippedItem && equippedItem.id === 'blaster' && !isBlasterDraw)
+    ? Math.max(-0.72, Math.min(0.32, Number(actor.blasterAimOff) || 0))
+    : 0;
+  const isBlasterAiming = !isBlasterDraw && !isHandReturning && Math.abs(aimOff) > 0.015;
+  const isArmPivot = isBlasterDraw || isHandReturning || isBlasterAiming;
   const eReturn = 1 - Math.pow(1 - rawReturn, 2); // gentle ease-out empty-hand return!
   const crossInv = isBlasterDraw ? (1 - eDraw) : (isHandReturning ? (1 - eReturn) : 0);
-  // Rigid-length hinged forearm pivot (~8.7 px constant length!) from front-chest holster -> firing/resting stance (9.0, 8.9)
-  const crossPivotAng = isArmPivot ? (-0.72 * crossInv) : 0; // swings from -41° inward to 0° straight ahead
+  // Rigid-length hinged forearm pivot (~8.7 px constant length!) reused for draw, holster, AND close-range aim convergence!
+  const crossPivotAng = isBlasterAiming ? (aimOff * 0.45) : (isArmPivot ? (-0.72 * crossInv) : 0);
   const armLen = 8.6;
   const drawGripX = 0.4 + Math.cos(crossPivotAng) * armLen;
   const drawGripY = 8.9 + Math.sin(crossPivotAng) * armLen;
-  const drawRot = isBlasterDraw ? (crossInv * -0.78) : 0;
+  const drawRot = isBlasterDraw ? (crossInv * -0.78) : (isBlasterAiming ? aimOff : 0);
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
@@ -4597,7 +4602,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       prevRy = ry;
     }
     const bxOff = -kickBack - Math.min(8.2, wallTuck);
-    if (isBlasterDraw) {
+    if (isBlasterDraw || isBlasterAiming) {
       // Forearm was already rendered UNDER the shoulder cap for exact Z-order & thickness!
       // Chitin renders its slim front leg here since it has no shoulder pad layer.
       if (raceId === 'chitin') {
@@ -4618,23 +4623,34 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.fill();
       ctx.stroke();
 
-      // Blaster drawn ON TOP of hand, rear edge at -0.6 so eDraw=1 hits exact x=8.4 (matches static holding!)
+      // Blaster drawn ON TOP of hand, rotated straight along the firing trajectory!
       ctx.save();
       ctx.translate(drawGripX, drawGripY);
       ctx.rotate(drawRot);
-      ctx.globalAlpha = Math.max(0.45, Math.min(1, 0.4 + eDraw * 0.75));
+      if (isBlasterDraw) ctx.globalAlpha = Math.max(0.45, Math.min(1, 0.4 + eDraw * 0.75));
+      const bShift = isBlasterDraw ? -0.6 : (-0.6 + bxOff);
       ctx.fillStyle = '#d49b54';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 1.0;
-      roundedRect(-0.6, -1.8, 7.8, 3.5, 1.1);
+      roundedRect(bShift, -1.8, 7.8, 3.5, 1.1);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#58c0ae';
-      ctx.fillRect(5.0, -1.2, 2.5, 2.3);
+      ctx.fillRect(5.6 + bShift, -1.2, 2.5, 2.3);
       ctx.fillStyle = '#9ef0e4';
       ctx.beginPath();
-      ctx.arc(7.8, -0.05, 1.1, 0, Math.PI * 2);
+      ctx.arc(8.4 + bShift, -0.05, 1.1, 0, Math.PI * 2);
       ctx.fill();
+      if (!isBlasterDraw && flash > 0.04) {
+        ctx.fillStyle = `rgba(158, 240, 228, ${(0.85 * flash).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(9.4 + bShift, -0.05, 2.8 + flash * 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 252, 232, ${flash.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(9.2 + bShift, -0.05, 1.5 + flash * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
       ctx.restore();
     } else {
       ctx.fillStyle = '#d49b54';

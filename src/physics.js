@@ -1729,6 +1729,25 @@ function update(dt) {
       c.facingRad = Math.atan2(mdy, mdx);
     }
   }
+  // Compute natural close-range wrist/arm convergence angle so the blaster barrel points straight down the laser path!
+  if (blasterEqNow && !state.stationed && !state.mapMode && c.aimClientX !== null && c.aimClientY !== null) {
+    const pt = screenToWorld(c.aimClientX, c.aimClientY);
+    const crewPx = lastShipGeom.sx + lastShipGeom.shipW * c.x;
+    const crewPy = lastShipGeom.sy + lastShipGeom.shipH * c.y;
+    const dxW = pt.x - crewPx;
+    const dyW = pt.y - crewPy;
+    const fAng = Number(c.facingRad) || 0;
+    const cF = Math.cos(-fAng);
+    const sF = Math.sin(-fAng);
+    const locX = (dxW * cF - dyW * sF) / 1.22;
+    const locY = (dxW * sF + dyW * cF) / 1.22;
+    const dcx = locX - 9.0;
+    const dcy = locY - 8.9;
+    const rawOff = Math.hypot(dcx, dcy) >= 12 ? Math.atan2(dcy, dcx) : 0;
+    state.blasterAimOff = Math.max(-0.72, Math.min(0.32, rawOff));
+  } else {
+    state.blasterAimOff = 0;
+  }
 
   // Smooth walking leg/arm cycle (zero position drift!)
   if (movedThisFrame && !state.stationed) {
@@ -2870,10 +2889,14 @@ function fireBlasterBolt() {
   const ang = Number(c.facingRad) || 0;
   const cosA = Math.cos(ang);
   const sinA = Math.sin(ang);
-  // Match rendered muzzle offset in drawCrewmate() (scale 1.22, local tip 17.0, 8.9)
+  // Match rendered pivoted hand + rotated barrel tip in drawCrewmate() (scale 1.22)!
   const scale = 1.22;
-  const lx = 17.0 * scale;
-  const ly = 8.9 * scale;
+  const aimOff = Math.max(-0.72, Math.min(0.32, Number(state.blasterAimOff) || 0));
+  const armPivotAng = aimOff * 0.45;
+  const gripLocX = 0.4 + Math.cos(armPivotAng) * 8.6;
+  const gripLocY = 8.9 + Math.sin(armPivotAng) * 8.6;
+  const lx = (gripLocX + Math.cos(aimOff) * 8.0) * scale;
+  const ly = (gripLocY + Math.sin(aimOff) * 8.0) * scale;
   const mx = c.x + (cosA * lx - sinA * ly) / sw;
   const my = c.y + (sinA * lx + cosA * ly) / sh;
   // Prevent poking the blaster muzzle through a closed door, wall, or prop!
@@ -2966,20 +2989,8 @@ function fireBlasterBolt() {
     }
     return true;
   }
-  // Converge bolt directly from the offset right-hand muzzle onto the exact mouse cursor!
-  let boltAng = ang;
-  if (c.aimClientX !== null && c.aimClientY !== null) {
-    const tgt = screenToWorld(c.aimClientX, c.aimClientY);
-    const muzzlePxX = lastShipGeom.sx + spawnX * sw;
-    const muzzlePxY = lastShipGeom.sy + spawnY * sh;
-    const dxC = tgt.x - muzzlePxX;
-    const dyC = tgt.y - muzzlePxY;
-    if (Math.hypot(dxC, dyC) >= 18) {
-      const toCursor = Math.atan2(dyC, dxC);
-      const angDiff = Math.abs(normalizeAngleRad(toCursor - ang));
-      if (angDiff <= Math.PI * 0.35) boltAng = toCursor;
-    }
-  }
+  // Fire straight down the visually aimed barrel (matches rotated blaster barrel tip 100%!)
+  const boltAng = ang + aimOff;
   const bolt = {
     nx: spawnX,
     ny: spawnY,
