@@ -8,8 +8,23 @@ const SNAPSHOT_SEND_INTERVAL = 0.05; // 20 Hz host ship state snapshots (smooth 
 const ASTEROID_SEND_INTERVAL = 0.095; // ~10.5 Hz host nearby asteroid & turret pulse sync
 const PING_SEND_INTERVAL = 2.5;      // lightweight RTT ping probe every 2.5s
 const STORAGE_NAME_KEY = 'ss_marigold_callsign';
+const STORAGE_NAME_CUSTOM_KEY = 'ss_marigold_callsign_custom';
 const STORAGE_CONN_MODE_KEY = 'ss_marigold_conn_mode';
 const STORAGE_CUSTOM_URL_KEY = 'ss_marigold_custom_url';
+
+const RACE_NAMES = {
+  human:   ['John', 'Dingo', 'Maya', 'Hank', 'Sora', 'Cole', 'Nora', 'Bram', 'Tess', 'Jude', 'Rory', 'Vance', 'Cleo', 'Otto', 'Milo', 'Wren'],
+  android: ['Unit-7', 'Vex', 'Patch', 'Bleep', 'Gears', 'Kilo', 'Servo', 'Chip', 'Null', 'Zed-4', 'Bolt', 'Turing', 'Ping', 'Rivet', 'Echo', 'Byte'],
+  ooze:    ['Gloop', 'Splat', 'Bloop', 'Slurp', 'Jello', 'Puddle', 'Mochi', 'Plop', 'Squish', 'Goob', 'Blob', 'Gelly', 'Dew', 'Noodle', 'Oozie', 'Fizz'],
+  basalt:  ['Crag', 'Flint', 'Rubble', 'Cinder', 'Basalt', 'Pebble', 'Grit', 'Gravel', 'Slag', 'Quarry', 'Cobble', 'Magma', 'Shale', 'Ash', 'Brim', 'Boulder'],
+  chitin:  ['Chitter', 'Scuttle', 'Click', 'Skitter', 'Mantis', 'Twig', 'Bramble', 'Snap', 'Clack', 'Pip', 'Scarab', 'Rustle', 'Tick', 'Locust', 'Cricket', 'Thorn']
+};
+
+export function pickRandomNameForRace(raceId, exclude = '') {
+  const pool = RACE_NAMES[raceId] || RACE_NAMES.human;
+  const filtered = pool.length > 1 ? pool.filter((n) => n !== exclude) : pool;
+  return filtered[Math.floor(Math.random() * filtered.length)] || 'John';
+}
 
 function loadConnMode() {
   try {
@@ -54,23 +69,48 @@ export function setCustomServerUrl(raw) {
   return clean;
 }
 
+function loadIsCustomCallsign() {
+  try {
+    const flag = localStorage.getItem(STORAGE_NAME_CUSTOM_KEY);
+    if (flag === '1') return true;
+    if (flag === '0') return false;
+    // Upgrade legacy saved names: treat old CrewNN defaults as auto-generated, real names as custom
+    const saved = localStorage.getItem(STORAGE_NAME_KEY);
+    if (saved && saved.trim() && !/^Crew\d+$/i.test(saved.trim())) return true;
+  } catch {}
+  return false;
+}
+
 function loadSavedCallsign() {
   try {
     const saved = localStorage.getItem(STORAGE_NAME_KEY);
-    if (saved && saved.trim()) return saved.trim().slice(0, 16);
+    if (saved && saved.trim() && !/^Crew\d+$/i.test(saved.trim())) return saved.trim().slice(0, 16);
   } catch {}
-  return `Crew${Math.floor(Math.random() * 90 + 10)}`;
+  return pickRandomNameForRace(gameSettings.race || 'human');
 }
 
-export function saveCallsign(name) {
+export function saveCallsign(name, markCustom = null) {
   const clean = String(name || '').replace(/[\r\n\t<>]/g, '').trim().slice(0, 16);
-  netState.callsign = clean || netState.callsign || 'Crew';
+  if (markCustom === true && clean) {
+    netState.hasCustomCallsign = true;
+    try { localStorage.setItem(STORAGE_NAME_CUSTOM_KEY, '1'); } catch {}
+  } else if (markCustom === false) {
+    netState.hasCustomCallsign = false;
+    try { localStorage.setItem(STORAGE_NAME_CUSTOM_KEY, '0'); } catch {}
+  }
+  netState.callsign = clean || netState.callsign || pickRandomNameForRace(gameSettings.race || 'human');
   try { localStorage.setItem(STORAGE_NAME_KEY, netState.callsign); } catch {}
   if (isConnected() && isMultiplayer()) {
     sendRaw({ type: 'profile_update', name: netState.callsign, race: gameSettings.race || 'human' });
   }
   notifyLobby();
   return netState.callsign;
+}
+
+export function rollCallsignForRace(raceId, force = false) {
+  if (!force && netState.hasCustomCallsign) return netState.callsign;
+  const rolled = pickRandomNameForRace(raceId || gameSettings.race || 'human', netState.callsign);
+  return saveCallsign(rolled, false);
 }
 
 export const netState = {
@@ -81,6 +121,7 @@ export const netState = {
   role: 'solo',         // 'solo' | 'host' | 'guest'
   code: '',
   playerId: null,
+  hasCustomCallsign: loadIsCustomCallsign(),
   callsign: loadSavedCallsign(),
   error: '',
   status: '',

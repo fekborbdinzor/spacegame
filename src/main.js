@@ -9,7 +9,7 @@ import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster, addItemToInventory, removeItemFromInventory, countItemInInventory, isInjectorActiveOnDeck, useEquippedInjector } from './inventory.js';
-import { netState, isGuest, setConnMode, setCustomServerUrl, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
+import { netState, isGuest, setConnMode, setCustomServerUrl, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, rollCallsignForRace, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
 document.querySelectorAll('.bias-btn').forEach(btn => {
@@ -212,6 +212,12 @@ document.querySelectorAll('.race-btn').forEach((btn) => {
     if (!RACES[rId]) return;
     gameSettings.race = rId;
     if (state && state.crew) syncCrewRaceHp(rId);
+    // Roll a matching random name ONLY if the player hasn't typed their own custom name!
+    if (!netState.hasCustomCallsign) {
+      const nextName = rollCallsignForRace(rId, false);
+      const nameEl = document.getElementById('coopNameInput');
+      if (nameEl) nameEl.value = nextName;
+    }
     AudioEngine.playClick();
     notifyProfileChanged();
     syncSettingsUI();
@@ -586,7 +592,23 @@ if (coopCustomUrlInput) {
 
 if (coopNameInput) {
   coopNameInput.value = netState.callsign;
-  coopNameInput.addEventListener('change', () => saveCallsign(coopNameInput.value));
+  coopNameInput.addEventListener('change', () => {
+    const val = coopNameInput.value.trim();
+    if (!val) {
+      // Clearing the input re-enables random race names and rolls a fresh one!
+      coopNameInput.value = rollCallsignForRace(gameSettings.race, true);
+    } else {
+      saveCallsign(val, true);
+    }
+  });
+}
+const coopNameRollBtn = document.getElementById('coopNameRollBtn');
+if (coopNameRollBtn) {
+  coopNameRollBtn.addEventListener('click', () => {
+    AudioEngine.playClick();
+    const nextName = rollCallsignForRace(gameSettings.race, true);
+    if (coopNameInput) coopNameInput.value = nextName;
+  });
 }
 if (coopHostBtn) {
   coopHostBtn.addEventListener('click', () => {
