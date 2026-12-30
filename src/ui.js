@@ -1026,7 +1026,8 @@ function syncUI() {
   const helmValEl = document.getElementById('helmVal');
   const helmCenterBtnEl = document.getElementById('helmCenterBtn');
   const hSteer = Math.round(Number(state.helmSteer) || 0);
-  const tRate = Number(state.turnRateDegPerSec) || 0;
+  const tRate = Number(state.liveTurnRateDegPerSec ?? state.turnRateDegPerSec) || 0;
+  const maxTurnU = Math.max(1, Number(CONFIG.maxTurnDegPerSec) || 38);
   if (navHeadingPill) navHeadingPill.textContent = `HDG ${formatHeadingDeg(Number(state.heading) || 0)}`;
   if (navProgPill) navProgPill.textContent = wpInfo ? (wpInfo.arrived ? 'WP 0u' : `WP ${Math.round(wpInfo.dist)}u`) : 'WP —';
   if (navRouteText) {
@@ -1052,7 +1053,7 @@ function syncUI() {
   }
   if (helmWheelArcWrapEl) helmWheelArcWrapEl.setAttribute('aria-valuenow', String(hSteer));
   const maxArcDeg = 54;
-  const wheelDeg = (hSteer / 100) * maxArcDeg;
+  const wheelDeg = Math.max(-1, Math.min(1, tRate / maxTurnU)) * maxArcDeg;
   if (helmWheelSpokesEl) helmWheelSpokesEl.setAttribute('transform', `rotate(${wheelDeg.toFixed(1)} 105 128)`);
   if (helmGripDotEl) {
     const angRad = (-90 + wheelDeg) * (Math.PI / 180);
@@ -1061,7 +1062,7 @@ function syncUI() {
     helmGripDotEl.setAttribute('transform', `translate(${gx.toFixed(1)}, ${gy.toFixed(1)})`);
   }
   if (helmValEl) {
-    if (Math.abs(tRate) < 0.05) helmValEl.textContent = '0°/s';
+    if (Math.abs(tRate) < 0.2) helmValEl.textContent = '0°/s';
     else helmValEl.textContent = `${tRate < 0 ? 'L' : 'R'} ${Math.abs(tRate).toFixed(0)}°/s`;
   }
   if (helmBarEl) helmBarEl.classList.toggle('detent', hSteer === 0);
@@ -1229,7 +1230,28 @@ function syncUI() {
 }
 
 
+function updateHelmWheelLiveUI() {
+  if (!state) return;
+  const helmWheelSpokesEl = document.getElementById('helmWheelSpokes');
+  const helmGripDotEl = document.getElementById('helmGripDot');
+  const helmValEl = document.getElementById('helmVal');
+  const maxTurnU = Math.max(1, Number(CONFIG.maxTurnDegPerSec) || 38);
+  const tRate = Number(state.liveTurnRateDegPerSec ?? state.turnRateDegPerSec) || 0;
+  const wheelDeg = Math.max(-1, Math.min(1, tRate / maxTurnU)) * 54;
+  if (helmWheelSpokesEl) helmWheelSpokesEl.setAttribute('transform', `rotate(${wheelDeg.toFixed(2)} 105 128)`);
+  if (helmGripDotEl) {
+    const angRad = (-90 + wheelDeg) * (Math.PI / 180);
+    helmGripDotEl.setAttribute('cx', (105 + Math.cos(angRad) * 96).toFixed(2));
+    helmGripDotEl.setAttribute('cy', (128 + Math.sin(angRad) * 96).toFixed(2));
+  }
+  if (helmValEl) {
+    if (Math.abs(tRate) < 0.2) helmValEl.textContent = '0°/s';
+    else helmValEl.textContent = `${tRate < 0 ? 'L' : 'R'} ${Math.abs(tRate).toFixed(0)}°/s`;
+  }
+}
+
 export {
+  updateHelmWheelLiveUI,
   toggleLogExpanded,
   updateLogOverlayUI,
   updateZoomUI,

@@ -5,7 +5,7 @@ import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipDoors, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, rcsKeys, walkKeys, gameSettings } from './state.js';
 import { isWalkableCrewNorm, isBlockedBySolidProp, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
-import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
+import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, updateHelmWheelLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
 import { getEquippedItem } from './inventory.js';
 
@@ -787,6 +787,9 @@ function update(dt) {
     state.liveTurnRateDegPerSec = liveTurn;
     if (Math.abs(liveTurn) > 0.01) {
       state.heading = normalizeAngleRad((Number(state.heading) || 0) + (liveTurn * Math.PI / 180) * dt);
+    }
+    if (isCrewInNav() && (Math.abs(liveTurn - prevLiveTurn) > 0.01 || Math.abs(liveTurn) > 0.05)) {
+      updateHelmWheelLiveUI();
     }
 
     const effEngPhys = getEffectiveEnginePower();

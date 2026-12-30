@@ -22,8 +22,8 @@ const CONFIG = {
   helmKeyRatePerSec: 95,                  // A/D continuous hold ramp rate (%/s)
   helmDetentHoldSec: 0.16,                // Tactile catch pause (s) when holding A/D across 0° center detent
   brakePowerRatioVsReverse: 0.75,         // Inertial hold-brake strength relative to full reverse throttle (25% weaker)
-  rcsNudgeAccelPerSec: 0.20,              // Soft cardinal Shift+WASD RCS nudge accel (shipW/s^2 at 1x engine mult)
-  rcsNudgeMaxSpeed: 0.55,                 // Lower max speed cap for fine RCS docking nudges
+  rcsNudgeAccelPerSec: 0.14,              // Gentle cardinal Shift+WASD RCS nudge accel (shipW/s^2 at 1x engine mult)
+  rcsNudgeMaxSpeed: 0.22,                 // Very tight max speed cap for fine RCS docking nudges
   lateralDampRatePerSec: 1.05,            // Sideways slide damping rate (1/s at 1x engine mult; upgradeable later!)
   helmTurnRampDegPerSec: 95,              // Steering angular inertia ramp up/down rate (deg/s^2)
   helmAutoReturnRatePerSec: 210,          // Steering lever auto-return speed to 0° when A/D released (%/s)

@@ -2193,8 +2193,8 @@ function render() {
   ctx.translate(-shipRotCx, -shipRotCy);
 
   if (!state.shipShattered) {
-  // Subtle port/starboard RCS attitude thruster puffs while turning
-  const turnR = Number(state.turnRateDegPerSec) || 0;
+  // Subtle port/starboard RCS attitude thruster puffs while turning (matches smooth liveTurnRateDegPerSec!)
+  const turnR = Number(state.liveTurnRateDegPerSec ?? state.turnRateDegPerSec) || 0;
   if (Math.abs(turnR) > 0.5) {
     const rcsLen = (8 + (Math.abs(turnR) / Math.max(1, CONFIG.maxTurnDegPerSec)) * 18) * (0.85 + Math.random() * 0.3);
     const puffY = turnR > 0 ? sy + shipH * 0.16 : sy + shipH * 0.88;
