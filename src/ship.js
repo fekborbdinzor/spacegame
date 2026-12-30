@@ -49,7 +49,8 @@ function getOakhavenDockStatus() {
   const distOk = dist <= maxD;
   const speedOk = speed <= maxS;
   const angOk = angErrDeg <= maxA;
-  return { port: best, dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, canDock: distOk && speedOk && angOk };
+  const hostile = !!(state && state.oakhavenHostile);
+  return { port: best, dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, hostile, canDock: !hostile && distOk && speedOk && angOk };
 }
 
 function toggleDock(fromRemote = false) {
@@ -74,6 +75,12 @@ function toggleDock(fromRemote = false) {
   }
   if (state.dockPhase === 'free') {
     const st = getOakhavenDockStatus();
+    if (st.hostile) {
+      AudioEngine.playTone(150, 0.12, 'sawtooth', 0.08, 100);
+      addLog(`Docking refused — ${CONFIG.originStation} is HOSTILE!`, 'warn');
+      syncUI();
+      return false;
+    }
     if (!st.canDock) {
       AudioEngine.playTone(170, 0.09, 'triangle', 0.09, 130);
       addLog(`Cannot dock at ${st.port.id.toUpperCase()}: need dist ≤ ${st.maxD.toFixed(1)}, spd ≤ ${st.maxS.toFixed(2)}, hdg ±${st.maxA}°.`, 'warn');

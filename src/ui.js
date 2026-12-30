@@ -910,12 +910,14 @@ function syncUI() {
         navDockBtnEl.textContent = 'Docking…';
         navDockBtnEl.disabled = true;
       } else {
-        navDockBtnEl.textContent = '⚓ Dock';
+        navDockBtnEl.textContent = ds.hostile ? '⛔ Denied' : '⚓ Dock';
         navDockBtnEl.disabled = !ds.canDock;
         if (ds.canDock) navDockBtnEl.classList.add('ready');
-        navDockBtnEl.title = ds.canDock
-          ? `Engage Docking Autopilot with Oakhaven ${ds.port.id.toUpperCase()} port (U)`
-          : `${ds.port.id.toUpperCase()} port: need dist ≤ ${ds.maxD.toFixed(1)} (${ds.dist.toFixed(1)}), spd ≤ ${ds.maxS.toFixed(2)} (${ds.speed.toFixed(2)}), hdg ±${ds.maxA}° (${ds.angErrDeg.toFixed(0)}°)`;
+        navDockBtnEl.title = ds.hostile
+          ? `Docking refused — ${CONFIG.originStation} is HOSTILE`
+          : ds.canDock
+            ? `Engage Docking Autopilot with Oakhaven ${ds.port.id.toUpperCase()} port (U)`
+            : `${ds.port.id.toUpperCase()} port: need dist ≤ ${ds.maxD.toFixed(1)} (${ds.dist.toFixed(1)}), spd ≤ ${ds.maxS.toFixed(2)} (${ds.speed.toFixed(2)}), hdg ±${ds.maxA}° (${ds.angErrDeg.toFixed(0)}°)`;
       }
     }
     if (navDockPillEl) {
@@ -923,13 +925,16 @@ function syncUI() {
       const actPortLabel = (state.dockPort || 'north').toUpperCase();
       if (dp === 'docked') {
         navDockPillEl.textContent = `DOCKED · ${actPortLabel}`;
-        navDockPillEl.style.color = palD.warn;
+        navDockPillEl.style.color = ds.hostile ? palD.bad : palD.warn;
       } else if (dp === 'undocking') {
         navDockPillEl.textContent = `UNDOCK · ${actPortLabel}`;
         navDockPillEl.style.color = palD.warn;
       } else if (dp === 'docking') {
         navDockPillEl.textContent = `AUTO · ${actPortLabel}`;
         navDockPillEl.style.color = palD.good;
+      } else if (ds.hostile) {
+        navDockPillEl.textContent = 'HOSTILE';
+        navDockPillEl.style.color = palD.bad;
       } else if (ds.canDock) {
         navDockPillEl.textContent = `READY · ${ds.port.id.toUpperCase()}`;
         navDockPillEl.style.color = palD.good;
