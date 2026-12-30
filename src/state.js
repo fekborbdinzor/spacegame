@@ -93,13 +93,37 @@ function loadShipNamePref() {
   return 'SS Marigold';
 }
 
+function loadSkinsPref() {
+  try {
+    const raw = JSON.parse(localStorage.getItem('ss_marigold_skins') || '{}');
+    if (raw && typeof raw === 'object') return raw;
+  } catch {}
+  return {};
+}
+
 // Persistent session/host settings (synced across restarts; colorblind is per-player local preference)
 export const gameSettings = {
   friendlyFire: false,
   race: 'human',
+  skins: loadSkinsPref(),
   colorblind: loadColorblindPref(),
   shipName: loadShipNamePref()
 };
+
+export function getRaceSkinIdx(raceId) {
+  const r = raceId || gameSettings.race || 'human';
+  const v = Number(gameSettings.skins && gameSettings.skins[r]);
+  return Number.isFinite(v) && v >= 0 ? Math.floor(v) : 0;
+}
+
+export function setRaceSkinIdx(raceId, idx) {
+  const r = raceId || gameSettings.race || 'human';
+  if (!gameSettings.skins || typeof gameSettings.skins !== 'object') gameSettings.skins = {};
+  const clean = Math.max(0, Math.floor(Number(idx) || 0));
+  gameSettings.skins[r] = clean;
+  try { localStorage.setItem('ss_marigold_skins', JSON.stringify(gameSettings.skins)); } catch {}
+  return clean;
+}
 
 export function setShipName(raw) {
   const clean = String(raw || '').replace(/[\r\n\t<>]/g, '').trim().slice(0, 20);
@@ -130,7 +154,8 @@ export function getStatusPalette() {
         android: '#7ee8ff',
         ooze: '#2b8fff',
         basalt: '#d9d9d9',
-        chitin: '#e04fa3'
+        chitin: '#e04fa3',
+        flora: '#56b4e9'
       }
     };
   }
@@ -145,7 +170,8 @@ export function getStatusPalette() {
       android: '#7ee8ff',
       ooze: '#4be3a6',
       basalt: '#ff9d57',
-      chitin: '#e08d58'
+      chitin: '#e08d58',
+      flora: '#72d65a'
     }
   };
 }

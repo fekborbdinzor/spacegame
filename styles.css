@@ -3762,8 +3762,55 @@ body.colorblind .setting-toggle.active {
 
 .race-grid {
   display: grid;
-  grid-template-columns: repeat(5, 1fr);
+  grid-template-columns: repeat(6, 1fr);
+  gap: 5px;
+}
+
+.skin-picker-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  margin-top: 7px;
+  padding-top: 6px;
+  border-top: 1px solid rgba(255, 255, 255, 0.06);
+}
+
+.skin-label {
+  font-size: 11px;
+  color: rgba(210, 220, 235, 0.72);
+  white-space: nowrap;
+}
+
+.skin-label strong {
+  color: #f3e0b8;
+  font-weight: 700;
+}
+
+.skin-swatches {
+  display: flex;
+  align-items: center;
   gap: 6px;
+}
+
+.skin-swatch {
+  width: 18px;
+  height: 18px;
+  border-radius: 50%;
+  border: 2px solid rgba(20, 25, 34, 0.9);
+  box-shadow: 0 0 0 1px rgba(255, 255, 255, 0.22);
+  cursor: pointer;
+  padding: 0;
+  transition: transform 0.12s, box-shadow 0.12s;
+}
+
+.skin-swatch:hover {
+  transform: scale(1.16);
+}
+
+.skin-swatch.active {
+  transform: scale(1.18);
+  box-shadow: 0 0 0 2px #f3e0b8, 0 0 8px rgba(243, 224, 184, 0.55);
 }
 
 @media (max-width: 480px) {

@@ -1,8 +1,8 @@
 // DOM HUD synchronization, overlays, Ship Log, modals, and player UI actions.
-import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, RACES, RACE_SKINS, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings, getStatusPalette } from './state.js';
+import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings, getStatusPalette, getRaceSkinIdx } from './state.js';
 import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, getOakhavenDockStatus, makeShipDoors, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
@@ -15,7 +15,8 @@ const RACE_DOT_COLORS = {
   android: '#7ee8ff',
   ooze: '#4be3a6',
   basalt: '#ff9d57',
-  chitin: '#e08d58'
+  chitin: '#e08d58',
+  flora: '#72d65a'
 };
 
 function syncCoopUI() {
@@ -315,6 +316,23 @@ function syncSettingsUI() {
   });
   const rt = document.getElementById('raceTagline');
   if (rt && raceDef) rt.textContent = raceDef.tagline;
+  const skinRow = document.getElementById('skinSwatches');
+  const skinLabel = document.getElementById('skinNameLabel');
+  if (skinRow) {
+    const pool = (RACE_SKINS && RACE_SKINS[activeRaceId]) || [];
+    const curIdx = Math.max(0, Math.min(Math.max(0, pool.length - 1), getRaceSkinIdx(activeRaceId)));
+    const curDef = pool[curIdx];
+    if (skinLabel) skinLabel.textContent = curDef ? curDef.name : 'Default';
+    const sig = `${activeRaceId}:${curIdx}`;
+    if (skinRow.dataset.sig !== sig) {
+      skinRow.dataset.sig = sig;
+      skinRow.innerHTML = pool.map((s, idx) => {
+        const sw = s.swatch || (activeRaceId === 'android' ? s.visor : s.body);
+        const on = idx === curIdx;
+        return `<button type="button" class="skin-swatch${on ? ' active' : ''}" data-skin-idx="${idx}" title="${s.name}" aria-label="${s.name} color" aria-checked="${on ? 'true' : 'false'}" style="background:${sw};"></button>`;
+      }).join('');
+    }
+  }
 
   const ffBtn = document.getElementById('friendlyFireToggle');
   if (ffBtn) {

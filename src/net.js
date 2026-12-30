@@ -1,6 +1,6 @@
 // Zero-dependency WebSocket co-op client (host-authoritative room relay).
-import { RACES, SHIP_GRID, ONLINE_SERVER_URL, PROTOCOL_VERSION, sysKeys } from './config.js';
-import { state, shipDoors, asteroidField, gameSettings } from './state.js';
+import { RACES, RACE_SKINS, SHIP_GRID, ONLINE_SERVER_URL, PROTOCOL_VERSION, sysKeys } from './config.js';
+import { state, shipDoors, asteroidField, gameSettings, getRaceSkinIdx } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
 const CREW_SEND_INTERVAL = 0.05;     // 20 Hz local crew pose updates
@@ -17,7 +17,8 @@ const RACE_NAMES = {
   android: ['Unit-7', 'Patch', 'Gears', 'Kilo', 'Servo', 'Chip', 'Null', 'Zed-4', 'Bolt', 'Turing', 'Ping', 'Rivet', 'Echo', 'Byte', 'Klank'],
   ooze:    ['Gloop', 'Splat', 'Bloop', 'Slurp', 'Jello', 'Puddle', 'Mochi', 'Plop', 'Squish', 'Goob', 'Blob', 'Gelly', 'Dew', 'Noodle', 'Oozie', 'Fizz'],
   basalt:  ['Crag', 'Flint', 'Rubble', 'Cinder', 'Basalt', 'Pebble', 'Grit', 'Gravel', 'Slag', 'Quarry', 'Cobble', 'Magma', 'Shale', 'Ash', 'Brim', 'Boulder'],
-  chitin:  ['Chitter', 'Scuttle', 'Click', 'Skitter', 'Mantis', 'Twig', 'Bramble', 'Snap', 'Clack', 'Pip', 'Scarab', 'Rustle', 'Tick', 'Locust', 'Cricket', 'Thorn']
+  chitin:  ['Chitter', 'Scuttle', 'Click', 'Skitter', 'Mantis', 'Twig', 'Bramble', 'Snap', 'Clack', 'Pip', 'Scarab', 'Rustle', 'Tick', 'Locust', 'Cricket', 'Thorn'],
+  flora:   ['Fern', 'Ivy', 'Clover', 'Briar', 'Moss', 'Sprout', 'Nettle', 'Thistle', 'Leaf', 'Kudzu', 'Vinea', 'Sage', 'Reed', 'Petal', 'Bud', 'Willow']
 };
 
 export function pickRandomNameForRace(raceId, exclude = '') {
@@ -494,6 +495,7 @@ function handleServerMessage(msg) {
       if (msg.name) peer.name = msg.name;
       if (RACES[msg.race]) peer.race = msg.race;
       else if (RACES[d.race]) peer.race = d.race;
+      if (Number.isFinite(Number(d.sk))) peer.skin = Math.max(0, Math.floor(Number(d.sk)));
       const nx = Number(d.x);
       const ny = Number(d.y);
       if (Number.isFinite(nx) && Number.isFinite(ny)) {
@@ -736,6 +738,7 @@ function buildCrewPayload() {
     cs: c.state || 'idle',
     eq: eq ? eq.id : null,
     race: c.race || gameSettings.race || 'human',
+    sk: getRaceSkinIdx(c.race || gameSettings.race || 'human'),
     br: Math.round((Number(state.blasterRecoil) || 0) * 100) / 100,
     bf: Math.round((Number(state.blasterFlash) || 0) * 100) / 100,
     wa: state.wrenchActive ? 1 : 0,

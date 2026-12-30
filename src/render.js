@@ -1,7 +1,7 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, RACE_SKINS, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
-import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, gameSettings, getStatusPalette } from './state.js';
+import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, gameSettings, getStatusPalette, getRaceSkinIdx } from './state.js';
 import { getCrewRace, isDockedAtOakhaven, isAirlockDoorLockedByAtmo, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
@@ -2445,11 +2445,13 @@ function render() {
         : dc.race === 'ooze' ? 'rgba(63, 217, 155, 0.58)'
         : dc.race === 'basalt' ? 'rgba(255, 132, 62, 0.62)'
         : dc.race === 'chitin' ? 'rgba(186, 98, 46, 0.68)'
+        : dc.race === 'flora' ? 'rgba(79, 163, 70, 0.65)'
         : 'rgba(148, 28, 34, 0.68)';
       const accent = dc.race === 'android' ? '#88a0b8'
         : dc.race === 'ooze' ? '#a6ffd9'
         : dc.race === 'basalt' ? '#ffd08a'
         : dc.race === 'chitin' ? '#d98e54'
+        : dc.race === 'flora' ? '#b9f08a'
         : '#5e1418';
       ctx.fillStyle = col;
       ctx.beginPath();
@@ -3738,6 +3740,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
       stationPropId: p.stationPropId,
       crewState: p.crewState || 'idle',
       raceId: p.race || 'human',
+      skin: Number(p.skin) || 0,
       equippedId: p.equippedId || null,
       recoil: Number(p.blasterRecoil) || 0,
       flash: Number(p.blasterFlash) || 0,
@@ -3783,6 +3786,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     stationPropId: state.stationPropId || null,
     crewState: state.crew.state || 'idle',
     raceId: getCrewRace().id,
+    skin: getRaceSkinIdx(getCrewRace().id),
     equippedId: eq ? eq.id : null,
     recoil: Math.max(0, Number(state.blasterRecoil) || 0),
     flash: Math.max(0, Number(state.blasterFlash) || 0),
@@ -3838,7 +3842,10 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
 
   const race = getCrewRace(actor.raceId);
   const raceId = race.id;
-  const outline = raceId === 'ooze' ? '#0e3d2c' : '#141922';
+  const skinPool = (RACE_SKINS && RACE_SKINS[raceId]) || [];
+  const skinIdx = Math.max(0, Math.min(Math.max(0, skinPool.length - 1), Math.floor(Number(actor.skin) || 0)));
+  const skin = skinPool[skinIdx] || {};
+  const outline = raceId === 'ooze' ? (skin.outline || '#0e3d2c') : raceId === 'flora' ? (skin.outline || '#142b14') : '#141922';
   ctx.lineJoin = 'round';
   ctx.lineCap = 'round';
 
@@ -3849,11 +3856,11 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
 
   if (raceId === 'ooze') {
-    // Translucent bioluminescent gelatinous Ooze (overhead morphing contour + nucleus + pseudopods)
+    // Translucent bioluminescent gelatinous Ooze (skin-colored neon contour + nucleus + pseudopods)
     const wobbleAmp = isWalkingAnim ? 1.55 : 0.72;
     const wobbleFreq = isWalkingAnim ? 8.5 : 2.6;
     const blobPts = 14;
-    ctx.fillStyle = 'rgba(63, 217, 155, 0.80)';
+    ctx.fillStyle = skin.body || 'rgba(63, 217, 155, 0.80)';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -3872,41 +3879,44 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fill();
     ctx.stroke();
 
-    // Squishy pseudopod "hands" reaching forward when operating a console or holding an item
+    // Squishy pseudopod "hands": ONLY sprout right hand when holding blaster (single-handed!)
     if (isOperating || holdingProp || isWalkingAnim) {
-      ctx.fillStyle = 'rgba(92, 232, 174, 0.86)';
+      ctx.fillStyle = skin.arm || 'rgba(92, 232, 174, 0.86)';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 1.1;
-      roundedRect(1.5 + reachLeft * 0.45, -10.2, 6.2 + Math.max(0, reachLeft * 0.5), 3.6, 1.8);
-      ctx.fill(); ctx.stroke();
+      const oozeBlasterOnly = !isOperating && equippedItem && equippedItem.id === 'blaster';
+      if (!oozeBlasterOnly) {
+        roundedRect(1.5 + reachLeft * 0.45, -10.2, 6.2 + Math.max(0, reachLeft * 0.5), 3.6, 1.8);
+        ctx.fill(); ctx.stroke();
+      }
       roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
       ctx.fill(); ctx.stroke();
     }
 
     // Inner glowing nucleus + floating micro-bubbles + glossy surface highlight
     const nucG = ctx.createRadialGradient(1.2, 0, 1, 0.5, 0, 6.5);
-    nucG.addColorStop(0, 'rgba(218, 255, 210, 0.92)');
-    nucG.addColorStop(0.55, 'rgba(116, 240, 184, 0.55)');
-    nucG.addColorStop(1, 'rgba(63, 217, 155, 0)');
+    nucG.addColorStop(0, skin.nuc || 'rgba(218, 255, 210, 0.92)');
+    nucG.addColorStop(0.55, skin.glow || 'rgba(116, 240, 184, 0.55)');
+    nucG.addColorStop(1, 'rgba(0, 0, 0, 0)');
     ctx.fillStyle = nucG;
     ctx.beginPath();
     ctx.arc(0.8, 0, 6.5, 0, Math.PI * 2);
     ctx.fill();
 
     // Tiny adorable glowing eyes/spots facing forward (+X) so facing direction reads instantly
-    ctx.fillStyle = '#0e3d2c';
+    ctx.fillStyle = outline;
     ctx.beginPath();
     ctx.arc(4.6, -2.8, 1.35, 0, Math.PI * 2);
     ctx.arc(4.6, 2.8, 1.35, 0, Math.PI * 2);
     ctx.fill();
-    ctx.fillStyle = '#dfffef';
+    ctx.fillStyle = '#ffffff';
     ctx.beginPath();
     ctx.arc(5.1, -3.1, 0.5, 0, Math.PI * 2);
     ctx.arc(5.1, 2.5, 0.5, 0, Math.PI * 2);
     ctx.fill();
 
     // Glossy jelly highlight arc
-    ctx.strokeStyle = 'rgba(230, 255, 242, 0.72)';
+    ctx.strokeStyle = 'rgba(255, 255, 255, 0.65)';
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.arc(-0.5, -0.5, 6.2, -2.4, -1.35);
@@ -3940,10 +3950,10 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = 1.3;
     roundedRect(-10.0, -5.8, 5.2, 11.6, 1.4);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#c98a4a';
+    ctx.fillStyle = skin.trim || '#c98a4a';
     ctx.fillRect(-9.2, -4.6, 3.6, 1.8);
     ctx.fillRect(-9.2, 2.8, 3.6, 1.8);
-    ctx.fillStyle = (Math.sin(nowSec * 4.5) > 0) ? '#7ee8ff' : '#3a7f96';
+    ctx.fillStyle = (Math.sin(nowSec * 4.5) > 0) ? (skin.visor || '#7ee8ff') : '#3a4f66';
     ctx.beginPath();
     ctx.arc(-7.4, 0, 1.3, 0, Math.PI * 2);
     ctx.fill();
@@ -3974,13 +3984,13 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.fill();
     }
 
-    // Angular steel shoulder chassis + copper servo joints
-    ctx.fillStyle = '#8b9ab0';
+    // Angular steel shoulder chassis + servo joints
+    ctx.fillStyle = skin.body || '#8b9ab0';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.4;
     roundedRect(-5.6, -9.8, 10.6, 19.6, 3.0);
     ctx.fill(); ctx.stroke();
-    ctx.fillStyle = '#c98a4a';
+    ctx.fillStyle = skin.trim || '#c98a4a';
     ctx.beginPath();
     ctx.arc(-0.4, -8.4, 2.0, 0, Math.PI * 2);
     ctx.arc(-0.4, 8.4, 2.0, 0, Math.PI * 2);
@@ -3989,8 +3999,8 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fillRect(-3.8, -5.2, 6.4, 10.4);
     ctx.restore();
 
-    // Squared bevelled metallic head dome + glowing cyan optic visor slit
-    ctx.fillStyle = '#b4c2d4';
+    // Squared bevelled metallic head dome + glowing optic visor slit
+    ctx.fillStyle = skin.head || '#b4c2d4';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.45;
     roundedRect(-5.2, -5.8, 11.4, 11.6, 2.6);
@@ -3999,13 +4009,13 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fillStyle = '#5c6b82';
     ctx.fillRect(-1.2, -7.2, 3.2, 1.6);
     ctx.fillRect(-1.2, 5.6, 3.2, 1.6);
-    // Dark recessed visor slot + bright cyan optic bar
+    // Dark recessed visor slot + bright electric optic bar
     ctx.fillStyle = '#15202b';
     roundedRect(2.6, -4.4, 3.2, 8.8, 1.0);
     ctx.fill();
-    ctx.fillStyle = '#7ee8ff';
+    ctx.fillStyle = skin.visor || '#7ee8ff';
     ctx.fillRect(3.8, -3.5, 1.6, 7.0);
-    ctx.fillStyle = '#e6fbff';
+    ctx.fillStyle = skin.core || '#e6fbff';
     ctx.fillRect(4.1, -2.0, 0.9, 2.6);
   } else if (raceId === 'basalt') {
     // Top-down Basalt (Rockfolk): chunky faceted slate-charcoal boulder shoulders + glowing magma seams
@@ -4023,7 +4033,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.rotate(torsoTwist);
 
     // Thick rocky arms & stone fists
-    ctx.fillStyle = '#534d52';
+    ctx.fillStyle = skin.arm || '#534d52';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.35;
     roundedRect(-0.5 + reachLeft * 0.4, -12.0, 7.6 + Math.max(0, reachLeft * 0.5), 4.6, 1.4);
@@ -4046,7 +4056,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     }
 
     // Faceted wide boulder shoulders (heavier silhouette than Human/Android)
-    ctx.fillStyle = '#4a454a';
+    ctx.fillStyle = skin.body || '#4a454a';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
@@ -4066,7 +4076,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
 
     // Glowing magma fissure cracks across back/shoulders
     const emberA = 0.72 + Math.sin(nowSec * 3.0) * 0.22;
-    ctx.strokeStyle = `rgba(255, 138, 66, ${emberA.toFixed(3)})`;
+    ctx.strokeStyle = `rgba(${skin.seam || '255, 138, 66'}, ${emberA.toFixed(3)})`;
     ctx.lineWidth = 1.5;
     ctx.beginPath();
     ctx.moveTo(-6.2, -6.2); ctx.lineTo(-2.8, -3.0); ctx.lineTo(-4.8, 2.2);
@@ -4076,7 +4086,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.restore();
 
     // Angular faceted rock head plate + warm glowing ember eyes facing +X
-    ctx.fillStyle = '#625b61';
+    ctx.fillStyle = skin.head || '#625b61';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.45;
     ctx.beginPath();
@@ -4092,7 +4102,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fill();
     ctx.stroke();
     // Glowing amber ember eyes
-    ctx.fillStyle = '#ffb84d';
+    ctx.fillStyle = skin.eye || '#ffb84d';
     ctx.beginPath();
     ctx.arc(3.8, -2.5, 1.3, 0, Math.PI * 2);
     ctx.arc(3.8, 2.5, 1.3, 0, Math.PI * 2);
@@ -4134,7 +4144,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.beginPath();
       ctx.moveTo(rx, ry); ctx.lineTo(kx, ky); ctx.lineTo(tx, ty);
       ctx.stroke();
-      ctx.strokeStyle = '#7a3e26';
+      ctx.strokeStyle = skin.leg || '#7a3e26';
       ctx.lineWidth = 1.25;
       ctx.stroke();
     }
@@ -4150,14 +4160,14 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.save();
     ctx.translate(-3.4, 0);
     ctx.rotate(abdSway);
-    ctx.fillStyle = '#733822';
+    ctx.fillStyle = skin.abd || '#733822';
     ctx.strokeStyle = chOutline;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
     ctx.ellipse(-5.4, 0, 5.8, 4.4, 0, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
-    ctx.strokeStyle = 'rgba(217, 148, 88, 0.72)';
+    ctx.strokeStyle = `rgba(${skin.stripe || '217, 148, 88'}, 0.72)`;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
     ctx.moveTo(-3.8, -3.9); ctx.quadraticCurveTo(-2.6, 0, -3.8, 3.9);
@@ -4170,7 +4180,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.restore();
 
     // Waist node (petiole)
-    ctx.fillStyle = '#5e2d1a';
+    ctx.fillStyle = skin.jaw || '#5e2d1a';
     ctx.strokeStyle = chOutline;
     ctx.lineWidth = 1.1;
     ctx.beginPath();
@@ -4181,7 +4191,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     // Thorax
     ctx.save();
     ctx.rotate(thoraxTwist);
-    ctx.fillStyle = '#b36139';
+    ctx.fillStyle = skin.body || '#b36139';
     ctx.strokeStyle = chOutline;
     ctx.lineWidth = 1.35;
     ctx.beginPath();
@@ -4200,7 +4210,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     for (const side of [-1, 1]) {
       ctx.save();
       ctx.rotate(side * jawSnap);
-      ctx.fillStyle = '#3b1d12';
+      ctx.fillStyle = skin.jaw || '#3b1d12';
       ctx.strokeStyle = chOutline;
       ctx.lineWidth = 1.1;
       ctx.beginPath();
@@ -4222,7 +4232,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.restore();
 
     // Head capsule + sheen + glossy compound eyes
-    ctx.fillStyle = '#c47244';
+    ctx.fillStyle = skin.head || '#c47244';
     ctx.strokeStyle = chOutline;
     ctx.lineWidth = 1.4;
     ctx.beginPath();
@@ -4242,6 +4252,90 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.beginPath();
     ctx.arc(6.5, -3.1, 0.48, 0, Math.PI * 2);
     ctx.arc(6.5,  2.7, 0.48, 0, Math.PI * 2);
+    ctx.fill();
+  } else if (raceId === 'flora') {
+    // Vine-folk: braided curling tendrils, trailing swaying vines, leafy shoulders & bright bud eyes!
+    const fOut = skin.outline || '#142b14';
+    const sway = Math.sin(nowSec * (isWalkingAnim ? 7.5 : 2.2)) * (isWalkingAnim ? 2.4 : 1.0);
+    // Trailing root-vines behind (-X)
+    ctx.lineCap = 'round';
+    for (const side of [-1, 1]) {
+      ctx.strokeStyle = fOut;
+      ctx.lineWidth = 4.2;
+      ctx.beginPath();
+      ctx.moveTo(-4, side * 3.5);
+      ctx.quadraticCurveTo(-9.5, side * 6.5 + sway * 0.5, -12.0, side * 3.0 + sway);
+      ctx.stroke();
+      ctx.strokeStyle = skin.vine || '#2e6b2c';
+      ctx.lineWidth = 2.4;
+      ctx.stroke();
+      ctx.fillStyle = skin.leaf || '#7fd65c';
+      ctx.strokeStyle = fOut;
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      ctx.ellipse(-11.5, side * 3.5 + sway, 2.8, 1.4, side * 0.5, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    // Braided vine arms reaching forward
+    for (const [side, rch] of [[-1, reachLeft], [1, reachRight]]) {
+      ctx.strokeStyle = fOut;
+      ctx.lineWidth = 5.2;
+      ctx.beginPath();
+      ctx.moveTo(-0.5, side * 8.2);
+      ctx.quadraticCurveTo(3.2 + rch * 0.4, side * 10.6, 6.8 + rch, side * 8.9);
+      ctx.stroke();
+      ctx.strokeStyle = skin.body || '#4fa346';
+      ctx.lineWidth = 3.0;
+      ctx.stroke();
+      ctx.fillStyle = skin.leaf || '#7fd65c';
+      ctx.strokeStyle = fOut;
+      ctx.lineWidth = 1.0;
+      ctx.beginPath();
+      ctx.arc(6.8 + rch, side * 8.9, 2.0, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    if (isOperating) {
+      ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
+      ctx.beginPath();
+      ctx.arc(11.8 + (typeL + typeR) * 0.3, 0, 2.4, 0, Math.PI * 2);
+      ctx.fill();
+    }
+    // Woven leafy shoulder cluster (curled vine bundle)
+    ctx.fillStyle = skin.vine || '#2e6b2c';
+    ctx.strokeStyle = fOut;
+    ctx.lineWidth = 1.4;
+    roundedRect(-5.8, -9.6, 10.8, 19.2, 6.0);
+    ctx.fill(); ctx.stroke();
+    ctx.fillStyle = skin.body || '#4fa346';
+    for (const [lx, ly, lr, angL] of [[-2.5, -6.5, 4.2, -0.5], [-2.5, 6.5, 4.2, 0.5], [1.5, -7.2, 3.8, -0.25], [1.5, 7.2, 3.8, 0.25], [-4.5, 0, 4.0, 0]]) {
+      ctx.beginPath();
+      ctx.ellipse(lx, ly, lr, lr * 0.62, angL, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    // Head bud wrapped in curling overlapping leaves
+    ctx.fillStyle = skin.body || '#4fa346';
+    ctx.strokeStyle = fOut;
+    ctx.lineWidth = 1.35;
+    ctx.beginPath();
+    ctx.arc(1.2, 0, 6.0, 0, Math.PI * 2);
+    ctx.fill(); ctx.stroke();
+    // Leafy crest petals sweeping back (-X)
+    ctx.fillStyle = skin.leaf || '#7fd65c';
+    for (const [pa, pd] of [[-2.4, 4.8], [2.4, 4.8], [Math.PI, 5.2]]) {
+      ctx.beginPath();
+      ctx.ellipse(1.2 + Math.cos(pa) * pd, Math.sin(pa) * pd, 3.8, 1.9, pa, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    // Bright bioluminescent bud eyes facing +X
+    ctx.fillStyle = fOut;
+    ctx.beginPath();
+    ctx.arc(4.2, -2.5, 1.6, 0, Math.PI * 2);
+    ctx.arc(4.2, 2.5, 1.6, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.fillStyle = skin.eye || '#f2ff9e';
+    ctx.beginPath();
+    ctx.arc(4.4, -2.5, 1.0, 0, Math.PI * 2);
+    ctx.arc(4.4, 2.5, 1.0, 0, Math.PI * 2);
     ctx.fill();
   } else {
   // Human: top-down cream-helmet / mustard-jumpsuit astronaut
@@ -4281,7 +4375,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.fillRect(-9.2, 2.4, 1.6, 2.0);
 
   // Forearms & gloved hands (walk stride, station operating pose, or holding equipped item)
-  ctx.fillStyle = '#e3a246';
+  ctx.fillStyle = skin.arm || '#e3a246';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.25;
   // Left arm & glove
@@ -4318,7 +4412,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   }
 
   // Wide rounded overhead shoulders / spacesuit torso (iconic top-down figure silhouette)
-  ctx.fillStyle = '#f2b45a';
+  ctx.fillStyle = skin.body || '#f2b45a';
   ctx.strokeStyle = outline;
   ctx.lineWidth = 1.4;
   roundedRect(-5.6, -9.8, 10.6, 19.6, 5.2);
@@ -4350,7 +4444,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.stroke();
 
   // Curved wrap-around dark-teal visor facing forward (+X)
-  ctx.fillStyle = '#1b3140';
+  ctx.fillStyle = skin.visor || '#1b3140';
   ctx.strokeStyle = '#122029';
   ctx.lineWidth = 0.8;
   ctx.beginPath();

@@ -2377,7 +2377,7 @@ function update(dt) {
     let tgtFx = 0;
     let tgtFy = 0;
     const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode;
-    const headingDownToStation = c.y > SHIP_GRID.originY + 3.35 * SHIP_GRID.tileH && c.x > SHIP_GRID.originX + 7.5 * SHIP_GRID.tileW;
+    const headingDownToStation = c.y > SHIP_GRID.originY + 3.55 * SHIP_GRID.tileH && c.x > SHIP_GRID.originX + 8.0 * SHIP_GRID.tileW;
     const insideStation = c.y > SHIP_GRID.originY + 4.0 * SHIP_GRID.tileH;
     if (onDeck && (c.eva || (isDockedAtOakhaven() && (insideStation || headingDownToStation)))) {
       const sw = lastShipGeom.shipW || 780;

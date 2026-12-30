@@ -522,7 +522,71 @@ const RACES = {
     maxHpMult: 0.85,
     meleeDmgMult: 1.5,
     tagline: 'Fast bug · menacing jaws · stronger melee'
+  },
+  flora: {
+    id: 'flora',
+    name: 'Flora',
+    speedMult: 1.0,
+    ignorePropCollisions: false,
+    ionVulnerable: false,
+    fireVulnerable: true,
+    fireDmgMult: 1.5,
+    contactDamagePerSec: 0,
+    blasterDmgMult: 1.0,
+    tagline: 'Vine-woven · takes +50% fire dmg'
   }
+};
+
+/* ---------- RACE SKIN SWATCHES (pure data, Node-compatible) ---------- */
+const RACE_SKINS = {
+  human: [
+    { name: 'Amber',   body: '#f2b45a', arm: '#e3a246', visor: '#1b3140' },
+    { name: 'Crimson', body: '#d94848', arm: '#be3a3a', visor: '#1f2838' },
+    { name: 'Cobalt',  body: '#3b82d6', arm: '#2f6cb8', visor: '#102438' },
+    { name: 'Emerald', body: '#3ca36e', arm: '#2e8a59', visor: '#102b24' },
+    { name: 'Gold',    body: '#e6c84f', arm: '#ccb03a', visor: '#242938' },
+    { name: 'Violet',  body: '#8b5cd6', arm: '#7247ba', visor: '#1a1630' }
+  ],
+  android: [
+    { name: 'Cyan',     body: '#8b9ab0', head: '#b4c2d4', visor: '#7ee8ff', core: '#e6fbff', trim: '#c98a4a' },
+    { name: 'Volt Blue',body: '#6e84ad', head: '#9eb6db', visor: '#3fa9ff', core: '#d9f0ff', trim: '#7fa7d9' },
+    { name: 'Lime',     body: '#768f84', head: '#a4bfb2', visor: '#8cff47', core: '#efffd6', trim: '#8cc468' },
+    { name: 'Plasma',   body: '#8f7d99', head: '#baa7c4', visor: '#ff5ed2', core: '#ffe0f6', trim: '#cf7db8' },
+    { name: 'Arc',      body: '#8c8378', head: '#bfb3a4', visor: '#ff9638', core: '#ffebd6', trim: '#d98f4a' },
+    { name: 'White-Gold',body: '#aeb5bf', head: '#d8dde6', visor: '#ffe07d', core: '#fff9e0', trim: '#e0be6e' }
+  ],
+  ooze: [
+    { name: 'Neon Mint',    body: 'rgba(63, 217, 155, 0.80)',  arm: 'rgba(92, 232, 174, 0.86)',  nuc: 'rgba(218, 255, 210, 0.92)', glow: 'rgba(116, 240, 184, 0.55)', outline: '#0e3d2c', swatch: '#3fd99b' },
+    { name: 'Neon Lime',    body: 'rgba(148, 255, 66, 0.82)',  arm: 'rgba(176, 255, 107, 0.86)', nuc: 'rgba(240, 255, 204, 0.92)', glow: 'rgba(166, 255, 92, 0.55)',  outline: '#233d0c', swatch: '#94ff42' },
+    { name: 'Hot Magenta',  body: 'rgba(255, 72, 196, 0.82)',  arm: 'rgba(255, 118, 212, 0.86)', nuc: 'rgba(255, 224, 245, 0.92)', glow: 'rgba(255, 102, 208, 0.55)', outline: '#450f34', swatch: '#ff48c4' },
+    { name: 'Electric Cyan',body: 'rgba(46, 228, 255, 0.82)',  arm: 'rgba(102, 238, 255, 0.86)', nuc: 'rgba(220, 252, 255, 0.92)', glow: 'rgba(80, 232, 255, 0.55)',  outline: '#0d3642', swatch: '#2ee4ff' },
+    { name: 'Acid Yellow',  body: 'rgba(255, 232, 56, 0.84)',  arm: 'rgba(255, 240, 107, 0.88)', nuc: 'rgba(255, 252, 220, 0.92)', glow: 'rgba(255, 234, 82, 0.55)',  outline: '#423808', swatch: '#ffe838' },
+    { name: 'Neon Violet',  body: 'rgba(172, 84, 255, 0.82)',  arm: 'rgba(196, 128, 255, 0.86)', nuc: 'rgba(238, 220, 255, 0.92)', glow: 'rgba(184, 108, 255, 0.55)', outline: '#2c1147', swatch: '#ac54ff' }
+  ],
+  basalt: [
+    { name: 'Obsidian',  body: '#4a454a', head: '#625b61', arm: '#534d52', seam: '255, 138, 66', eye: '#ffb84d' },
+    { name: 'Granite',   body: '#73767d', head: '#92969e', arm: '#64676e', seam: '255, 194, 112', eye: '#ffe08a' },
+    { name: 'Sandstone', body: '#8c6f52', head: '#ab8c6d', arm: '#785d44', seam: '255, 174, 82', eye: '#ffd278' },
+    { name: 'Slate Blue',body: '#44546b', head: '#5d708c', arm: '#3a485c', seam: '112, 212, 255', eye: '#9ee6ff' },
+    { name: 'Copper Ore',body: '#594a44', head: '#756159', arm: '#4c3f3a', seam: '110, 224, 190', eye: '#8cf0d4' },
+    { name: 'Ruby Magma',body: '#4f383c', head: '#6b4d52', arm: '#422e31', seam: '255, 92, 112', eye: '#ff96a3' }
+  ],
+  chitin: [
+    { name: 'Russet',    body: '#b36139', head: '#c47244', abd: '#733822', leg: '#7a3e26', jaw: '#3b1d12', stripe: '217, 148, 88' },
+    { name: 'Black Ant', body: '#363338', head: '#48444a', abd: '#242226', leg: '#2e2b30', jaw: '#19171a', stripe: '122, 116, 128' },
+    { name: 'Amber Ant', body: '#bf8736', head: '#d49d4a', abd: '#875b1f', leg: '#916424', jaw: '#4f320e', stripe: '240, 200, 120' },
+    { name: 'Fire Red',  body: '#b53a30', head: '#cc4b41', abd: '#78211a', leg: '#852820', jaw: '#40100c', stripe: '242, 128, 104' },
+    { name: 'Ochre',     body: '#9c7d3c', head: '#b5944e', abd: '#695222', leg: '#735a28', jaw: '#382a10', stripe: '222, 196, 126' },
+    { name: 'Deep Plum', body: '#6e3a59', head: '#874c6e', abd: '#472137', leg: '#522941', jaw: '#2b1020', stripe: '186, 118, 158' }
+  ],
+  flora: [
+    { name: 'Moss Vine',    body: '#4fa346', vine: '#2e6b2c', leaf: '#7fd65c', eye: '#f2ff9e', outline: '#142b14' },
+    { name: 'Emerald Fern', body: '#2ea86f', vine: '#1a6644', leaf: '#6ee8a8', eye: '#e2ffcf', outline: '#0e291d' },
+    { name: 'Jade Creeper', body: '#3c9178', vine: '#215948', leaf: '#78cfb4', eye: '#e0fff6', outline: '#0f2620' },
+    { name: 'Autumn Ivy',   body: '#b87635', vine: '#734219', leaf: '#e8a84a', eye: '#fff0a6', outline: '#2e1a0a' },
+    { name: 'Teal Kelp',    body: '#2c8a91', vine: '#175257', leaf: '#63d0d9', eye: '#d6fcff', outline: '#0c2629' },
+    { name: 'Blossom Vine', body: '#5a9c4b', vine: '#34612b', leaf: '#ff96c2', eye: '#fff0f7', outline: '#182b15' }
+  ]
 };
 
 /* ---------- PLAYER INVENTORY & ITEM DEFINITIONS (Node-compatible) ---------- */
@@ -618,6 +682,7 @@ export {
   TURRET_BARREL_OFF_H,
   TURRET_ASPECT_FALLBACK,
   RACES,
+  RACE_SKINS,
   INVENTORY_CONFIG,
   ITEM_DEFS,
   ZOOM_MIN,

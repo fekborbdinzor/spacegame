@@ -461,6 +461,7 @@ function applyCrewDamage(rawAmount, kind = 'blaster', sourceName = '') {
   let mult = 1.0;
   if (kind === 'blaster') mult = Number(race.blasterDmgMult) || 1.0;
   else if (kind === 'ion') mult = race.ionVulnerable ? (Number(CONFIG.ionCrewDmgMult) || 1.5) : 0.5;
+  else if (kind === 'fire') mult = race.fireVulnerable ? (Number(race.fireDmgMult) || 1.5) : 1.0;
   const dmg = Math.max(0, rawAmount * mult);
   if (dmg <= 0) return 0;
   const maxHp = Math.max(1, Number(c.maxHp) || getCrewMaxHp(c.race));
@@ -576,7 +577,7 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
       return true;
     }
   }
-  if (docked && isPointInOakhavenTiles(nx, ny, 0.22)) {
+  if (docked && isPointInOakhavenTiles(nx, ny, 0.26)) {
     return true;
   }
   // Allow stepping straight out the undocked AIRLOCK hatch into EVA space (only when depressurized!)
