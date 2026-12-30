@@ -2,7 +2,7 @@
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
-import { getCrewRace, isDockedAtOakhaven, isCrewInOakhaven, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, isDockedAtOakhaven, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -505,7 +505,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       ctx.lineWidth = d.broken || isLockedHostile ? 1.6 : 1.25;
       ctx.strokeRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
       // Sliding door leaves (top & bottom retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
+      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#2c4252' : '#2f3746');
       ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.5, gapW * 0.84, leafH);
       ctx.fillRect(mx - gapW * 0.42, my + doorH * 0.5 - leafH, gapW * 0.84, leafH);
       ctx.strokeStyle = d.broken || isLockedHostile ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
@@ -567,7 +567,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       ctx.lineWidth = d.broken || isLockedHostile ? 1.6 : 1.25;
       ctx.strokeRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
       // Sliding door leaves (left & right retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
+      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#2c4252' : '#2f3746');
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.fillRect(mx + doorW * 0.5 - leafW, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.strokeStyle = d.broken || isLockedHostile ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
@@ -2156,9 +2156,9 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley (matches standard ship floor; label removed until room has props)
+  // Draw Galley (matches standard ship floor; lighter than exterior hull #252b38 and doors #2f3746)
   const g = roomRects.galley;
-  ctx.fillStyle = '#3d4759';
+  ctx.fillStyle = '#4e596e';
   ctx.strokeStyle = '#151a24';
   ctx.lineWidth = 2.2;
   roundedRect(g.x, g.y, g.w, g.h, 4);
@@ -2169,7 +2169,7 @@ function render() {
 
   // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
-  ctx.fillStyle = '#384356';
+  ctx.fillStyle = '#485368';
   ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#151a24';
   ctx.lineWidth = state.stationPropId === 'nav' ? 2.4 : 2.2;
   roundedRect(n.x, n.y, n.w, n.h, 4);
@@ -2181,7 +2181,7 @@ function render() {
   // Draw the 1x2 bow AIRLOCK bay right under NAV (docking hatch to Oakhaven Station below!)
   const al = roomRects.airlock;
   if (al) {
-    ctx.fillStyle = '#394458';
+    ctx.fillStyle = '#4a556a';
     ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#151a24';
     ctx.lineWidth = 2.2;
     roundedRect(al.x, al.y, al.w, al.h, 3);
@@ -2919,7 +2919,7 @@ function drawRoom(key, r) {
   ctx.save();
   ctx.fillStyle = hasFault
     ? (blinkOn ? 'rgba(84, 30, 28, 0.88)' : 'rgba(46, 22, 22, 0.88)')
-    : '#3d4759';
+    : '#4e596e';
   const isWorn = !hasFault && sys.maint <= CONFIG.acuteFailureThreshold;
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
@@ -3906,8 +3906,29 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.arc(10.8, 8.9, 1.3, 0, Math.PI * 2);
     ctx.fill();
   } else if (!isOperating && equippedItem && equippedItem.id === 'blaster') {
-    // Compact brass-and-teal Pulse Blaster held forward (+X) with kick recoil & muzzle flash
-    const bxOff = -kickBack;
+    // Compact brass-and-teal Pulse Blaster held forward (+X), smoothly tucked back at walls/closed doors!
+    let wallTuck = 0;
+    const swR = Math.max(1, shipW);
+    const shR = Math.max(1, shipH);
+    const cosF = Math.cos(Number(actor.facingRad) || 0);
+    const sinF = Math.sin(Number(actor.facingRad) || 0);
+    const sprScale = 1.22;
+    let prevRx = actor.x;
+    let prevRy = actor.y;
+    for (let ts = 1; ts <= 6; ts++) {
+      const f = ts / 6;
+      const lx = (17.0 * f) * sprScale;
+      const ly = (8.85 * f) * sprScale;
+      const rx = actor.x + (cosF * lx - sinF * ly) / swR;
+      const ry = actor.y + (sinF * lx + cosF * ly) / shR;
+      if (checkBoltStepObstacle(prevRx, prevRy, rx, ry).hit) {
+        wallTuck = Math.max(0, 17.0 * (1 - ((ts - 1) / 6)));
+        break;
+      }
+      prevRx = rx;
+      prevRy = ry;
+    }
+    const bxOff = -kickBack - Math.min(8.2, wallTuck);
     ctx.fillStyle = '#d49b54';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.0;

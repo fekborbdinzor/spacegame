@@ -409,9 +409,9 @@ function isBlockedByLockedStationDoor(nx, ny) {
     const d = shipDoors[i];
     if (d.faction !== 'station' || d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
-      if (Math.abs(nx - d.nx) <= 0.016 && Math.abs(ny - d.ny) <= SHIP_GRID.tileH * 0.52) return true;
+      if (Math.abs(nx - d.nx) <= 0.022 && Math.abs(ny - d.ny) <= SHIP_GRID.tileH * 0.52) return true;
     } else {
-      if (Math.abs(ny - d.ny) <= 0.032 && Math.abs(nx - d.nx) <= SHIP_GRID.tileW * 0.52) return true;
+      if (Math.abs(ny - d.ny) <= 0.048 && Math.abs(nx - d.nx) <= SHIP_GRID.tileW * 0.52) return true;
     }
   }
   return false;
@@ -420,8 +420,8 @@ function isBlockedByLockedStationDoor(nx, ny) {
 function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
   if (!ignorePropCollisions && isBlockedBySolidProp(nx, ny)) return false;
   if (isBlockedByLockedStationDoor(nx, ny)) return false;
-  const padX = 0.012;
-  const padY = 0.026;
+  const padX = 0.020; // keeps crewmate shoulders cleanly inside walls & closed doors
+  const padY = 0.044;
   const docked = isDockedAtOakhaven();
   const keys = Object.keys(lastRoomNorms);
   for (let i = 0; i < keys.length; i++) {
@@ -430,7 +430,7 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
       return true;
     }
   }
-  if (docked && isPointInOakhavenTiles(nx, ny, 0.14)) {
+  if (docked && isPointInOakhavenTiles(nx, ny, 0.22)) {
     return true;
   }
   for (let i = 0; i < shipDoors.length; i++) {
