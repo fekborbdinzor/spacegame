@@ -21,7 +21,7 @@ const HTTP_RATE_WINDOW_MS = 60_000;
 const MAX_FRAME_BYTES = 256 * 1024;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-const ALLOWED_RACES = new Set(['human', 'android', 'ooze', 'basalt', 'chitin']);
+const ALLOWED_RACES = new Set(['human', 'android', 'ooze', 'basalt', 'chitin', 'flora']);
 
 const MIME_TYPES = {
   '.html': 'text/html; charset=utf-8',

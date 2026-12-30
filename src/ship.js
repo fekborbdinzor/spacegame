@@ -958,6 +958,10 @@ function makeInitialState(keepStats = false) {
     throttleFloat: CONFIG.startingThrottle,
     throttleDetentPause: 0,
     brakingHeld: false,
+    remoteBrakeHeld: false,
+    remoteBrakeActive: false,
+    remoteRcsFwd: 0,
+    remoteRcsSide: 0,
     helmSteer: 0,
     helmLeverFloat: 0,
     helmDetentPause: 0,
@@ -1288,7 +1292,7 @@ function setStationed(nextStationed) {
 
 
 function isBrakeActive() {
-  return !!(state && isCrewInNav() && (state.brakingHeld || keysHeld.b));
+  return !!(state && ((isCrewInNav() && (state.brakingHeld || keysHeld.b)) || state.remoteBrakeHeld || state.remoteBrakeActive));
 }
 
 function getMotionState() {
@@ -1742,15 +1746,25 @@ function screenToWorld(clientX, clientY) {
 
 
 function clearHelmKeysOnly() {
+  const hadBrake = !!(keysHeld.b || (state && state.brakingHeld));
+  const hadRcs = !!(rcsKeys.w || rcsKeys.a || rcsKeys.s || rcsKeys.d);
   keysHeld.w = false;
   keysHeld.a = false;
   keysHeld.s = false;
   keysHeld.d = false;
   keysHeld.b = false;
+  rcsKeys.w = false;
+  rcsKeys.a = false;
+  rcsKeys.s = false;
+  rcsKeys.d = false;
   if (state) {
     state.brakingHeld = false;
     state.helmDetentPause = 0;
     state.throttleDetentPause = 0;
+  }
+  if (isGuest()) {
+    if (hadBrake) sendShipCmd('set_brake', { active: false });
+    if (hadRcs) sendShipCmd('set_rcs', { fwd: 0, side: 0 });
   }
   const bb = document.getElementById('navBrakeBtn');
   if (bb) bb.classList.remove('active');

@@ -383,6 +383,12 @@ function defaultSpawnForPeer(id, name, race) {
     stationPropId: null,
     crewState: 'idle',
     equippedId: null,
+    drawProg: 1,
+    tDrawProg: 1,
+    handReturnProg: 1,
+    tHandReturnProg: 1,
+    blasterAimOff: 0,
+    tBlasterAimOff: 0,
     blasterRecoil: 0,
     blasterFlash: 0,
     wrenchActive: false,
@@ -544,6 +550,29 @@ function handleServerMessage(msg) {
       peer.stationPropId = d.sp || null;
       peer.crewState = d.cs || 'idle';
       peer.equippedId = d.eq || null;
+      if (Number.isFinite(Number(d.tdp))) {
+        const tdp = Math.max(0, Math.min(1, Number(d.tdp)));
+        peer.tDrawProg = tdp;
+        if (!peer.hasUpdate) peer.drawProg = tdp;
+      } else {
+        peer.tDrawProg = 1;
+        peer.drawProg = 1;
+      }
+      if (Number.isFinite(Number(d.hrp))) {
+        const hrp = Math.max(0, Math.min(1, Number(d.hrp)));
+        peer.tHandReturnProg = hrp;
+        if (!peer.hasUpdate) peer.handReturnProg = hrp;
+      } else {
+        peer.tHandReturnProg = 1;
+        peer.handReturnProg = 1;
+      }
+      if (Number.isFinite(Number(d.bao))) {
+        peer.tBlasterAimOff = Number(d.bao);
+        if (!peer.hasUpdate) peer.blasterAimOff = peer.tBlasterAimOff;
+      } else {
+        peer.tBlasterAimOff = 0;
+        peer.blasterAimOff = 0;
+      }
       peer.blasterRecoil = Number(d.br) || 0;
       peer.blasterFlash = Number(d.bf) || 0;
       peer.wrenchActive = !!d.wa;
@@ -762,7 +791,10 @@ function buildCrewPayload() {
     st: state.stationed ? 1 : 0,
     sp: state.stationed ? (state.stationPropId || null) : null,
     cs: c.state || 'idle',
-    eq: eq ? eq.id : null,
+    eq: state.shownToolId !== undefined ? (state.shownToolId || null) : (eq ? eq.id : null),
+    tdp: Math.round(Math.max(0, Math.min(1, Number(state.toolDrawProg ?? 1))) * 100) / 100,
+    hrp: Math.round(Math.max(0, Math.min(1, Number(state.handReturnProg ?? 1))) * 100) / 100,
+    bao: Math.round((Number(state.blasterAimOff) || 0) * 100) / 100,
     race: c.race || gameSettings.race || 'human',
     sk: getRaceSkinIdx(c.race || gameSettings.race || 'human'),
     lh: gameSettings.handed === 'left' ? 1 : 0,
@@ -820,6 +852,13 @@ function buildShipSnapshot() {
     temp: Math.round((Number(state.temp) || 22) * 10) / 10,
     thr: Math.round((Number(state.throttle) || 0) * 10) / 10,
     str: Math.round((Number(state.helmSteer) || 0) * 10) / 10,
+    tr: Math.round((Number(state.turnRateDegPerSec) || 0) * 10) / 10,
+    ltr: Math.round((Number(state.liveTurnRateDegPerSec) || 0) * 10) / 10,
+    tlk: Number(state.turnLockDir) || 0,
+    etd: Number(state.engineThrustDir) || 0,
+    rnf: Number(state.rcsNudgeFwd) || 0,
+    rns: Number(state.rcsNudgeSide) || 0,
+    brk: (state.brakingHeld || state.remoteBrakeHeld) ? 1 : 0,
     hdg: Math.round((Number(state.heading) || 0) * 1000) / 1000,
     sx: Math.round((Number(state.shipX) || 0) * 1000) / 1000,
     sy: Math.round((Number(state.shipY) || 0) * 1000) / 1000,
@@ -848,6 +887,14 @@ function buildShipSnapshot() {
     oth: Math.round((Number(state.oakhavenTurretHp) ?? 72) * 10) / 10,
     tch: Math.round((Number(state.turretCtrlHp) ?? 12) * 10) / 10,
     ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
+    tfr: ((state.oakhavenTurretRecoilL || 0) > 0.02 || (state.oakhavenTurretRecoilR || 0) > 0.02 || (state.oakhavenTurretFlashL || 0) > 0.02 || (state.oakhavenTurretFlashR || 0) > 0.02)
+      ? [
+          Math.round((Number(state.oakhavenTurretRecoilL) || 0) * 100) / 100,
+          Math.round((Number(state.oakhavenTurretRecoilR) || 0) * 100) / 100,
+          Math.round((Number(state.oakhavenTurretFlashL) || 0) * 100) / 100,
+          Math.round((Number(state.oakhavenTurretFlashR) || 0) * 100) / 100
+        ]
+      : null,
     orh: Math.round((Number(state.oakhavenRingHp) ?? 600) * 10) / 10,
     ord: state.oakhavenRingDestroyed ? 1 : 0,
     orf: Math.round((Number(state.oakhavenRingDamageFlash) || 0) * 100) / 100,
@@ -956,6 +1003,12 @@ function applyShipSnapshot(d) {
   if (Number.isFinite(d.oth)) state.oakhavenTurretHp = d.oth;
   if (Number.isFinite(d.tch)) state.turretCtrlHp = d.tch;
   if (Number.isFinite(d.ota)) state.oakhavenTurretAngle = d.ota;
+  if (Array.isArray(d.tfr) && d.tfr.length === 4) {
+    state.oakhavenTurretRecoilL = Math.max(Number(state.oakhavenTurretRecoilL) || 0, Number(d.tfr[0]) || 0);
+    state.oakhavenTurretRecoilR = Math.max(Number(state.oakhavenTurretRecoilR) || 0, Number(d.tfr[1]) || 0);
+    state.oakhavenTurretFlashL = Math.max(Number(state.oakhavenTurretFlashL) || 0, Number(d.tfr[2]) || 0);
+    state.oakhavenTurretFlashR = Math.max(Number(state.oakhavenTurretFlashR) || 0, Number(d.tfr[3]) || 0);
+  }
   if (Number.isFinite(d.orh)) state.oakhavenRingHp = d.orh;
   if (d.ord !== undefined) state.oakhavenRingDestroyed = !!d.ord;
   if (Number.isFinite(d.orf)) state.oakhavenRingDamageFlash = d.orf;
@@ -993,8 +1046,21 @@ function applyShipSnapshot(d) {
   state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;
   state.components = Number.isFinite(d.comp) ? d.comp : state.components;
   state.temp = Number.isFinite(d.temp) ? d.temp : state.temp;
-  state.throttle = Number.isFinite(d.thr) ? d.thr : state.throttle;
-  state.helmSteer = Number.isFinite(d.str) ? d.str : state.helmSteer;
+  if (!state.localThrottleBusy) {
+    state.throttle = Number.isFinite(d.thr) ? d.thr : state.throttle;
+    state.throttleFloat = state.throttle;
+  }
+  if (!state.localHelmBusy) {
+    state.helmSteer = Number.isFinite(d.str) ? d.str : state.helmSteer;
+    state.helmLeverFloat = state.helmSteer;
+    if (Number.isFinite(d.tr)) state.turnRateDegPerSec = d.tr;
+  }
+  if (Number.isFinite(d.ltr)) state.liveTurnRateDegPerSec = d.ltr;
+  if (d.tlk !== undefined) state.turnLockDir = Number(d.tlk) || 0;
+  if (d.etd !== undefined) state.engineThrustDir = Number(d.etd) || 0;
+  if (d.rnf !== undefined) state.rcsNudgeFwd = Number(d.rnf) || 0;
+  if (d.rns !== undefined) state.rcsNudgeSide = Number(d.rns) || 0;
+  if (d.brk !== undefined) state.remoteBrakeActive = !!d.brk;
   state.heading = Number.isFinite(d.hdg) ? d.hdg : state.heading;
   state.shipX = Number.isFinite(d.sx) ? d.sx : state.shipX;
   state.shipY = Number.isFinite(d.sy) ? d.sy : state.shipY;
@@ -1085,6 +1151,9 @@ export function tickMultiplayer(dt) {
     peer.x += (peer.tx - peer.x) * posAlpha;
     peer.y += (peer.ty - peer.y) * posAlpha;
     peer.facingRad += shortestDiff(peer.facingRad, peer.tfacing) * rotAlpha;
+    if (Number.isFinite(peer.tDrawProg)) peer.drawProg = (Number.isFinite(peer.drawProg) ? peer.drawProg : 1) + (peer.tDrawProg - (Number.isFinite(peer.drawProg) ? peer.drawProg : 1)) * Math.min(1, dt * 22);
+    if (Number.isFinite(peer.tHandReturnProg)) peer.handReturnProg = (Number.isFinite(peer.handReturnProg) ? peer.handReturnProg : 1) + (peer.tHandReturnProg - (Number.isFinite(peer.handReturnProg) ? peer.handReturnProg : 1)) * Math.min(1, dt * 22);
+    if (Number.isFinite(peer.tBlasterAimOff)) peer.blasterAimOff = (Number.isFinite(peer.blasterAimOff) ? peer.blasterAimOff : 0) + (peer.tBlasterAimOff - (Number.isFinite(peer.blasterAimOff) ? peer.blasterAimOff : 0)) * rotAlpha;
     if (peer.blasterRecoil > 0) peer.blasterRecoil = Math.max(0, peer.blasterRecoil - dt * 6);
     if (peer.blasterFlash > 0) peer.blasterFlash = Math.max(0, peer.blasterFlash - dt * 10);
     if (peer.wrenchActive) peer.wrenchSwing += dt * 14;

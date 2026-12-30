@@ -6,7 +6,7 @@ import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidFie
 import { isWalkableCrewNorm, isBlockedBySolidProp, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, updateHelmWheelLiveUI, syncUI } from './ui.js';
-import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
+import { broadcastBlasterBolt, getRemoteCrewList, getStationOccupant, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
 import { getEquippedItem } from './inventory.js';
 
 function mulberry32(seed) {
@@ -687,11 +687,14 @@ function update(dt) {
   // Gate Helm keysHeld + Brake strictly to when stationed inside Navigation ('nav')
   if (state.mode === 'playing' && !isCrewInNav()) {
     if (typeof clearHelmKeysOnly === 'function') clearHelmKeysOnly();
+    state.localHelmBusy = false;
+    state.localThrottleBusy = false;
   }
 
   // Smooth WASD keyboard control for Throttle (W/S) & Helm Steering (A/D) — Navigation room only when free
   if (isCrewInNav() && !isShipMotionLocked()) {
     const thrDir = (keysHeld.w ? 1 : 0) - (keysHeld.s ? 1 : 0);
+    state.localThrottleBusy = (thrDir !== 0 || !!state.helmPointerHeld);
     if (thrDir !== 0) {
       if ((state.throttleDetentPause || 0) > 0) {
         state.throttleDetentPause = Math.max(0, state.throttleDetentPause - dt);
@@ -714,6 +717,7 @@ function update(dt) {
           } else if (nextThrInt !== state.throttle) {
             state.throttle = nextThrInt;
             AudioEngine.updateBooster(nextThrInt, getEffectiveEnginePower(), Number(state.velocity) || 0, true);
+            if (isGuest()) sendShipCmd('set_throttle', { val: nextThrInt, snap: false });
             syncUI();
           }
         }
@@ -723,6 +727,7 @@ function update(dt) {
     }
 
     const steerDir = (keysHeld.d ? 1 : 0) - (keysHeld.a ? 1 : 0);
+    state.localHelmBusy = (steerDir !== 0 || !!state.helmPointerHeld);
     if (steerDir !== 0) {
       state.turnLockDir = 0;
       if ((state.helmDetentPause || 0) > 0) {
@@ -750,6 +755,7 @@ function update(dt) {
             const frac = (Math.abs(rounded) - detent) / Math.max(1, 100 - detent);
             state.helmSteer = rounded;
             state.turnRateDegPerSec = sign * frac * (Number(CONFIG.maxTurnDegPerSec) || 38);
+            if (isGuest()) sendShipCmd('set_helm_steer', { val: rounded, snap: false });
             syncUI();
           }
         }
@@ -771,13 +777,20 @@ function update(dt) {
           const frac = Math.max(0, (Math.abs(rounded) - detent) / Math.max(1, 100 - detent));
           state.helmSteer = rounded;
           state.turnRateDegPerSec = sign * frac * (Number(CONFIG.maxTurnDegPerSec) || 38);
+          if (isGuest()) sendShipCmd('set_helm_steer', { val: rounded, snap: false });
         }
       }
     }
   }
 
-  // 2D Newtonian velocity, heading & coasting physics (zero drag in space; locked while docked/undocking/docking!)
-  if (state.mode === 'playing' && !isShipMotionLocked()) {
+  // 2D Newtonian velocity, heading & coasting physics (authoritative on host/solo; guests receive snapshots!)
+  if (state.mode === 'playing' && !isShipMotionLocked() && !isGuest()) {
+    // Safety net: clear remote guest helm holds if no guest is seated at Navigation
+    if (!getStationOccupant('nav')) {
+      state.remoteBrakeHeld = false;
+      state.remoteRcsFwd = 0;
+      state.remoteRcsSide = 0;
+    }
     // Steering angular inertia: brief weighty ramp up/down toward commanded turn rate!
     const targetTurnRate = Number(state.turnRateDegPerSec) || 0;
     const prevLiveTurn = Number(state.liveTurnRateDegPerSec) || 0;
@@ -827,8 +840,9 @@ function update(dt) {
       AudioEngine.playCruiseLock();
     }
     // Cardinal Shift+WASD RCS nudge thrusters (softer accel & capped low max speed for fine docking!)
-    const rcsFwd = isCrewInNav() ? ((rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0)) : 0;
-    const rcsSide = isCrewInNav() ? ((rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)) : 0;
+    const navLocal = isCrewInNav();
+    const rcsFwd = navLocal ? ((rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0)) : (Number(state.remoteRcsFwd) || 0);
+    const rcsSide = navLocal ? ((rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)) : (Number(state.remoteRcsSide) || 0);
     state.rcsNudgeFwd = (engAccelMult > 0) ? rcsFwd : 0;
     state.rcsNudgeSide = (engAccelMult > 0) ? rcsSide : 0;
     if ((rcsFwd !== 0 || rcsSide !== 0) && engAccelMult > 0) {
@@ -896,6 +910,8 @@ function update(dt) {
 
     state.velocity = Math.hypot(Number(state.vx) || 0, Number(state.vy) || 0);
     // If throttle === 0, brake not held, or Engines === 0 / STALL, (vx, vy) stays unchanged (pure 2D coasting!)
+  } else if (state.mode === 'playing' && isGuest() && isCrewInNav()) {
+    updateHelmWheelLiveUI();
   }
 
   // Camera rotation: smooth shortest-angle slerp on mode switch, crisp lock once settled

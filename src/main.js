@@ -312,7 +312,18 @@ registerNetCallbacks({
         setThrottle(payload.val, !!payload.snap, true);
         break;
       case 'set_helm_steer':
+        state.turnLockDir = 0;
         setHelmSteer(payload.val, !!payload.snap, true);
+        break;
+      case 'set_turn_lock':
+        state.turnLockDir = payload.dir ? (payload.dir > 0 ? 1 : -1) : 0;
+        break;
+      case 'set_brake':
+        state.remoteBrakeHeld = !!payload.active;
+        break;
+      case 'set_rcs':
+        state.remoteRcsFwd = Math.max(-1, Math.min(1, Math.round(Number(payload.fwd) || 0)));
+        state.remoteRcsSide = Math.max(-1, Math.min(1, Math.round(Number(payload.side) || 0)));
         break;
       case 'set_waypoint':
         if (Number.isFinite(payload.x) && Number.isFinite(payload.y)) {
@@ -1020,12 +1031,15 @@ if (navBrakeBtn) {
     if (!isCrewInNav()) return;
     if (e.cancelable) e.preventDefault();
     state.brakingHeld = true;
+    if (isGuest()) sendShipCmd('set_brake', { active: true });
     navBrakeBtn.classList.add('active');
     syncUI();
   };
   const endBrake = () => {
     if (!state) return;
+    const was = !!state.brakingHeld;
     state.brakingHeld = false;
+    if (was && isGuest()) sendShipCmd('set_brake', { active: false });
     navBrakeBtn.classList.remove('active');
     syncUI();
   };
@@ -1258,16 +1272,29 @@ window.addEventListener('keyup', (e) => {
   if (k === 'd' || k === 'arrowright') weaponKeys.d = false;
   if (k === ' ' || e.code === 'Space') weaponKeys.space = false;
   if (k === 'shift') {
+    const hadRcs = !!(rcsKeys.w || rcsKeys.a || rcsKeys.s || rcsKeys.d);
     rcsKeys.w = false; rcsKeys.a = false; rcsKeys.s = false; rcsKeys.d = false;
+    if (hadRcs && isGuest()) sendShipCmd('set_rcs', { fwd: 0, side: 0 });
   }
-  if (k in rcsKeys) rcsKeys[k] = false;
+  if (k in rcsKeys) {
+    const wasR = !!rcsKeys[k];
+    rcsKeys[k] = false;
+    if (wasR && isGuest()) {
+      sendShipCmd('set_rcs', {
+        fwd: (rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0),
+        side: (rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)
+      });
+    }
+  }
   if (k in keysHeld) {
+    const wasK = !!keysHeld[k];
     keysHeld[k] = false;
     if (k === 'a' || k === 'd') {
       if (state) state.helmDetentPause = 0;
     } else if (k === 'w' || k === 's') {
       if (state) state.throttleDetentPause = 0;
     } else if (k === 'b') {
+      if (wasK && isGuest()) sendShipCmd('set_brake', { active: false });
       syncUI();
     }
   }
@@ -1282,6 +1309,7 @@ window.addEventListener('keydown', (e) => {
       if (state.turnLockDir) {
         // Unlock steering wheel (auto-returns smoothly to 0°!)
         state.turnLockDir = 0;
+        if (isGuest()) sendShipCmd('set_turn_lock', { dir: 0 });
         addLog('Steering wheel unlocked.', 'cozy');
         syncUI();
       } else if (Math.abs(Number(state.helmSteer) || 0) > 0) {
@@ -1290,6 +1318,7 @@ window.addEventListener('keydown', (e) => {
         keysHeld.a = false;
         keysHeld.d = false;
         state.helmDetentPause = 0;
+        if (isGuest()) sendShipCmd('set_turn_lock', { dir: state.turnLockDir });
         addLog(`Steering locked at ${Math.round(Math.abs(Number(state.turnRateDegPerSec) || 0))}°/s ${state.turnLockDir > 0 ? 'STBD' : 'PORT'} (Alt or A/D to unlock).`, 'cozy');
         syncUI();
       }
@@ -1354,6 +1383,12 @@ window.addEventListener('keydown', (e) => {
         if (e.shiftKey && k in rcsKeys) {
           rcsKeys[k] = true;
           keysHeld[k] = false;
+          if (isGuest()) {
+            sendShipCmd('set_rcs', {
+              fwd: (rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0),
+              side: (rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)
+            });
+          }
         } else {
           keysHeld[k] = true;
         }
@@ -1362,14 +1397,22 @@ window.addEventListener('keydown', (e) => {
     }
     // Shift + W/A/S/D fires cardinal RCS nudge thrusters WITHOUT changing throttle or helm steering!
     if (e.shiftKey && k in rcsKeys) {
+      const wasR = !!rcsKeys[k];
       rcsKeys[k] = true;
       keysHeld[k] = false;
+      if (!wasR && isGuest()) {
+        sendShipCmd('set_rcs', {
+          fwd: (rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0),
+          side: (rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)
+        });
+      }
       return;
     }
     if (!e.repeat) {
       keysHeld[k] = true;
       if (k === 'a' || k === 'd') state.turnLockDir = 0;
       if (k === 'b') {
+        if (isGuest()) sendShipCmd('set_brake', { active: true });
         syncUI();
         return;
       }
