@@ -336,7 +336,8 @@ function isWrenchActiveOnDeck() {
 }
 
 function isBlasterActiveOnDeck() {
-  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode || isExteriorView()) return false;
+  const inEva = !!(state && state.crew && state.crew.eva);
+  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode || (!inEva && isExteriorView())) return false;
   const eq = getEquippedItem();
   return !!(eq && eq.id === 'blaster');
 }
@@ -884,7 +885,10 @@ function getPowerBudget() {
 }
 
 function getUsedPower() {
-  return state.systems.shields.power + state.systems.engines.power + state.systems.sensors.power;
+  return (state.systems.shields.power || 0)
+    + (state.systems.engines.power || 0)
+    + (state.systems.sensors.power || 0)
+    + (state.systems.weapons ? (state.systems.weapons.power || 0) : 0);
 }
 
 function toggleOvercharge(forceState, fromRemote = false) {
@@ -1194,7 +1198,7 @@ function getAsteroidRateMultiplier() {
 function enforcePowerBudget() {
   const budget = getPowerBudget();
   let used = getUsedPower();
-  const order = ['sensors', 'engines', 'shields'];
+  const order = ['weapons', 'sensors', 'engines', 'shields'];
   while (used > budget) {
     let reduced = false;
     for (const k of order) {

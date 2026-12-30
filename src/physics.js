@@ -1714,6 +1714,53 @@ function update(dt) {
               }
             }
           }
+          // EVA bolt vs asteroids (0.5 dmg per shot vs ship cannon's 1.0 dmg!)
+          if (!obs.hit) {
+            const hAngA = Number(state.heading) || 0;
+            const cHA = Math.cos(hAngA);
+            const sHA = Math.sin(hAngA);
+            const locXA = nx - 0.50;
+            const locYA = (ny - 0.52) * walkAspect;
+            const aWx = (Number(state.shipX) || 0) + locXA * cHA - locYA * sHA;
+            const aWy = (Number(state.shipY) || 0) + locXA * sHA + locYA * cHA;
+            const wVx = b.vx * cHA - b.vy * sHA;
+            const wVy = b.vx * sHA + b.vy * cHA;
+            for (let j = asteroidField.length - 1; j >= 0; j--) {
+              const rock = asteroidField[j];
+              const rockRWorld = Math.max(0.028, (rock.r || 12) / sw);
+              const hitR = rockRWorld + 0.022;
+              const adx = aWx - rock.wx;
+              const ady = aWy - rock.wy;
+              if (adx * adx + ady * ady <= hitR * hitR) {
+                obs = { hit: true, door: null, prop: null };
+                const sz = rock.size || 2;
+                if (rock.hp === undefined) {
+                  rock.hp = sz === 1 ? 1 : sz === 2 ? 2 : sz === 3 ? 3 : 5;
+                }
+                const willBreak = (rock.hp - 0.5) <= 0;
+                evaHitColor = willBreak ? '#ffd08a' : '#7ee8d6';
+                if (!b.remote) {
+                  if (isGuest()) {
+                    sendShipCmd('blaster_hit', { kind: 'asteroid', wx: aWx, wy: aWy, vx: wVx, vy: wVy, dmg: 0.5 });
+                    AudioEngine.playAsteroidCrack();
+                  } else {
+                    rock.hp -= 0.5;
+                    AudioEngine.playAsteroidCrack();
+                    if (rock.hp <= 0) {
+                      const pLen = Math.hypot(wVx, wVy) || 1;
+                      const fnx = wVx / pLen;
+                      const fny = wVy / pLen;
+                      asteroidField.splice(j, 1);
+                      if (sz === 2) spawnAsteroidFragments(rock, [1, 1], fnx, fny);
+                      else if (sz === 3) spawnAsteroidFragments(rock, [2, 1], fnx, fny);
+                      else if (sz >= 4) spawnAsteroidFragments(rock, [2, 2], fnx, fny);
+                    }
+                  }
+                }
+                break;
+              }
+            }
+          }
         } else {
           obs = checkBoltStepObstacle(prevX, prevY, nx, ny);
         }

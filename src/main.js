@@ -5,7 +5,7 @@ import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
-import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
+import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
@@ -353,6 +353,33 @@ registerNetCallbacks({
             if (state.oakhavenShieldHp <= 0) {
               state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
               addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
+            }
+          }
+        } else if (payload.kind === 'asteroid') {
+          const wx = Number(payload.wx);
+          const wy = Number(payload.wy);
+          const dmg = Math.max(0.1, Math.min(2, Number(payload.dmg) || 0.5));
+          if (Number.isFinite(wx) && Number.isFinite(wy)) {
+            const swRef = Math.max(1, lastShipGeom.shipW || 780);
+            for (let j = asteroidField.length - 1; j >= 0; j--) {
+              const rock = asteroidField[j];
+              const hitR = Math.max(0.028, (rock.r || 12) / swRef) + 0.05;
+              if (Math.hypot(wx - rock.wx, wy - rock.wy) <= hitR) {
+                const sz = rock.size || 2;
+                if (rock.hp === undefined) rock.hp = sz === 1 ? 1 : sz === 2 ? 2 : sz === 3 ? 3 : 5;
+                rock.hp -= dmg;
+                AudioEngine.playAsteroidCrack();
+                if (rock.hp <= 0) {
+                  const pLen = Math.hypot(Number(payload.vx) || 1, Number(payload.vy) || 0) || 1;
+                  const fnx = (Number(payload.vx) || 1) / pLen;
+                  const fny = (Number(payload.vy) || 0) / pLen;
+                  asteroidField.splice(j, 1);
+                  if (sz === 2) spawnAsteroidFragments(rock, [1, 1], fnx, fny);
+                  else if (sz === 3) spawnAsteroidFragments(rock, [2, 1], fnx, fny);
+                  else if (sz >= 4) spawnAsteroidFragments(rock, [2, 2], fnx, fny);
+                }
+                break;
+              }
             }
           }
         } else if (payload.kind === 'sys' && gameSettings.friendlyFire) {
