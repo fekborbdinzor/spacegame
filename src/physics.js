@@ -2139,11 +2139,25 @@ function update(dt) {
           const doorDistTiles = blockingShipDoor
             ? Math.hypot((blockingShipDoor.nx - bt.x) / SHIP_GRID.tileW, (blockingShipDoor.ny - bt.y) / SHIP_GRID.tileH)
             : Infinity;
-          const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 1.85);
+          // Walk squarely up to the door center first (<= 0.95 tiles & aligned along the doorway!) before firing real bolts!
+          const perpAlignOk = blockingShipDoor
+            ? (blockingShipDoor.dir === 'v'
+              ? Math.abs(bt.y - blockingShipDoor.ny) <= SHIP_GRID.tileH * 0.30
+              : Math.abs(bt.x - blockingShipDoor.nx) <= SHIP_GRID.tileW * 0.30)
+            : false;
+          const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 1.25 && perpAlignOk);
           if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
             // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
             moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
             mvSpd = 0.09;
+          } else if (blockingShipDoor && !shootingDoor) {
+            // Walk straight to an aligned breach point right in front of the closed ship door!
+            const standOffX = blockingShipDoor.dir === 'v' ? (bt.x < blockingShipDoor.nx ? -0.58 * SHIP_GRID.tileW : 0.58 * SHIP_GRID.tileW) : 0;
+            const standOffY = blockingShipDoor.dir === 'h' ? (bt.y < blockingShipDoor.ny ? -0.58 * SHIP_GRID.tileH : 0.58 * SHIP_GRID.tileH) : 0;
+            const aimX = blockingShipDoor.nx + standOffX;
+            const aimY = blockingShipDoor.ny + standOffY;
+            moveAng = Math.atan2((aimY - bt.y) * shB, (aimX - bt.x) * swB);
+            mvSpd = 0.13;
           } else if (!shootingDoor && (!hasLOS || bestDistT > (targetIsCloneBay ? 1.8 : 3.6))) {
             if (bt.nextWp) {
               moveAng = Math.atan2((bt.nextWp.y - bt.y) * shB, (bt.nextWp.x - bt.x) * swB);
@@ -2184,72 +2198,30 @@ function update(dt) {
             bt.facingRad = aimAng;
             const cA = Math.cos(aimAng);
             const sA = Math.sin(aimAng);
-            // Match exact right-hand blaster muzzle offset in drawCrewmateSprite (scale 1.22, tip 17.0, 8.9)
+            // Always fire a REAL visible laser bolt from the bot's right-hand blaster barrel!
             const scB = 1.22;
-            const mOffX = 17.0 * scB;
+            const mOffX = 12.0 * scB; // start at breech/mid-barrel so the visible laser visibly travels right into the door!
             const mOffY = 8.9 * scB;
             const rawMx = bt.x + (cA * mOffX - sA * mOffY) / swB;
             const rawMy = bt.y + (sA * mOffX + cA * mOffY) / shB;
-            // Direct guaranteed hit when actively breaching a closed ship door (never whiffs into the side wall!)
-            if (shootingDoor && blockingShipDoor) {
-              blockingShipDoor.hp = Math.max(0, blockingShipDoor.hp - 18);
-              const hxD = lastShipGeom.sx + blockingShipDoor.nx * swB;
-              const hyD = lastShipGeom.sy + blockingShipDoor.ny * shB;
-              for (let k = 0; k < 6; k++) {
-                const aSp = Math.atan2(-sA, -cA) + (Math.random() - 0.5) * 1.8;
-                spawnParticle(hxD, hyD, Math.cos(aSp) * 85, Math.sin(aSp) * 85, 0.2, 2.0, k % 2 === 0 ? '#ff8b73' : '#f2b45a');
-              }
-              if (blockingShipDoor.hp <= 0 && !blockingShipDoor.broken) {
-                blockingShipDoor.broken = true;
-                blockingShipDoor.open = 1;
-                AudioEngine.playAsteroidCrack();
-                addLog('Security Bot breached a ship door — jammed open!', 'warn');
-              } else {
-                AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
-              }
-            } else {
-              // Muzzle-poke guard: never spawn a bot bolt on the FAR side of a closed ship door!
-              let muzzleDoor = null;
-              for (let rs = 1; rs <= 6; rs++) {
-                const t = rs / 6;
-                const rx = bt.x + (rawMx - bt.x) * t;
-                const ry = bt.y + (rawMy - bt.y) * t;
-                const cd = findClosedDoorAtNorm(rx, ry);
-                if (cd && cd.faction !== 'station') { muzzleDoor = cd; break; }
-              }
-              if (muzzleDoor) {
-                muzzleDoor.hp = Math.max(0, muzzleDoor.hp - 18);
-                const hxM = lastShipGeom.sx + muzzleDoor.nx * swB;
-                const hyM = lastShipGeom.sy + muzzleDoor.ny * shB;
-                for (let k = 0; k < 6; k++) {
-                  const aSp = Math.atan2(-sA, -cA) + (Math.random() - 0.5) * 1.8;
-                  spawnParticle(hxM, hyM, Math.cos(aSp) * 85, Math.sin(aSp) * 85, 0.2, 2.0, k % 2 === 0 ? '#ff8b73' : '#f2b45a');
-                }
-                if (muzzleDoor.hp <= 0 && !muzzleDoor.broken) {
-                  muzzleDoor.broken = true;
-                  muzzleDoor.open = 1;
-                  AudioEngine.playAsteroidCrack();
-                  addLog('Security Bot breached a ship door — jammed open!', 'warn');
-                } else {
-                  AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
-                }
-              } else {
-                const botBolt = {
-                  nx: rawMx,
-                  ny: rawMy,
-                  vx: cA,
-                  vy: sA,
-                  ang: aimAng,
-                  life: 0.9,
-                  maxLife: 0.9,
-                  bot: true
-                };
-                if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
-                state.blasterBolts.push(botBolt);
-                broadcastBlasterBolt(botBolt);
-                AudioEngine.playBlaster();
-              }
-            }
+            // Aim the bolt straight from the muzzle toward the exact door center when breaching
+            const boltAng = shootingDoor
+              ? Math.atan2((blockingShipDoor.ny - rawMy) * shB, (blockingShipDoor.nx - rawMx) * swB)
+              : aimAng;
+            const botBolt = {
+              nx: rawMx,
+              ny: rawMy,
+              vx: Math.cos(boltAng),
+              vy: Math.sin(boltAng),
+              ang: boltAng,
+              life: 0.9,
+              maxLife: 0.9,
+              bot: true
+            };
+            if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+            state.blasterBolts.push(botBolt);
+            broadcastBlasterBolt(botBolt);
+            AudioEngine.playBlaster();
           }
         }
       } else {
