@@ -3,7 +3,7 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isNearOakhavenKiosk, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse, sensorsCanLead, lockAsteroidAtClientPoint } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments, spawnScrapDrop } from './physics.js';
 import { resizeCanvas, render } from './render.js';
@@ -254,7 +254,8 @@ registerNetCallbacks({
       life: Math.min(1.2, Number(b.life) || 1.0),
       maxLife: 1.15,
       remote: true,
-      eva: !!b.eva
+      eva: !!b.eva,
+      bot: !!b.bot
     });
     AudioEngine.playBlaster();
   },
@@ -381,6 +382,24 @@ registerNetCallbacks({
                 }
                 break;
               }
+            }
+          }
+        } else if (payload.kind === 'bot') {
+          const bot = Array.isArray(state.stationBots) ? state.stationBots.find((bt) => bt.id === payload.id) : null;
+          if (bot && !bot.dead) {
+            if (!state.oakhavenHostile) {
+              state.oakhavenHostile = true;
+              addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+              AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+            }
+            bot.hp = Math.max(0, bot.hp - Math.max(0, Math.min(40, Number(payload.dmg) || 16)));
+            bot.hurtFlash = 1.0;
+            if (bot.hp <= 0) {
+              bot.dead = true;
+              state.scrap = (Number(state.scrap) || 0) + 2;
+              AudioEngine.playAsteroidCrack();
+              addLog(`${senderName} destroyed a Station Security Bot (+2 Scrap)!`, 'ok');
+              syncUI();
             }
           }
         } else if (payload.kind === 'sys' && gameSettings.friendlyFire) {
@@ -696,6 +715,8 @@ if (ui.stationToggleBtn) {
     if (!state || state.mode !== 'playing' || (state.crewPath && state.crewPath.length > 0)) return;
     if (state.stationed) {
       setStationed(false);
+    } else if (isNearOakhavenKiosk(state.crew.x, state.crew.y)) {
+      toggleKiosk();
     } else if (getNearbyInteractable(state.crew.x, state.crew.y)) {
       setStationed(true);
     }
@@ -1296,6 +1317,10 @@ window.addEventListener('keydown', (e) => {
       state.crew.state = 'idle';
       state.crew.tx = state.crew.x;
       state.crew.ty = state.crew.y;
+      if (isNearOakhavenKiosk(state.crew.x, state.crew.y)) {
+        toggleKiosk();
+        return;
+      }
       const near = getNearbyInteractable(state.crew.x, state.crew.y);
       if (!near) return; // strictly require standing near an interactable console/object
       state.nearbyPropId = near.id;

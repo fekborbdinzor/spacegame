@@ -1717,8 +1717,58 @@ function update(dt) {
         const prevY = b.ny;
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
+        // Bot security bolt vs local player!
+        if (b.bot && !c.down && (Number(c.respawnTimer) || 0) <= 0) {
+          const dMe = Math.hypot((nx - c.x) * sw, (ny - c.y) * sh);
+          if (dMe <= 14.5) {
+            applyCrewDamage(10, 'blaster', 'Security Bot');
+            hit = true;
+            break;
+          }
+        }
+        // Player blaster vs Oakhaven Station Security Bots!
+        if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && Array.isArray(state.stationBots)) {
+          let hitBot = null;
+          for (let bi = 0; bi < state.stationBots.length; bi++) {
+            const bt = state.stationBots[bi];
+            if (!bt || bt.dead) continue;
+            if (Math.hypot((nx - bt.x) * sw, (ny - bt.y) * sh) <= 15.0) { hitBot = bt; break; }
+          }
+          if (hitBot) {
+            const bDmg = Number(CONFIG.blasterCrewDmg) || 16;
+            if (isGuest()) {
+              sendShipCmd('blaster_hit', { kind: 'bot', id: hitBot.id, dmg: bDmg });
+              AudioEngine.playTone(175, 0.08, 'sawtooth', 0.06, 95);
+            } else {
+              if (!state.oakhavenHostile) {
+                state.oakhavenHostile = true;
+                addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+              }
+              hitBot.hp = Math.max(0, hitBot.hp - bDmg);
+              hitBot.hurtFlash = 1.0;
+              if (hitBot.hp <= 0) {
+                hitBot.dead = true;
+                state.scrap = (Number(state.scrap) || 0) + 2;
+                AudioEngine.playAsteroidCrack();
+                addLog('Station Security Bot destroyed (+2 Scrap)!', 'ok');
+                syncUI();
+              } else {
+                AudioEngine.playTone(175, 0.08, 'sawtooth', 0.06, 95);
+              }
+            }
+            const hxB = lastShipGeom.sx + hitBot.x * sw;
+            const hyB = lastShipGeom.sy + hitBot.y * sh;
+            for (let k = 0; k < 8; k++) {
+              const ang = Math.random() * Math.PI * 2;
+              spawnParticle(hxB, hyB, Math.cos(ang) * 90, Math.sin(ang) * 90, 0.22, 2.2, k % 2 === 0 ? '#7ee8ff' : '#ffb37a');
+            }
+            hit = true;
+            break;
+          }
+        }
         // Blaster PvP vs remote crewmates (when Host's Friendly Fire is ON)
-        if (!b.remote && gameSettings.friendlyFire) {
+        if (!b.remote && !b.bot && gameSettings.friendlyFire) {
           const peers = getRemoteCrewList();
           let hitPeer = null;
           for (let pIdx = 0; pIdx < peers.length; pIdx++) {
@@ -1929,6 +1979,52 @@ function update(dt) {
         b.ny = ny;
       }
       if (hit) state.blasterBolts.splice(i, 1);
+    }
+  }
+
+  // Oakhaven Station Security Bots AI (1 Android per cardinal dock bay!)
+  if (isDockedAtOakhaven() && Array.isArray(state.stationBots)) {
+    const swB = Math.max(1, lastShipGeom.shipW || 780);
+    const shB = Math.max(1, lastShipGeom.shipH || 355);
+    const peersB = getRemoteCrewList();
+    for (let i = 0; i < state.stationBots.length; i++) {
+      const bt = state.stationBots[i];
+      if (!bt || bt.dead) continue;
+      if (bt.hurtFlash > 0) bt.hurtFlash = Math.max(0, bt.hurtFlash - dt * 3.0);
+      // Find closest live crewmate inside Oakhaven Station
+      let target = null;
+      let bestDistT = 6.5;
+      const cand = [{ x: c.x, y: c.y, down: (Number(c.respawnTimer) || 0) > 0 }].concat(peersB);
+      for (const p of cand) {
+        if (!p || p.down || !isCrewInOakhaven(p.x, p.y)) continue;
+        const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
+        if (dT < bestDistT) { bestDistT = dT; target = p; }
+      }
+      if (target) {
+        bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
+        if (state.oakhavenHostile && !isGuest()) {
+          bt.fireCd = (Number(bt.fireCd) || 0) - dt;
+          if (bt.fireCd <= 0) {
+            bt.fireCd = 1.1;
+            const cA = Math.cos(bt.facingRad);
+            const sA = Math.sin(bt.facingRad);
+            const botBolt = {
+              nx: bt.x + (cA * 18) / swB,
+              ny: bt.y + (sA * 18) / shB,
+              vx: cA,
+              vy: sA,
+              ang: bt.facingRad,
+              life: 0.9,
+              maxLife: 0.9,
+              bot: true
+            };
+            if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+            state.blasterBolts.push(botBolt);
+            broadcastBlasterBolt(botBolt);
+            AudioEngine.playBlaster();
+          }
+        }
+      }
     }
   }
 

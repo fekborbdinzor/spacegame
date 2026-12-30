@@ -2269,6 +2269,34 @@ function render() {
   // Draw physical interactive consoles & machinery attached to exact grid tiles
   drawShipProps(sx, sy, shipW, shipH);
 
+  // Draw Oakhaven Station Security Bots (1 Android per port; draws blaster when hostile!)
+  if (oakhavenRects && Array.isArray(state.stationBots)) {
+    const hostileBots = !!state.oakhavenHostile;
+    for (let i = 0; i < state.stationBots.length; i++) {
+      const bt = state.stationBots[i];
+      if (!bt || bt.dead) continue;
+      drawCrewmateSprite({
+        x: bt.x,
+        y: bt.y,
+        facingRad: bt.facingRad,
+        walkCycle: 0,
+        stationed: false,
+        stationPropId: null,
+        crewState: 'idle',
+        raceId: 'android',
+        equippedId: hostileBots ? 'blaster' : null,
+        recoil: 0,
+        flash: 0,
+        hp: bt.hp,
+        maxHp: bt.maxHp,
+        hurtFlash: Number(bt.hurtFlash) || 0,
+        down: false,
+        label: hostileBots ? 'SEC-BOT' : 'UNIT',
+        textCounterRot: shipTextCounterRot
+      }, sx, sy, shipW, shipH);
+    }
+  }
+
   // Draw remote co-op crewmates first, then local crewmate cleanly on top
   drawRemoteCrewmates(sx, sy, shipW, shipH, shipTextCounterRot);
   drawCrewmate(sx, sy, shipW, shipH);
@@ -2286,13 +2314,17 @@ function render() {
       const ty = by - Math.sin(b.ang) * len;
       const alpha = Math.max(0.2, Math.min(1, b.life / 0.2));
       ctx.lineCap = 'round';
-      ctx.strokeStyle = `rgba(88, 192, 174, ${(0.55 * alpha).toFixed(3)})`;
+      ctx.strokeStyle = b.bot
+        ? `rgba(238, 102, 85, ${(0.62 * alpha).toFixed(3)})`
+        : `rgba(88, 192, 174, ${(0.55 * alpha).toFixed(3)})`;
       ctx.lineWidth = 6.2;
       ctx.beginPath();
       ctx.moveTo(tx, ty);
       ctx.lineTo(bx, by);
       ctx.stroke();
-      ctx.strokeStyle = `rgba(210, 255, 248, ${(0.95 * alpha).toFixed(3)})`;
+      ctx.strokeStyle = b.bot
+        ? `rgba(255, 224, 210, ${(0.95 * alpha).toFixed(3)})`
+        : `rgba(210, 255, 248, ${(0.95 * alpha).toFixed(3)})`;
       ctx.lineWidth = 2.4;
       ctx.beginPath();
       ctx.moveTo(tx + Math.cos(b.ang) * 4, ty + Math.sin(b.ang) * 4);
@@ -2573,25 +2605,28 @@ function render() {
     }
     ctx.restore();
   }
-  // Ship velocity vector arrow while flying in Helm view
+  // Detached floating translucent prograde momentum chevron in Helm view (stays true even while ship spins!)
   if (state.stationed && state.stationPropId === 'nav' && !isDockedAtOakhaven() && (Number(state.velocity) || 0) > 0.04) {
     const vAng = Math.atan2(Number(state.vy) || 0, Number(state.vx) || 0);
-    const vLen = Math.min(180, 38 + (Number(state.velocity) || 0) * 80) / Math.max(0.2, Math.min(1, state.zoom));
-    const vxE = fShipCx + Math.cos(vAng) * vLen;
-    const vyE = fShipCy + Math.sin(vAng) * vLen;
+    const orbitR = shipW * 0.72;
+    const ix = fShipCx + Math.cos(vAng) * orbitR;
+    const iy = fShipCy + Math.sin(vAng) * orbitR;
+    const invZ = 1 / Math.max(0.18, Math.min(1, state.zoom));
+    const s = Math.max(8, 11 * invZ);
     ctx.save();
-    ctx.strokeStyle = 'rgba(126, 232, 214, 0.65)';
-    ctx.lineWidth = Math.max(1.8, 2.2 / Math.max(0.25, Math.min(1, state.zoom)));
-    ctx.setLineDash([7, 6]);
+    ctx.translate(ix, iy);
+    ctx.rotate(vAng);
+    ctx.fillStyle = 'rgba(126, 232, 214, 0.48)';
+    ctx.strokeStyle = 'rgba(198, 255, 246, 0.78)';
+    ctx.lineWidth = Math.max(1.4, 1.8 * invZ);
     ctx.beginPath();
-    ctx.moveTo(fShipCx, fShipCy);
-    ctx.lineTo(vxE, vyE);
-    ctx.stroke();
-    ctx.setLineDash([]);
-    ctx.fillStyle = '#7ee8d6';
-    ctx.beginPath();
-    ctx.arc(vxE, vyE, Math.max(3.5, 4.5 / Math.max(0.25, Math.min(1, state.zoom))), 0, Math.PI * 2);
+    ctx.moveTo(s * 1.15, 0);
+    ctx.lineTo(-s * 0.75, -s * 0.72);
+    ctx.lineTo(-s * 0.35, 0);
+    ctx.lineTo(-s * 0.75, s * 0.72);
+    ctx.closePath();
     ctx.fill();
+    ctx.stroke();
     ctx.restore();
   }
 

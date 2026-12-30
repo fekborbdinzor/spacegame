@@ -792,6 +792,26 @@ function updateShipDoors(dt) {
 }
 
 
+function makeInitialStationBots() {
+  const mk = (id, tx, ty) => ({
+    id,
+    x: SHIP_GRID.originX + tx * SHIP_GRID.tileW,
+    y: SHIP_GRID.originY + ty * SHIP_GRID.tileH,
+    facingRad: -Math.PI * 0.5,
+    hp: 45,
+    maxHp: 45,
+    fireCd: 0.8 + Math.random() * 0.6,
+    hurtFlash: 0,
+    dead: false
+  });
+  return [
+    mk('bot_n',  7.4,  7.1),
+    mk('bot_s',  9.6, 31.9),
+    mk('bot_w', -4.0, 18.4),
+    mk('bot_e', 21.0, 20.6)
+  ];
+}
+
 function makeInitialState(keepStats = false) {
   return {
     mode: 'title', // title | playing | paused | jump | victory | gameover
@@ -875,6 +895,7 @@ function makeInitialState(keepStats = false) {
     stationBolts: [],        // world-space hostile Oakhaven defense bolts
     scrap: 0,                // shared salvage Scrap collected from asteroids
     scrapDrops: [],          // world-space floating Scrap chunks [{ wx, wy, vx, vy, amt, life }]
+    stationBots: makeInitialStationBots(), // 4 Android security bots (1 per Oakhaven dock bay!)
     kioskOpen: false,
     airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
     airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize

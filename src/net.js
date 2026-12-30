@@ -645,7 +645,8 @@ export function broadcastBlasterBolt(bolt) {
       vy: bolt.vy,
       ang: bolt.ang,
       life: bolt.life,
-      eva: bolt.eva ? 1 : 0
+      eva: bolt.eva ? 1 : 0,
+      bot: bolt.bot ? 1 : 0
     }
   });
 }
@@ -777,6 +778,7 @@ function buildShipSnapshot() {
     scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
     scd: Array.isArray(state.scrapDrops) ? state.scrapDrops.slice(0, 24).map((s) => [Math.round(s.wx * 100) / 100, Math.round(s.wy * 100) / 100, s.amt || 1]) : [],
     stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
+    bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0]) : [],
     aa: Math.round((Number(state.airlockAtmo) ?? 1) * 100) / 100,
     at: Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1,
     cc: state.cargoCrate ? { i: Math.max(0, Math.floor(state.cargoCrate.injector || 0)), p: Math.max(0, Math.floor(state.cargoCrate.parts || 0)) } : { i: 0, p: 0 },
@@ -871,6 +873,12 @@ function applyShipSnapshot(d) {
   }
   if (Array.isArray(d.stb)) {
     state.stationBolts = d.stb.map((a) => ({ wx: a[0], wy: a[1], vx: 0, vy: 0, ang: a[2] || 0, life: 3 }));
+  }
+  if (Array.isArray(d.bots) && Array.isArray(state.stationBots)) {
+    for (const row of d.bots) {
+      const bt = state.stationBots.find((b) => b.id === row[0]);
+      if (bt) { bt.facingRad = row[1]; bt.hp = row[2]; bt.dead = !!row[3]; }
+    }
   }
   if (Number.isFinite(d.aa)) state.airlockAtmo = d.aa;
   if (Number.isFinite(d.at)) state.airlockTargetAtmo = d.at;
