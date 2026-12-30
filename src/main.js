@@ -1285,8 +1285,11 @@ window.addEventListener('keydown', (e) => {
         addLog('Steering wheel unlocked.', 'cozy');
         syncUI();
       } else if (Math.abs(Number(state.helmSteer) || 0) > 0) {
-        // Lock steering wheel at its EXACT current angle!
+        // Lock steering wheel at its EXACT current angle — clear held A/D so they don't overwrite the lock!
         state.turnLockDir = state.helmSteer > 0 ? 1 : -1;
+        keysHeld.a = false;
+        keysHeld.d = false;
+        state.helmDetentPause = 0;
         addLog(`Steering locked at ${Math.round(Math.abs(Number(state.turnRateDegPerSec) || 0))}°/s ${state.turnLockDir > 0 ? 'STBD' : 'PORT'} (Alt or A/D to unlock).`, 'cozy');
         syncUI();
       }
