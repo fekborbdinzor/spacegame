@@ -2606,7 +2606,7 @@ function render() {
     ctx.restore();
   }
   // Detached floating translucent prograde momentum chevron in Helm view (stays true even while ship spins!)
-  if (state.stationed && state.stationPropId === 'nav' && !isDockedAtOakhaven() && (Number(state.velocity) || 0) > 0.04) {
+  if (state.stationed && state.stationPropId === 'nav' && !isDockedAtOakhaven() && (Number(state.velocity) || 0) > 0.002) {
     const vAng = Math.atan2(Number(state.vy) || 0, Number(state.vx) || 0);
     const orbitR = shipW * 0.72;
     const ix = fShipCx + Math.cos(vAng) * orbitR;
