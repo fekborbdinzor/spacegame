@@ -110,6 +110,7 @@ if (helmWheelArcWrap) {
   };
   helmWheelArcWrap.addEventListener('pointerdown', (e) => {
     helmDragging = true;
+    if (state) { state.helmPointerHeld = true; state.turnLockDir = 0; }
     if (e.cancelable) e.preventDefault();
     try { helmWheelArcWrap.setPointerCapture(e.pointerId); } catch (_) {}
     applyHelmPointer(e);
@@ -121,11 +122,12 @@ if (helmWheelArcWrap) {
   const endHelmDrag = (e) => {
     if (!helmDragging) return;
     helmDragging = false;
+    if (state) state.helmPointerHeld = false;
     try { helmWheelArcWrap.releasePointerCapture(e.pointerId); } catch (_) {}
   };
   helmWheelArcWrap.addEventListener('pointerup', endHelmDrag);
   helmWheelArcWrap.addEventListener('pointercancel', endHelmDrag);
-  helmWheelArcWrap.addEventListener('dblclick', () => setHelmSteer(0, true));
+  helmWheelArcWrap.addEventListener('dblclick', () => { if (state) state.turnLockDir = 0; setHelmSteer(0, true); });
 }
 const navDockBtn = document.getElementById('navDockBtn');
 if (navDockBtn) {

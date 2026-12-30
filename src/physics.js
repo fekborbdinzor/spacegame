@@ -756,8 +756,8 @@ function update(dt) {
       }
     } else {
       state.helmDetentPause = 0;
-      // Auto-return steering lever smoothly to 0° when A/D released (unless locked via Alt+A / Alt+D!)
-      if (!state.turnLockDir && (Number(state.helmSteer) || 0) !== 0) {
+      // Auto-return steering lever smoothly to 0° when A/D & mouse hold released (unless locked via Alt!)
+      if (!state.turnLockDir && !state.helmPointerHeld && (Number(state.helmSteer) || 0) !== 0) {
         const retRate = (Number(CONFIG.helmAutoReturnRatePerSec) || 210) * dt;
         const curPos = Number(state.helmLeverFloat ?? state.helmSteer) || 0;
         const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
