@@ -482,10 +482,10 @@ function repairMostUrgent() {
 function showGameOverModal() {
   showModal(
     'Hull Integrity Lost',
-    'Drifting Quietly',
-    `The Marigold gave out at ${Math.round(state.jump)}% along the route to ${CONFIG.destStation} (${CONFIG.destPlanet}). Ready for another run?`,
+    'Ship Destroyed',
+    'The SS Marigold was destroyed. Ready for another run?',
     'Restart Run',
-    true
+    false
   );
 }
 
