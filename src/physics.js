@@ -2482,18 +2482,18 @@ function update(dt) {
           }
         }
       }
-      // Hostile station security bots ONLY (never starts a fight by touching calm/warned bots!)
-      if (state.oakhavenHostile && Array.isArray(state.stationBots)) {
-        const guestMode = isGuest();
-        let sendGuestTick = false;
-        if (guestMode) {
-          c.acidBotTick = (Number(c.acidBotTick) || 0) + dt;
-          if (c.acidBotTick >= 0.25) {
-            c.acidBotTick = 0;
-            sendGuestTick = true;
-          }
+      // Hostile station security bots, doors & Turret Control Core (never starts a fight on calm/friendly targets!)
+      const guestMode = isGuest();
+      let sendGuestTick = false;
+      if (guestMode) {
+        c.acidBotTick = (Number(c.acidBotTick) || 0) + dt;
+        if (c.acidBotTick >= 0.25) {
+          c.acidBotTick = 0;
+          sendGuestTick = true;
         }
-        const dockedAcid = isDockedAtOakhaven();
+      }
+      const dockedAcid = isDockedAtOakhaven();
+      if (state.oakhavenHostile && Array.isArray(state.stationBots)) {
         for (let bi = 0; bi < state.stationBots.length; bi++) {
           const bt = state.stationBots[bi];
           if (!bt || bt.dead) continue;
@@ -2515,6 +2515,54 @@ function update(dt) {
             if (Math.random() < dt * 10) {
               spawnParticle(lastShipGeom.sx + bt.x * sw, lastShipGeom.sy + bt.y * sh, (Math.random() - 0.5) * 50, -18 - Math.random() * 38, 0.3, 2.4, '#4be3a6');
             }
+          }
+        }
+      }
+      // Doors: hostile station doors OR ship doors (when Friendly Fire is ON)
+      for (let di = 0; di < shipDoors.length; di++) {
+        const d = shipDoors[di];
+        if (!d || d.broken || d.open >= 0.35) continue;
+        const canAcidDoor = d.faction === 'station' ? !!state.oakhavenHostile : !!gameSettings.friendlyFire;
+        if (!canAcidDoor) continue;
+        if (d.faction === 'station' && !dockedAcid) continue;
+        const nearDoor = d.dir === 'v'
+          ? (Math.abs(c.x - d.nx) <= 0.028 && Math.abs(c.y - d.ny) <= SHIP_GRID.tileH * 0.48)
+          : (Math.abs(c.y - d.ny) <= 0.052 && Math.abs(c.x - d.nx) <= SHIP_GRID.tileW * 0.48);
+        if (!nearDoor) continue;
+        if (guestMode) {
+          if (sendGuestTick) sendShipCmd('blaster_hit', { kind: 'door', id: d.id, dmg: acidDps * 0.25 });
+        } else {
+          d.hp = Math.max(0, d.hp - acidDps * dt);
+          if (d.hp <= 0 && !d.broken) {
+            d.broken = true;
+            d.open = 1;
+            AudioEngine.playAsteroidCrack();
+            addLog(`${d.faction === 'station' ? 'Station' : 'Bulkhead'} door melted open by acid!`, 'warn');
+            syncUI();
+          }
+        }
+        if (Math.random() < dt * 10) {
+          spawnParticle(lastShipGeom.sx + d.nx * sw, lastShipGeom.sy + d.ny * sh, (Math.random() - 0.5) * 48, -18 - Math.random() * 34, 0.28, 2.3, '#4be3a6');
+        }
+      }
+      // Oakhaven Core Hub Turret Control Core (hostile only!)
+      if (state.oakhavenHostile && dockedAcid && (Number(state.turretCtrlHp) || 0) > 0 && (Number(state.oakhavenTurretHp) || 0) > 0) {
+        const tcx = SHIP_GRID.originX + 7.1 * SHIP_GRID.tileW;
+        const tcy = SHIP_GRID.originY + 18.1 * SHIP_GRID.tileH;
+        if (Math.hypot((c.x - tcx) * sw, (c.y - tcy) * sh) <= 28) {
+          if (guestMode) {
+            if (sendGuestTick) sendShipCmd('blaster_hit', { kind: 'turret_ctrl', dmg: acidDps * 0.25 });
+          } else {
+            state.turretCtrlHp = Math.max(0, (Number(state.turretCtrlHp) ?? 12) - acidDps * dt);
+            if (state.turretCtrlHp <= 0) {
+              state.oakhavenTurretHp = 0;
+              AudioEngine.playAsteroidCrack();
+              addLog(`${CONFIG.originStation} Turret Control dissolved by acid — dome turret DISABLED!`, 'ok');
+              syncUI();
+            }
+          }
+          if (Math.random() < dt * 12) {
+            spawnParticle(lastShipGeom.sx + tcx * sw, lastShipGeom.sy + tcy * sh, (Math.random() - 0.5) * 52, -20 - Math.random() * 36, 0.3, 2.5, '#4be3a6');
           }
         }
       }
