@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, 
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -757,8 +757,8 @@ function update(dt) {
     }
   }
 
-  // 2D Newtonian velocity, heading & coasting physics (zero drag in space!)
-  if (state.mode === 'playing') {
+  // 2D Newtonian velocity, heading & coasting physics (zero drag in space; locked while docked/undocking/docking!)
+  if (state.mode === 'playing' && !isShipMotionLocked()) {
     // Smooth helm rotation (exact 0°/s while snapped inside center detent)
     const turnRate = Number(state.turnRateDegPerSec) || 0;
     if (turnRate !== 0) {
@@ -1239,12 +1239,69 @@ function update(dt) {
       checkGameOver();
     }
 
-    // True 2D position integration & distance-based progress toward Kestrel Station
-    const speedMult = getEffectiveSpeedMult();
-    if (speedMult > 0) {
-      const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
-      state.shipX = (Number(state.shipX) || 0) + (Number(state.vx) || 0) * unitsPerSec * dt;
-      state.shipY = (Number(state.shipY) || 0) + (Number(state.vy) || 0) * unitsPerSec * dt;
+    // True 2D position integration OR Docking / Undocking state machine
+    const collarRate = 1 / Math.max(0.2, Number(CONFIG.collarAnimSec) || 0.9);
+    if (state.dockPhase === 'docked') {
+      state.shipX = 0;
+      state.shipY = 0;
+      state.vx = 0;
+      state.vy = 0;
+      state.velocity = 0;
+      state.heading = 0;
+      state.throttle = 0;
+      state.throttleFloat = 0;
+      state.helmSteer = 0;
+      state.helmLeverFloat = 0;
+      state.turnRateDegPerSec = 0;
+      state.collarExtend = 1;
+    } else if (state.dockPhase === 'undocking') {
+      state.vx = 0;
+      state.vy = 0;
+      state.velocity = 0;
+      state.throttle = 0;
+      state.helmSteer = 0;
+      state.collarExtend = Math.max(0, (Number(state.collarExtend) ?? 1) - collarRate * dt);
+      if (state.collarExtend <= 0.001) {
+        state.collarExtend = 0;
+        state.dockPhase = 'free';
+        addLog(`Undocked from ${CONFIG.originStation} — helm unlocked!`, 'ok');
+        AudioEngine.playChime([392, 523.25], 0.11, 0.06);
+        syncUI();
+      }
+    } else if (state.dockPhase === 'docking') {
+      // Smooth Docking Autopilot: glide ship to (0,0), heading 0°, then extend collar!
+      const alignAlpha = Math.min(1, dt * 3.8);
+      state.shipX = (Number(state.shipX) || 0) * (1 - alignAlpha);
+      state.shipY = (Number(state.shipY) || 0) * (1 - alignAlpha);
+      const hDiff = shortestAngleDiff(Number(state.heading) || 0, 0);
+      state.heading = (Number(state.heading) || 0) + hDiff * Math.min(1, dt * 4.5);
+      state.vx = 0;
+      state.vy = 0;
+      state.velocity = 0;
+      state.throttle = 0;
+      state.helmSteer = 0;
+      const aligned = Math.hypot(state.shipX, state.shipY) < 0.03 && Math.abs(hDiff) < 0.02;
+      if (aligned) {
+        state.shipX = 0;
+        state.shipY = 0;
+        state.heading = 0;
+        state.collarExtend = Math.min(1, (Number(state.collarExtend) || 0) + collarRate * dt);
+        if (state.collarExtend >= 0.999) {
+          state.collarExtend = 1;
+          state.dockPhase = 'docked';
+          addLog(`Docked at ${CONFIG.originStation} — airlock unsealed.`, 'ok');
+          AudioEngine.playChime([330, 440, 523.25], 0.12, 0.07);
+          syncUI();
+        }
+      }
+    } else {
+      state.collarExtend = 0;
+      const speedMult = getEffectiveSpeedMult();
+      if (speedMult > 0) {
+        const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
+        state.shipX = (Number(state.shipX) || 0) + (Number(state.vx) || 0) * unitsPerSec * dt;
+        state.shipY = (Number(state.shipY) || 0) + (Number(state.vy) || 0) * unitsPerSec * dt;
+      }
     }
     const { dist: distToKestrel } = getDistAndBearingToDest();
     state.jump = Math.max(0, Math.min(100, (1 - distToKestrel / CONFIG.stationTravelSpanRatio) * 100));
@@ -1551,13 +1608,13 @@ function update(dt) {
     addLog('Airlock sealing on departure — returned to Airlock.', 'warn');
   }
 
-  // Smooth On-Deck camera follow when walking down through AIRLOCK into Oakhaven Station
+  // Smooth, zoom-independent On-Deck camera follow (stored in unzoomed world px so zoom stays dead-centered!)
   {
     const W = (viewportWrap && viewportWrap.clientWidth) || 1280;
     const H = (viewportWrap && viewportWrap.clientHeight) || 800;
     let tgtFx = 0;
     let tgtFy = 0;
-    const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode && state.zoom >= 0.4;
+    const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode;
     const headingDownToStation = c.y > SHIP_GRID.originY + 3.35 * SHIP_GRID.tileH && c.x > SHIP_GRID.originX + 7.5 * SHIP_GRID.tileW;
     const insideStation = c.y > SHIP_GRID.originY + 4.0 * SHIP_GRID.tileH;
     if (onDeck && isDockedAtOakhaven() && (insideStation || headingDownToStation)) {
@@ -1565,10 +1622,10 @@ function update(dt) {
       const sh = lastShipGeom.shipH || 355;
       const crewLocalX = lastShipGeom.sx + c.x * sw;
       const crewLocalY = lastShipGeom.sy + c.y * sh;
-      tgtFx = (W / 2 - crewLocalX) * state.zoom;
-      tgtFy = (H / 2 - crewLocalY) * state.zoom;
+      tgtFx = W / 2 - crewLocalX;
+      tgtFy = H / 2 - crewLocalY;
     }
-    const alpha = Math.min(1, dt * 6.5);
+    const alpha = Math.min(1, dt * 8.0);
     state.deckFollowX = (Number(state.deckFollowX) || 0) + (tgtFx - (Number(state.deckFollowX) || 0)) * alpha;
     state.deckFollowY = (Number(state.deckFollowY) || 0) + (tgtFy - (Number(state.deckFollowY) || 0)) * alpha;
     if (Math.abs(state.deckFollowX) < 0.25 && tgtFx === 0) state.deckFollowX = 0;

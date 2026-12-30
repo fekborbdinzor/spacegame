@@ -3,7 +3,7 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
 import { resizeCanvas, render } from './render.js';
@@ -126,6 +126,12 @@ if (helmWheelArcWrap) {
   helmWheelArcWrap.addEventListener('pointerup', endHelmDrag);
   helmWheelArcWrap.addEventListener('pointercancel', endHelmDrag);
   helmWheelArcWrap.addEventListener('dblclick', () => setHelmSteer(0, true));
+}
+const navDockBtn = document.getElementById('navDockBtn');
+if (navDockBtn) {
+  navDockBtn.addEventListener('click', () => {
+    toggleDock();
+  });
 }
 const helmCenterBtn = document.getElementById('helmCenterBtn');
 if (helmCenterBtn) {
@@ -280,6 +286,9 @@ registerNetCallbacks({
         break;
       case 'toggle_overcharge':
         toggleOvercharge(typeof payload.next === 'boolean' ? payload.next : undefined, true);
+        break;
+      case 'toggle_dock':
+        toggleDock(true);
         break;
       case 'adjust_power':
         adjustPower(payload.key, Number(payload.delta) || 0, true);
@@ -1113,6 +1122,10 @@ window.addEventListener('keydown', (e) => {
   }
   if (k === 'f') {
     performCrewMelee();
+    return;
+  }
+  if (k === 'u' && isCrewInNav()) {
+    toggleDock();
     return;
   }
 });

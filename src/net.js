@@ -742,6 +742,8 @@ function buildShipSnapshot() {
     wp: state.waypoint ? { x: Math.round(state.waypoint.x * 100) / 100, y: Math.round(state.waypoint.y * 100) / 100, label: state.waypoint.label, arrived: !!state.waypoint.arrived } : null,
     ff: gameSettings.friendlyFire ? 1 : 0,
     inc: state.incomingAsteroid ? 1 : 0,
+    dp: state.dockPhase || 'docked',
+    ce: Math.round((Number(state.collarExtend) ?? 1) * 100) / 100,
     rd: Number(state.repairsDone) || 0,
     jc: Number(state.jumpsCompleted) || 0,
     sys: systems,
@@ -817,6 +819,8 @@ function applyShipSnapshot(d) {
   }
   state.hull = Number.isFinite(d.hull) ? d.hull : state.hull;
   if (Number.isFinite(d.rd)) state.repairsDone = d.rd;
+  if (d.dp) state.dockPhase = d.dp;
+  if (Number.isFinite(d.ce)) state.collarExtend = d.ce;
   if (Number.isFinite(d.jc)) state.jumpsCompleted = d.jc;
   if (d.inc !== undefined) state.incomingAsteroid = d.inc ? { active: true } : null;
   state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;

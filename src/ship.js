@@ -11,8 +11,70 @@ import { getRemoteCrewList, getStationOccupant, isGuest, sendShipCmd, sendCrewUp
 
 function isDockedAtOakhaven() {
   if (!state) return true;
-  const dist = Math.hypot(Number(state.shipX) || 0, Number(state.shipY) || 0);
-  return dist <= (Number(OAKHAVEN_DOCK_RADIUS_WORLD) || 0.45);
+  if (state.dockPhase) return state.dockPhase === 'docked';
+  return true;
+}
+
+function isShipMotionLocked() {
+  if (!state) return false;
+  return !!state.dockPhase && state.dockPhase !== 'free';
+}
+
+function getOakhavenDockStatus() {
+  const sx = Number(state && state.shipX) || 0;
+  const sy = Number(state && state.shipY) || 0;
+  const dist = Math.hypot(sx, sy);
+  const speed = Math.hypot(Number(state && state.vx) || 0, Number(state && state.vy) || 0);
+  const angErrDeg = Math.abs(shortestAngleDiff(Number(state && state.heading) || 0, 0) * (180 / Math.PI));
+  const maxD = Number(CONFIG.dockMaxDistWorld) || 1.8;
+  const maxS = Number(CONFIG.dockMaxSpeed) || 0.45;
+  const maxA = Number(CONFIG.dockMaxAngleDeg) || 25;
+  const distOk = dist <= maxD;
+  const speedOk = speed <= maxS;
+  const angOk = angErrDeg <= maxA;
+  return { dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, canDock: distOk && speedOk && angOk };
+}
+
+function toggleDock(fromRemote = false) {
+  if (!state || state.mode !== 'playing') return false;
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('toggle_dock', {});
+    AudioEngine.playClick();
+    return true;
+  }
+  if (state.dockPhase === 'docked') {
+    state.dockPhase = 'undocking';
+    state.throttle = 0;
+    state.throttleFloat = 0;
+    state.helmSteer = 0;
+    state.helmLeverFloat = 0;
+    state.turnRateDegPerSec = 0;
+    AudioEngine.playTone(220, 0.16, 'triangle', 0.10, 140);
+    addLog(`Undocking from ${CONFIG.originStation} — retracting collar…`, 'cozy');
+    syncUI();
+    return true;
+  }
+  if (state.dockPhase === 'free') {
+    const st = getOakhavenDockStatus();
+    if (!st.canDock) {
+      AudioEngine.playTone(170, 0.09, 'triangle', 0.09, 130);
+      addLog(`Cannot dock: need dist ≤ ${st.maxD.toFixed(1)}, spd ≤ ${st.maxS.toFixed(2)}, hdg ±${st.maxA}°.`, 'warn');
+      syncUI();
+      return false;
+    }
+    state.dockPhase = 'docking';
+    state.throttle = 0;
+    state.throttleFloat = 0;
+    state.helmSteer = 0;
+    state.helmLeverFloat = 0;
+    state.turnRateDegPerSec = 0;
+    AudioEngine.updateBooster(0, getEffectiveEnginePower(), 0, true);
+    AudioEngine.playTone(300, 0.14, 'sine', 0.09, 440);
+    addLog(`Docking autopilot engaged — aligning with ${CONFIG.originStation}…`, 'ok');
+    syncUI();
+    return true;
+  }
+  return false;
 }
 
 function isCrewInOakhaven(nx, ny) {
@@ -563,6 +625,8 @@ function makeInitialState(keepStats = false) {
     panY: 0,
     deckFollowX: 0,
     deckFollowY: 0,
+    dockPhase: 'docked',     // 'docked' | 'undocking' | 'free' | 'docking'
+    collarExtend: 1.0,       // 0 = retracted into station, 1 = extended & sealed to ship AIRLOCK
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,
@@ -871,6 +935,12 @@ function getDistAndBearingToDest() {
 }
 
 function setHelmSteer(val, playSnap = true, fromRemote = false) {
+  if (isShipMotionLocked()) {
+    state.helmSteer = 0;
+    state.helmLeverFloat = 0;
+    state.turnRateDegPerSec = 0;
+    return;
+  }
   const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
   const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
   const maxTurn = Number(CONFIG.maxTurnDegPerSec) || 38;
@@ -895,6 +965,12 @@ function setHelmSteer(val, playSnap = true, fromRemote = false) {
 }
 
 function setThrottle(val, playSnap = true, fromRemote = false) {
+  if (isShipMotionLocked()) {
+    state.throttle = 0;
+    state.throttleFloat = 0;
+    AudioEngine.updateBooster(0, getEffectiveEnginePower(), 0, state.mode === 'playing');
+    return;
+  }
   const raw = Math.max(-100, Math.min(100, Math.round(Number(val) || 0)));
   const detent = Math.max(0, Number(CONFIG.throttleDetentPct) || 8);
   const wasNonZero = (Number(state.throttle) || 0) !== 0;
@@ -1200,8 +1276,8 @@ function screenToWorld(clientX, clientY) {
   const y = clientY - rect.top;
   const W = rect.width;
   const H = rect.height;
-  const vx = (x - (W / 2 + state.panX + (Number(state.deckFollowX) || 0))) / state.zoom;
-  const vy = (y - (H / 2 + state.panY + (Number(state.deckFollowY) || 0))) / state.zoom;
+  const vx = (x - (W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom)) / state.zoom;
+  const vy = (y - (H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom)) / state.zoom;
   // Inverse-rotate by camera rotation around viewport center
   const camRot = getCameraRotation();
   const cr = Math.cos(-camRot);
@@ -1256,6 +1332,9 @@ setShipDoors(makeShipDoors());
 
 export {
   isDockedAtOakhaven,
+  isShipMotionLocked,
+  getOakhavenDockStatus,
+  toggleDock,
   isCrewInOakhaven,
   makeShipDoors,
   getPropNormRect,

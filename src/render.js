@@ -119,20 +119,58 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
 
   ctx.restore(); // end ringCx/ringCy
 
-  // 2) Tile-exact PURE SQUARE-GRID floor tiles (99 tiles: 3x3 CORE HUB, four 1x3 axial spokes, 2-wide ring tapering cleanly!)
+  // 2) Tile-exact PURE SQUARE-GRID floor tiles (75 tiles: 3x3 CORE HUB, four 1x3 axial spokes, 2x3 cardinal bays, 1-wide arcs!)
+  // Retractable docking collar animates cleanly out of NORTH BAY (r=6) up to ship AIRLOCK (r=4) via state.collarExtend!
+  const cExt = docked ? 1 : Math.max(0, Math.min(1, Number(state && state.collarExtend) || 0));
   for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
     const t = OAKHAVEN_TILES[i];
-    if (t.zone === 'st_collar' && !docked) continue;
+    if (t.zone === 'st_collar') continue; // drawn below as smooth animated collar
     const tx = ox + t.c * tileW;
     const ty = oy + t.r * tileH;
     const isHub = t.zone === 'st_hub';
-    const isSpoke = t.zone.startsWith('st_spoke_') || t.zone === 'st_collar';
+    const isSpoke = t.zone.startsWith('st_spoke_');
     ctx.fillStyle = isHub ? '#1d2634' : isSpoke ? '#202a39' : '#18202c';
     ctx.fillRect(tx, ty, tileW + 0.5, tileH + 0.5);
-    // Crisp square tile seam outline
     ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
     ctx.lineWidth = 1;
     ctx.strokeRect(tx, ty, tileW, tileH);
+  }
+
+  // Animated retractable 1x2 docking collar (slides cleanly out of NORTH BAY up to ship AIRLOCK)
+  if (cExt > 0.02) {
+    const fullH = 2 * tileH;
+    const curH = fullH * cExt;
+    const colX = ox + 8 * tileW;
+    const colBaseY = oy + 6 * tileH;
+    const colTopY = colBaseY - curH;
+    ctx.fillStyle = '#202a39';
+    ctx.fillRect(colX, colTopY, tileW, curH + 0.5);
+    ctx.strokeStyle = 'rgba(218, 170, 96, 0.18)';
+    ctx.lineWidth = 1;
+    if (curH > tileH) {
+      ctx.beginPath();
+      ctx.moveTo(colX, colBaseY - tileH);
+      ctx.lineTo(colX + tileW, colBaseY - tileH);
+      ctx.stroke();
+    }
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    ctx.moveTo(colX, colBaseY);
+    ctx.lineTo(colX, colTopY);
+    ctx.moveTo(colX + tileW, colBaseY);
+    ctx.lineTo(colX + tileW, colTopY);
+    if (cExt < 0.98) {
+      ctx.moveTo(colX, colTopY);
+      ctx.lineTo(colX + tileW, colTopY);
+    }
+    ctx.stroke();
+    // Glowing collar tip lights
+    ctx.fillStyle = cExt >= 0.98 ? pal.good : pal.warn;
+    ctx.globalAlpha = pulse;
+    ctx.fillRect(colX + 5, colTopY + 2, 10, 4);
+    ctx.fillRect(colX + tileW - 15, colTopY + 2, 10, 4);
+    ctx.globalAlpha = 1;
   }
 
   // 3) Crisp warm brass perimeter bulkhead wall on every exposed tile edge (zero diagonal seams, zero curved walls!)
@@ -142,17 +180,14 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
   ctx.beginPath();
   for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
     const t = OAKHAVEN_TILES[i];
-    if (t.zone === 'st_collar' && !docked) continue;
+    if (t.zone === 'st_collar') continue;
     const tx = ox + t.c * tileW;
     const ty = oy + t.r * tileH;
     const has = (dc, dr) => {
-      const k = `${t.c + dc},${t.r + dr}`;
-      if (OAKHAVEN_TILE_SET.has(k)) {
-        if (!docked && (t.c + dc === 8) && (t.r + dr === 4 || t.r + dr === 5)) return false;
-        return true;
-      }
-      if (docked && t.c === 8 && t.r === 4 && dc === 0 && dr === -1) return true; // open collar seam to ship AIRLOCK
-      return false;
+      const nc = t.c + dc;
+      const nr = t.r + dr;
+      if (nc === 8 && (nr === 4 || nr === 5)) return cExt >= 0.98;
+      return OAKHAVEN_TILE_SET.has(`${nc},${nr}`);
     };
     if (!has(0, -1)) { ctx.moveTo(tx, ty); ctx.lineTo(tx + tileW, ty); }
     if (!has(0,  1)) { ctx.moveTo(tx, ty + tileH); ctx.lineTo(tx + tileW, ty + tileH); }
@@ -163,11 +198,11 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
 
   // 4) Subtle room/hub corner labels
   for (const [key, r] of Object.entries(rects)) {
-    if (key === 'st_collar' && !docked) continue;
+    if (key === 'st_collar' && cExt < 0.98) continue;
     if (r.label) drawCornerRoomTag(r, r.label, textCounterRot);
   }
 
-  // 5) Subtle subtle seam outline around the 3x3 CORE HUB
+  // 5) Subtle seam outline around the 3x3 CORE HUB
   const hubRct = rects.st_hub;
   if (hubRct) {
     ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
@@ -175,16 +210,7 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.strokeRect(hubRct.x, hubRct.y, hubRct.w, hubRct.h);
   }
 
-  // 6) Docking collar beacon lights right under ship AIRLOCK
-  const spX = ox + 8 * tileW;
-  const spY = oy + 4 * tileH;
-  ctx.fillStyle = docked ? pal.good : pal.warn;
-  ctx.globalAlpha = pulse;
-  ctx.fillRect(spX + 5, spY + 2, 10, 4);
-  ctx.fillRect(spX + tileW - 15, spY + 2, 10, 4);
-  ctx.globalAlpha = 1;
-
-  // 7) Upright station nameplate below the southern outer ring
+  // 6) Upright station nameplate below the southern outer ring
   ctx.save();
   ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
   drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 22, textCounterRot, {
@@ -218,7 +244,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       }
       const gapW = Math.max(5.5, right.x - (left.x + left.w) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorH = Math.min(tilePx * 0.64, Math.min(left.h, right.h) * 0.44);
+      const doorH = tilePx * 0.64; // standardized across ALL ship & station doors!
       const leafH = d.broken ? 2.5 : (doorH * 0.5) * (1 - d.open * 0.88);
       const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
       const isDamaged = !d.broken && doorHpFrac < 0.995;
@@ -275,7 +301,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       }
       const gapH = Math.max(5.5, bot.y - (top.y + top.h) + 5.5);
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorW = Math.min(tilePx * 0.64, Math.min(top.w, bot.w) * 0.44);
+      const doorW = tilePx * 0.64; // standardized across ALL ship & station doors!
       const leafW = d.broken ? 2.5 : (doorW * 0.5) * (1 - d.open * 0.88);
       const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
       const isDamaged = !d.broken && doorHpFrac < 0.995;
@@ -737,7 +763,7 @@ function drawWorldStations(sx, sy, shipW, shipH) {
   const oakOffY = (0 - state.shipY) * shipW;
   const palSt = getStatusPalette();
   if ((!isDockedAtOakhaven() || getExteriorBlend() > 0.45) && Math.hypot(oakOffX, oakOffY) < shipW * 18) {
-    drawOakhavenStation(sx + oakOffX, sy + oakOffY, shipW, shipH, isDockedAtOakhaven(), -getCameraRotation());
+    drawOakhavenStation(sx + oakOffX, sy + oakOffY, shipW, shipH, isDockedAtOakhaven() && (Number(state.collarExtend) || 0) >= 0.98, -getCameraRotation());
   }
 
   // Arrival: Kestrel Station anchored at world (span, 0)
@@ -1616,11 +1642,11 @@ function render() {
   // Living parallax voyage landmarks (departure Bramble/Oakhaven & destination Halcyon/Kestrel)
   drawVoyageLandmarks(W, H, camRot);
 
-  // Zoom, pan, On-Deck Oakhaven camera follow & camera-rotation transform
+  // Zoom, pan, zoom-independent On-Deck Oakhaven camera follow & camera-rotation transform
   ctx.save();
   ctx.translate(
-    W / 2 + state.panX + (Number(state.deckFollowX) || 0),
-    H / 2 + state.panY + (Number(state.deckFollowY) || 0)
+    W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom,
+    H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom
   );
   ctx.scale(state.zoom, state.zoom);
   if (camRot !== 0) ctx.rotate(camRot);

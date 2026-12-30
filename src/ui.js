@@ -3,7 +3,7 @@ import { CONFIG, BASE_POWER_BUDGET, sysKeys, ROOM_STAND_NORM, RACES, ZOOM_MIN, Z
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setParticles, setAsteroids, setShockwaves, setFireballs, setDebris, setShipDoors, weaponKeys, gameSettings, getStatusPalette } from './state.js';
-import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, makeShipDoors, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
+import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterActiveOnDeck, getOakhavenDockStatus, makeShipDoors, buildCrewDoorwayPath, makeInitialState, getPowerBudget, getUsedPower, sensorsOnline, getEffectiveShieldPower, getEffectiveSpeedMult, getEngineThrottleDecayMult, setStationed, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, shortestAngleDiff, formatBiasDeg, getActiveBiasPreset, clearAlertState, isExteriorView } from './ship.js';
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
@@ -890,6 +890,54 @@ function syncUI() {
   if (helmCenterBtnEl) helmCenterBtnEl.classList.toggle('active', hSteer === 0);
   const navBrakeBtnEl = document.getElementById('navBrakeBtn');
   if (navBrakeBtnEl) navBrakeBtnEl.classList.toggle('active', isBrakeActive());
+
+  const navDockBtnEl = document.getElementById('navDockBtn');
+  const navDockPillEl = document.getElementById('navDockPill');
+  if (navDockBtnEl || navDockPillEl) {
+    const dp = state.dockPhase || 'docked';
+    const ds = getOakhavenDockStatus();
+    if (navDockBtnEl) {
+      navDockBtnEl.classList.remove('docked', 'ready');
+      if (dp === 'docked') {
+        navDockBtnEl.textContent = '⚓ Undock';
+        navDockBtnEl.classList.add('docked');
+        navDockBtnEl.disabled = false;
+        navDockBtnEl.title = 'Retract docking collar and unlock Helm (U)';
+      } else if (dp === 'undocking') {
+        navDockBtnEl.textContent = 'Retracting…';
+        navDockBtnEl.disabled = true;
+      } else if (dp === 'docking') {
+        navDockBtnEl.textContent = 'Docking…';
+        navDockBtnEl.disabled = true;
+      } else {
+        navDockBtnEl.textContent = '⚓ Dock';
+        navDockBtnEl.disabled = !ds.canDock;
+        if (ds.canDock) navDockBtnEl.classList.add('ready');
+        navDockBtnEl.title = ds.canDock
+          ? 'Engage Docking Autopilot with Oakhaven Station (U)'
+          : `Need dist ≤ ${ds.maxD.toFixed(1)} (${ds.dist.toFixed(1)}), spd ≤ ${ds.maxS.toFixed(2)} (${ds.speed.toFixed(2)}), hdg ±${ds.maxA}° (${ds.angErrDeg.toFixed(0)}°)`;
+      }
+    }
+    if (navDockPillEl) {
+      const palD = getStatusPalette();
+      if (dp === 'docked') {
+        navDockPillEl.textContent = 'DOCKED';
+        navDockPillEl.style.color = palD.warn;
+      } else if (dp === 'undocking') {
+        navDockPillEl.textContent = 'UNDOCKING';
+        navDockPillEl.style.color = palD.warn;
+      } else if (dp === 'docking') {
+        navDockPillEl.textContent = 'AUTOPILOT';
+        navDockPillEl.style.color = palD.good;
+      } else if (ds.canDock) {
+        navDockPillEl.textContent = 'DOCK READY';
+        navDockPillEl.style.color = palD.good;
+      } else {
+        navDockPillEl.textContent = ds.dist <= ds.maxD ? 'ALIGN/SLOW' : 'IN FLIGHT';
+        navDockPillEl.style.color = '';
+      }
+    }
+  }
 
   // Populate focused Shields, Engines, Sensors context consoles
   for (const sk of ['shields', 'engines', 'sensors']) {

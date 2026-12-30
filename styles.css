@@ -3871,6 +3871,36 @@ body.colorblind .setting-toggle.active {
   background: #f2b45a;
 }
 
+.nav-dock-btn {
+  padding: 5px 10px;
+  border-radius: 7px;
+  border: 1.5px solid rgba(96, 108, 134, 0.7);
+  background: rgba(24, 30, 44, 0.92);
+  color: var(--text-muted);
+  font-size: 11px;
+  font-weight: 700;
+  cursor: pointer;
+  white-space: nowrap;
+  transition: border-color 0.14s ease, background 0.14s ease, color 0.14s ease;
+}
+
+.nav-dock-btn.docked {
+  border-color: var(--accent-amber);
+  background: rgba(56, 43, 24, 0.9);
+  color: #ffe2a3;
+}
+
+.nav-dock-btn.ready {
+  border-color: var(--accent-teal);
+  background: rgba(24, 68, 64, 0.92);
+  color: #c8f9f0;
+}
+
+.nav-dock-btn:disabled {
+  opacity: 0.52;
+  cursor: not-allowed;
+}
+
 .coop-error {
   font-size: 10.5px;
   color: #ff9c87;
