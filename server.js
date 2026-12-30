@@ -14,6 +14,10 @@ const HOST = process.env.HOST || '0.0.0.0';
 const AUTO_EXIT = process.argv.includes('--auto-exit');
 const ROOT = path.dirname(fileURLToPath(import.meta.url));
 const MAX_ROOM_SIZE = 8;
+const MAX_ROOMS = 64;
+const MAX_WS_PER_IP = 6;
+const HTTP_RATE_LIMIT = 120;      // requests per IP per 60s (1 page load ≈ 14 reqs)
+const HTTP_RATE_WINDOW_MS = 60_000;
 const MAX_FRAME_BYTES = 256 * 1024;
 const WS_GUID = '258EAFA5-E914-47DA-95CA-C5AB0DC85B11';
 const ROOM_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
@@ -35,6 +39,33 @@ const MIME_TYPES = {
 };
 const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg']);
 const gzipCache = new Map(); // fullPath -> { mtimeMs, gz }
+const ipHits = new Map();    // ip -> { count, resetAt }
+const wsPerIp = new Map();   // ip -> active socket count
+
+function getClientIp(req) {
+  const xf = String(req.headers['x-forwarded-for'] || '').split(',')[0].trim();
+  return xf || req.socket.remoteAddress || 'unknown';
+}
+
+function checkHttpRateLimit(ip) {
+  const now = Date.now();
+  let b = ipHits.get(ip);
+  if (!b || now >= b.resetAt) {
+    b = { count: 1, resetAt: now + HTTP_RATE_WINDOW_MS };
+    ipHits.set(ip, b);
+    return true;
+  }
+  b.count += 1;
+  return b.count <= HTTP_RATE_LIMIT;
+}
+
+const cleanupRateTimer = setInterval(() => {
+  const now = Date.now();
+  for (const [ip, b] of ipHits) {
+    if (now >= b.resetAt) ipHits.delete(ip);
+  }
+}, 120_000);
+cleanupRateTimer.unref();
 
 /* ---------- MINIMAL RFC 6455 WEBSOCKET HELPERS ---------- */
 function encodeWsFrame(opcode, payloadBuf) {
@@ -155,6 +186,11 @@ function closeClient(client) {
   client.closed = true;
   leaveCurrentRoom(client, 'disconnect');
   clients.delete(client);
+  if (client.ip) {
+    const n = (wsPerIp.get(client.ip) || 1) - 1;
+    if (n <= 0) wsPerIp.delete(client.ip);
+    else wsPerIp.set(client.ip, n);
+  }
   try { client.socket.destroy(); } catch {}
   scheduleAutoExitIfIdle();
 }
@@ -171,6 +207,10 @@ function handleClientMessage(client, msg) {
   if (type === 'create_room') {
     if (Number(msg.version) !== PROTOCOL_VERSION) {
       sendWsJson(client, { type: 'error_msg', message: 'New update live — please refresh the page to host!' });
+      return;
+    }
+    if (rooms.size >= MAX_ROOMS) {
+      sendWsJson(client, { type: 'error_msg', message: 'Server room limit reached — try again shortly.' });
       return;
     }
     leaveCurrentRoom(client, 'switched');
@@ -213,6 +253,10 @@ function handleClientMessage(client, msg) {
     }
     if (room.clients.size >= MAX_ROOM_SIZE && client.room !== room) {
       sendWsJson(client, { type: 'error_msg', message: `Room "${code}" is full (${MAX_ROOM_SIZE} max).` });
+      return;
+    }
+    if (rooms.size >= MAX_ROOMS) {
+      sendWsJson(client, { type: 'error_msg', message: 'Server room limit reached — try again shortly.' });
       return;
     }
     leaveCurrentRoom(client, 'switched');
@@ -397,6 +441,12 @@ function scheduleAutoExitIfIdle() {
 
 /* ---------- HTTP STATIC SERVER ---------- */
 const server = http.createServer((req, res) => {
+  const ip = getClientIp(req);
+  if (!checkHttpRateLimit(ip)) {
+    res.writeHead(429, { 'Content-Type': 'text/plain; charset=utf-8', 'Retry-After': '30' });
+    res.end('Too many requests');
+    return;
+  }
   const reqPath = (req.url || '/').split('?')[0];
   let decoded;
   try {
@@ -479,6 +529,14 @@ server.on('upgrade', (req, socket) => {
     socket.destroy();
     return;
   }
+  const ip = getClientIp(req);
+  const curWs = wsPerIp.get(ip) || 0;
+  if (curWs >= MAX_WS_PER_IP) {
+    socket.write('HTTP/1.1 429 Too Many Requests\r\nConnection: close\r\n\r\n');
+    socket.destroy();
+    return;
+  }
+  wsPerIp.set(ip, curWs + 1);
 
   const accept = crypto.createHash('sha1').update(String(key) + WS_GUID).digest('base64');
   socket.write(
@@ -492,6 +550,7 @@ server.on('upgrade', (req, socket) => {
 
   const client = {
     id: crypto.randomBytes(4).toString('hex'),
+    ip,
     name: 'Crew',
     race: 'human',
     room: null,
