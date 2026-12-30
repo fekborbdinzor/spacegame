@@ -4529,11 +4529,15 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     const showDrawAnim = rawDraw < 0.999;
     ctx.save();
     if (showDrawAnim) {
-      // Smooth quick-draw sweep from holstered hip/side forward into firing stance!
-      ctx.translate(6.2, 8.9);
-      ctx.rotate((1 - eDraw) * 1.18);
-      ctx.translate(-6.2 - (1 - eDraw) * 5.2, -8.9);
-      ctx.globalAlpha = Math.max(0.25, eDraw);
+      // Cross-draw sweep: reaches across to left chest/coat holster (-Y), then pulls cleanly out forward (+X, +Y)!
+      const inv = 1 - eDraw;
+      const sxCross = inv * -6.4;
+      const syCross = inv * -12.6;
+      const rotCross = inv * -1.02;
+      ctx.translate(8.4 + sxCross, 8.9 + syCross);
+      ctx.rotate(rotCross);
+      ctx.translate(-8.4, -8.9);
+      ctx.globalAlpha = Math.max(0.32, Math.min(1, 0.25 + eDraw * 0.95));
     }
     ctx.fillStyle = '#d49b54';
     ctx.strokeStyle = outline;

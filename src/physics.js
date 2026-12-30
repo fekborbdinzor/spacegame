@@ -1667,7 +1667,7 @@ function update(dt) {
   if (blasterEqNow && !state.wasBlasterEquipped) {
     state.blasterDrawTimer = blasterDrawDur;
     state.blasterDrawProg = 0;
-    AudioEngine.playTone(320, 0.045, 'triangle', 0.038, 490);
+    AudioEngine.playBlasterDraw(0.095);
   }
   state.wasBlasterEquipped = blasterEqNow;
   if (blasterEqNow) {
@@ -2099,10 +2099,26 @@ function update(dt) {
       const botOnStation = isCrewInOakhaven(bt.x, bt.y);
       if (botOnStation && !dockedBots) continue; // stays hidden inside closed station when undocked
       if (bt.hurtFlash > 0) bt.hurtFlash = Math.max(0, bt.hurtFlash - dt * 3.0);
-      // Track nearby crew who have a blaster drawn (mirror their draw right on the ship or station!)
+      // Track nearby crew who have a blaster drawn AND are actually in the bot's line of sight (not through walls!)
       let armedWatchTarget = null;
       let armedBestDist = 5.5;
       if (!hostileAll) {
+        const botCanSee = (fx, fy, txEnd, tyEnd) => {
+          const distPxR = Math.hypot((txEnd - fx) * swB, (tyEnd - fy) * shB);
+          const stepsR = Math.max(8, Math.ceil(distPxR / 6));
+          let lx = fx;
+          let ly = fy;
+          for (let rs = 1; rs <= stepsR; rs++) {
+            const f = rs / stepsR;
+            const tx = fx + (txEnd - fx) * f;
+            const ty = fy + (tyEnd - fy) * f;
+            if (findClosedDoorAtNorm(tx, ty)) return false;
+            if (checkBoltStepObstacle(lx, ly, tx, ty).hit) return false;
+            lx = tx;
+            ly = ty;
+          }
+          return true;
+        };
         const candDraw = [{ x: c.x, y: c.y, eva: !!c.eva, down: (Number(c.respawnTimer) || 0) > 0, armed: localBlasterDrawn }]
           .concat(peersB.map((p) => ({
             x: p.x, y: p.y, eva: !!p.eva, down: !!p.down,
@@ -2112,7 +2128,7 @@ function update(dt) {
           if (!p || p.down || p.eva || !p.armed) continue;
           if (!dockedBots && isCrewInOakhaven(p.x, p.y)) continue;
           const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
-          if (dT < armedBestDist) { armedBestDist = dT; armedWatchTarget = p; }
+          if (dT < armedBestDist && botCanSee(bt.x, bt.y, p.x, p.y)) { armedBestDist = dT; armedWatchTarget = p; }
         }
       }
       bt.alert = hostileAll || warnedAll || !!armedWatchTarget;
@@ -2126,7 +2142,7 @@ function update(dt) {
           bt.drawDelay = Math.max(0, bt.drawDelay - dt);
         } else {
           if ((Number(bt.drawProg) || 0) < 0.02) {
-            AudioEngine.playTone(285, 0.04, 'triangle', 0.028, 430);
+            AudioEngine.playBlasterDraw(0.06);
           }
           bt.drawProg = Math.min(1, (Number(bt.drawProg) || 0) + dt / 0.26);
         }

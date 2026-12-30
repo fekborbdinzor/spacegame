@@ -198,6 +198,40 @@ const AudioEngine = {
     setTimeout(() => this.playTone(420, 0.14, 'sawtooth', 0.07, 360), 140);
   },
 
+  // Subtle cloth rustle + holster slide when drawing a sidearm (no bloopy oscillator tone!)
+  playBlasterDraw(vol = 0.09) {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.16;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    // Soft smoothed noise (feels like fabric/leather rubbing instead of static hiss)
+    let prev = 0;
+    for (let i = 0; i < len; i++) {
+      const t = i / len;
+      const env = Math.sin(t * Math.PI) * (0.7 + 0.3 * (1 - t));
+      const raw = Math.random() * 2 - 1;
+      prev = prev * 0.55 + raw * 0.45;
+      data[i] = prev * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(620, now);
+    bp.frequency.exponentialRampToValueAtTime(1650, now + dur * 0.85);
+    bp.Q.setValueAtTime(1.3, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(bp);
+    bp.connect(g);
+    g.connect(this.master);
+    src.start(now);
+    src.stop(now + dur);
+  },
+
   // Snappy sci-fi sidearm pew for the player Pulse Blaster
   playBlaster() {
     if (!this.ctx || !this.enabled) return;
