@@ -402,8 +402,8 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
     // Heavy armored rotating hub dome defense cannon (detailed octagonal turret ring + alternating twin barrels!)
-    const tRecL = Math.max(0, Number(state && state.oakhavenTurretRecoilL) || 0) * tileW * 0.34;
-    const tRecR = Math.max(0, Number(state && state.oakhavenTurretRecoilR) || 0) * tileW * 0.34;
+    const tRecL = Math.max(0, Number(state && state.oakhavenTurretRecoilL) || 0) * tileW * 0.20;
+    const tRecR = Math.max(0, Number(state && state.oakhavenTurretRecoilR) || 0) * tileW * 0.20;
     const tFlL = Math.max(0, Number(state && state.oakhavenTurretFlashL) || 0);
     const tFlR = Math.max(0, Number(state && state.oakhavenTurretFlashR) || 0);
     ctx.save();
@@ -456,9 +456,9 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       // Brass muzzle brake collar
       ctx.fillStyle = tDead ? '#4f3333' : '#d49b54';
       ctx.fillRect(bx0 + bLen - tileW * 0.16, byOff - 1.5, tileW * 0.16, bH + 3);
-      // Forward-flaring muzzle flash blast starting cleanly at the barrel tip (never overlaps back over barrel!)
+      // Forward-flaring muzzle flash anchored at the un-recoiled muzzle tip (barrel kicks back behind the flash!)
       if (!tDead && tFl > 0.05) {
-        const mxF = bx0 + bLen + 1;
+        const mxF = tileW * 0.22 + bLen + 2;
         const myF = byOff + bH * 0.5;
         const fLen = tileW * (0.55 + tFl * 0.65);
         const fW = tileW * (0.20 + tFl * 0.16);
@@ -1634,8 +1634,8 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     const tx = sx + shipW * TURRET_PIVOT_FRAC_X;
     const ty = sy + shipH * TURRET_PIVOT_FRAC_Y;
     const tAng = Number(state.turretAngleRad) || 0;
-    const recoilPxL = (Number(state.turretRecoilL) || 0) * (shipH * 0.032);
-    const recoilPxR = (Number(state.turretRecoilR) || 0) * (shipH * 0.032);
+    const recoilPxL = (Number(state.turretRecoilL) || 0) * (shipH * 0.018);
+    const recoilPxR = (Number(state.turretRecoilR) || 0) * (shipH * 0.018);
     const wSys = state.systems.weapons;
     const wOnline = wSys && wSys.power > 0 && !wSys.fault && !state.weaponsOverheated;
     ctx.save();
@@ -1652,14 +1652,14 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     ctx.strokeStyle = state.weaponsOverheated ? '#ff6b57' : (wOnline ? '#ffae7a' : '#6c768a');
     ctx.lineWidth = 1.6;
     const bOff = shipH * TURRET_BARREL_OFF_H;
-    const bStartL = shipH * TURRET_BARREL_START_H - recoilPxL * 0.6;
-    const bLenL = shipH * TURRET_BARREL_LEN_H - recoilPxL;
-    const bStartR = shipH * TURRET_BARREL_START_H - recoilPxR * 0.6;
-    const bLenR = shipH * TURRET_BARREL_LEN_H - recoilPxR;
-    ctx.fillRect(bStartL, -bOff - 2.4, bLenL, 4.8);
-    ctx.strokeRect(bStartL, -bOff - 2.4, bLenL, 4.8);
-    ctx.fillRect(bStartR, bOff - 2.4, bLenR, 4.8);
-    ctx.strokeRect(bStartR, bOff - 2.4, bLenR, 4.8);
+    const bBaseStart = shipH * TURRET_BARREL_START_H;
+    const bLen = shipH * TURRET_BARREL_LEN_H;
+    const bStartL = bBaseStart - recoilPxL;
+    const bStartR = bBaseStart - recoilPxR;
+    ctx.fillRect(bStartL, -bOff - 2.4, bLen, 4.8);
+    ctx.strokeRect(bStartL, -bOff - 2.4, bLen, 4.8);
+    ctx.fillRect(bStartR, bOff - 2.4, bLen, 4.8);
+    ctx.strokeRect(bStartR, bOff - 2.4, bLen, 4.8);
     ctx.beginPath();
     ctx.arc(0, 0, shipH * 0.052, 0, Math.PI * 2);
     ctx.fill();
@@ -1681,8 +1681,10 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
       ctx.closePath();
       ctx.fill();
     };
-    if (mfL > 0.04) drawShipMuzzleFlash(bStartL + bLenL, -bOff, mfL);
-    if (mfR > 0.04) drawShipMuzzleFlash(bStartR + bLenR,  bOff, mfR);
+    // Anchor flashes right at the true un-recoiled muzzle tip so they stay clearly out front while barrels kick back!
+    const muzzleXBase = bBaseStart + bLen + 2;
+    if (mfL > 0.04) drawShipMuzzleFlash(muzzleXBase, -bOff, mfL);
+    if (mfR > 0.04) drawShipMuzzleFlash(muzzleXBase,  bOff, mfR);
     ctx.restore();
   }
 
