@@ -1272,7 +1272,29 @@ window.addEventListener('keyup', (e) => {
 });
 
 window.addEventListener('keydown', (e) => {
-  if (e.ctrlKey || e.metaKey || e.altKey) return;
+  if (e.ctrlKey || e.metaKey) return;
+  const kRaw = e.key.toLowerCase();
+  if (kRaw === 'alt' && state && state.mode === 'playing') {
+    e.preventDefault(); // Prevent Windows browser menu bar from stealing focus on Alt!
+    return;
+  }
+  if (e.altKey) {
+    if (isCrewInNav() && (kRaw === 'a' || kRaw === 'd')) {
+      e.preventDefault();
+      if (!e.repeat) {
+        const lockDir = kRaw === 'd' ? 1 : -1;
+        state.turnLockDir = state.turnLockDir === lockDir ? 0 : lockDir;
+        if (state.turnLockDir !== 0) {
+          setHelmSteer(state.turnLockDir * 100, true);
+          addLog(`Helm turn locked ${state.turnLockDir > 0 ? 'STARBOARD' : 'PORT'} (C or A/D to unlock).`, 'cozy');
+        } else {
+          setHelmSteer(0, true);
+        }
+        syncUI();
+      }
+    }
+    return;
+  }
   const ae = document.activeElement;
   if (ae && (ae.isContentEditable || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'range' && ae.type !== 'button'))) {
     return;
