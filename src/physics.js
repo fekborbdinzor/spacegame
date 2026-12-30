@@ -2462,20 +2462,59 @@ function update(dt) {
       syncUI();
     }
   }
-  if ((Number(c.respawnTimer) || 0) <= 0 && gameSettings.friendlyFire) {
+  if ((Number(c.respawnTimer) || 0) <= 0) {
     const myRace = getCrewRace(c.race);
     const acidDps = Number(myRace.contactDamagePerSec) || 0;
     if (acidDps > 0) {
       const sw = Math.max(1, lastShipGeom.shipW || 780);
       const sh = Math.max(1, lastShipGeom.shipH || 355);
-      const peers = getRemoteCrewList();
-      for (let i = 0; i < peers.length; i++) {
-        const p = peers[i];
-        if (!p || p.down) continue;
-        if (Math.hypot((c.x - p.x) * sw, (c.y - p.y) * sh) <= 22) {
-          sendCrewDamage(p.id, acidDps * dt, 'acid');
-          if (Math.random() < dt * 8) {
-            spawnParticle(lastShipGeom.sx + p.x * sw, lastShipGeom.sy + p.y * sh, (Math.random() - 0.5) * 45, -20 - Math.random() * 35, 0.28, 2.3, '#4be3a6');
+      // Co-op PvP crewmates (only when Friendly Fire is ON)
+      if (gameSettings.friendlyFire) {
+        const peers = getRemoteCrewList();
+        for (let i = 0; i < peers.length; i++) {
+          const p = peers[i];
+          if (!p || p.down) continue;
+          if (Math.hypot((c.x - p.x) * sw, (c.y - p.y) * sh) <= 22) {
+            sendCrewDamage(p.id, acidDps * dt, 'acid');
+            if (Math.random() < dt * 8) {
+              spawnParticle(lastShipGeom.sx + p.x * sw, lastShipGeom.sy + p.y * sh, (Math.random() - 0.5) * 45, -20 - Math.random() * 35, 0.28, 2.3, '#4be3a6');
+            }
+          }
+        }
+      }
+      // Hostile station security bots ONLY (never starts a fight by touching calm/warned bots!)
+      if (state.oakhavenHostile && Array.isArray(state.stationBots)) {
+        const guestMode = isGuest();
+        let sendGuestTick = false;
+        if (guestMode) {
+          c.acidBotTick = (Number(c.acidBotTick) || 0) + dt;
+          if (c.acidBotTick >= 0.25) {
+            c.acidBotTick = 0;
+            sendGuestTick = true;
+          }
+        }
+        const dockedAcid = isDockedAtOakhaven();
+        for (let bi = 0; bi < state.stationBots.length; bi++) {
+          const bt = state.stationBots[bi];
+          if (!bt || bt.dead) continue;
+          if (!dockedAcid && isCrewInOakhaven(bt.x, bt.y)) continue;
+          if (Math.hypot((c.x - bt.x) * sw, (c.y - bt.y) * sh) <= 22) {
+            if (guestMode) {
+              if (sendGuestTick) sendShipCmd('blaster_hit', { kind: 'bot', id: bt.id, dmg: acidDps * 0.25 });
+            } else {
+              bt.hp = Math.max(0, bt.hp - acidDps * dt);
+              bt.hurtFlash = Math.min(1, Math.max(Number(bt.hurtFlash) || 0, 0.55));
+              if (bt.hp <= 0) {
+                bt.dead = true;
+                state.scrap = (Number(state.scrap) || 0) + 2;
+                AudioEngine.playAsteroidCrack();
+                addLog('Security Bot dissolved by acid contact (+2 Scrap)!', 'ok');
+                syncUI();
+              }
+            }
+            if (Math.random() < dt * 10) {
+              spawnParticle(lastShipGeom.sx + bt.x * sw, lastShipGeom.sy + bt.y * sh, (Math.random() - 0.5) * 50, -18 - Math.random() * 38, 0.3, 2.4, '#4be3a6');
+            }
           }
         }
       }

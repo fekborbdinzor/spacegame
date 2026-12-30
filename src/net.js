@@ -13,8 +13,8 @@ const STORAGE_CONN_MODE_KEY = 'ss_marigold_conn_mode';
 const STORAGE_CUSTOM_URL_KEY = 'ss_marigold_custom_url';
 
 const RACE_NAMES = {
-  human:   ['John', 'Dingo', 'Maya', 'Hank', 'Sora', 'Cole', 'Nora', 'Bram', 'Tess', 'Jude', 'Rory', 'Vance', 'Cleo', 'Otto', 'Milo', 'Wren'],
-  android: ['Unit-7', 'Vex', 'Patch', 'Bleep', 'Gears', 'Kilo', 'Servo', 'Chip', 'Null', 'Zed-4', 'Bolt', 'Turing', 'Ping', 'Rivet', 'Echo', 'Byte'],
+  human:   ['John', 'Dingo', 'Maya', 'Hank', 'Cole', 'Nora', 'Braum', 'Tess', 'Jude', 'Rory', 'Victor', 'Cleo', 'Otto', 'Milo', 'Wren'],
+  android: ['Unit-7', 'Patch', 'Gears', 'Kilo', 'Servo', 'Chip', 'Null', 'Zed-4', 'Bolt', 'Turing', 'Ping', 'Rivet', 'Echo', 'Byte', 'Klank'],
   ooze:    ['Gloop', 'Splat', 'Bloop', 'Slurp', 'Jello', 'Puddle', 'Mochi', 'Plop', 'Squish', 'Goob', 'Blob', 'Gelly', 'Dew', 'Noodle', 'Oozie', 'Fizz'],
   basalt:  ['Crag', 'Flint', 'Rubble', 'Cinder', 'Basalt', 'Pebble', 'Grit', 'Gravel', 'Slag', 'Quarry', 'Cobble', 'Magma', 'Shale', 'Ash', 'Brim', 'Boulder'],
   chitin:  ['Chitter', 'Scuttle', 'Click', 'Skitter', 'Mantis', 'Twig', 'Bramble', 'Snap', 'Clack', 'Pip', 'Scarab', 'Rustle', 'Tick', 'Locust', 'Cricket', 'Thorn']
