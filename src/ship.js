@@ -365,7 +365,7 @@ function syncCrewRaceHp(raceId) {
 function applyCrewDamage(rawAmount, kind = 'blaster', sourceName = '') {
   if (!state || !state.crew || state.mode !== 'playing') return 0;
   const c = state.crew;
-  if ((Number(c.respawnTimer) || 0) > 0) return 0;
+  if ((Number(c.respawnTimer) || 0) > 0 || (Number(c.respawnGrace) || 0) > 0) return 0;
   const race = getCrewRace(c.race);
   let mult = 1.0;
   if (kind === 'blaster') mult = Number(race.blasterDmgMult) || 1.0;
@@ -865,6 +865,7 @@ function makeInitialState(keepStats = false) {
       hp: getCrewMaxHp((gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'),
       maxHp: getCrewMaxHp((gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human'),
       respawnTimer: 0,
+      respawnGrace: 0,
       hurtFlash: 0,
       meleeCooldown: 0,
       acidLogCd: 0,

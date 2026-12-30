@@ -3295,6 +3295,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
       hurtFlash: Number(p.hurtFlash) || 0,
       down: !!p.down,
       eva: !!p.eva,
+      invuln: !!p.invuln,
       label: p.name || 'Crew',
       textCounterRot
     }, sx, sy, shipW, shipH);
@@ -3339,6 +3340,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     hurtFlash: Number(state.crew.hurtFlash) || 0,
     down: (Number(state.crew.respawnTimer) || 0) > 0,
     eva: !!state.crew.eva,
+    invuln: (Number(state.crew.respawnGrace) || 0) > 0,
     label: null,
     textCounterRot: 0
   }, sx, sy, shipW, shipH);
@@ -3350,6 +3352,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.save();
   ctx.translate(cx, cy);
   if (actor.down) ctx.globalAlpha = 0.38;
+  else if (actor.invuln) ctx.globalAlpha = 0.62 + 0.32 * Math.sin(performance.now() * 0.018);
   ctx.scale(1.22, 1.22);
 
   const wc = Number(actor.walkCycle) || 0;

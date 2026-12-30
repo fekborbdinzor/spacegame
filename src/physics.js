@@ -1885,6 +1885,7 @@ function update(dt) {
 
   // Crew combat timers, respawn, and Ooze passive acid contact damage
   if (c.hurtFlash > 0) c.hurtFlash = Math.max(0, c.hurtFlash - dt * 2.8);
+  if (c.respawnGrace > 0) c.respawnGrace = Math.max(0, c.respawnGrace - dt);
   if (c.meleeCooldown > 0) c.meleeCooldown = Math.max(0, c.meleeCooldown - dt);
   if (c.acidLogCd > 0) c.acidLogCd = Math.max(0, c.acidLogCd - dt);
   if ((Number(c.respawnTimer) || 0) > 0) {
@@ -1896,6 +1897,9 @@ function update(dt) {
       c.y = SHIP_GRID.originY + 1.00 * SHIP_GRID.tileH;
       c.tx = c.x;
       c.ty = c.y;
+      c.eva = false;
+      c.targetRoom = 'nav';
+      c.respawnGrace = 2.0; // 2s spawn-protection grace window against spawn camping!
       addLog('Respawned at NAV.', 'ok');
       syncUI();
     }
