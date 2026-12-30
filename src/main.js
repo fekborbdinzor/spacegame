@@ -304,20 +304,20 @@ registerNetCallbacks({
         fireSingleWeaponPulse(true);
         break;
       case 'blaster_hit': {
-        if (!gameSettings.friendlyFire) break;
         if (payload.kind === 'door') {
           const d = shipDoors.find((ld) => ld.id === payload.id);
-          if (d) {
+          // Station-faction doors ignore ship Friendly Fire protection!
+          if (d && (d.faction === 'station' || gameSettings.friendlyFire)) {
             const dmg = Math.max(0, Math.min(50, Number(payload.dmg) || 25));
             d.hp = Math.max(0, d.hp - dmg);
             if (d.hp <= 0 && !d.broken) {
               d.broken = true;
               d.open = 1;
               AudioEngine.playAsteroidCrack();
-              addLog(`${senderName} blasted a bulkhead door — jammed open!`, 'warn');
+              addLog(`${senderName} blasted a ${d.faction === 'station' ? 'station' : 'bulkhead'} door — jammed open!`, 'warn');
             }
           }
-        } else if (payload.kind === 'sys') {
+        } else if (payload.kind === 'sys' && gameSettings.friendlyFire) {
           const sys = state.systems[payload.id];
           if (sys) {
             const dmg = Math.max(0, Math.min(20, Number(payload.dmg) || 4));

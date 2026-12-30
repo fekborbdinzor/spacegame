@@ -23,6 +23,10 @@ const CONFIG = {
   helmDetentHoldSec: 0.16,                // Tactile catch pause (s) when holding A/D across 0° center detent
   brakePowerRatioVsReverse: 0.75,         // Inertial hold-brake strength relative to full reverse throttle (25% weaker)
   stationDockRadiusWorld: 1.85,           // 2D proximity radius around stations (in shipW units)
+  oakhavenShieldMax: 28,                  // Beefy regenerating station defense shield (HP)
+  oakhavenShieldRegen: 3.4,               // Continuous shield regen (HP/s); shrugs off 1-2 pip fire
+  oakhavenShieldDownSec: 8.0,             // Reboot cooldown (s) after max-power fire shatters shield
+  oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
   waypointArrivalRadiusWorld: 2.0,        // Soft arrival chime/label radius around custom waypoint
   mapStationSnapPx: 20,                   // Forgiving snap radius when clicking stations on Voyage Map
   asteroidFieldHalfHeightWorld: 16.0,     // 2D vertical asteroid corridor spread (±shipW units)
@@ -324,12 +328,12 @@ for (const k of _ringPts) {
   addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, zone);
 }
 
-// 2x3 (max 2 tiles deep!) cardinal docking bays at all 4 axes
-for (let dx = -1; dx <= 1; dx++) {
+// 2x5 (max 2 tiles deep, 5 wide) cardinal docking bays at all 4 axes
+for (let dx = -2; dx <= 2; dx++) {
   for (let dy = -13; dy <= -12; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_north');
   for (let dy =  12; dy <=  13; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_south');
 }
-for (let dy = -1; dy <= 1; dy++) {
+for (let dy = -2; dy <= 2; dy++) {
   for (let dx = -13; dx <= -12; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_west');
   for (let dx =  12; dx <=  13; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_east');
 }
@@ -337,29 +341,44 @@ for (let dy = -1; dy <= 1; dy++) {
 // Named zone rects for door rendering & room labels
 const OAKHAVEN_GRID = {
   st_collar:  { c: 8,  r:  4, w: 1, h: 2, label: 'COLLAR' },
-  st_north:   { c: 7,  r:  6, w: 3, h: 2, label: 'NORTH DOCK' },
+  st_north:   { c: 6,  r:  6, w: 5, h: 2, label: 'NORTH DOCK' },
   st_hub:     { c: 6,  r: 17, w: 5, h: 5, label: 'CORE HUB' },
   st_spoke_n: { c: 8,  r:  8, w: 1, h: 9, label: '' },
   st_spoke_s: { c: 8,  r: 22, w: 1, h: 9, label: '' },
   st_spoke_w: { c: -3, r: 19, w: 9, h: 1, label: '' },
   st_spoke_e: { c: 11, r: 19, w: 9, h: 1, label: '' },
-  st_west:    { c: -5, r: 18, w: 2, h: 3, label: 'WEST DOCK' },
-  st_east:    { c: 20, r: 18, w: 2, h: 3, label: 'EAST DOCK' },
-  st_south:   { c: 7,  r: 31, w: 3, h: 2, label: 'SOUTH DOCK' }
+  st_west:    { c: -5, r: 17, w: 2, h: 5, label: 'WEST DOCK' },
+  st_east:    { c: 20, r: 17, w: 2, h: 5, label: 'EAST DOCK' },
+  st_south:   { c: 6,  r: 31, w: 5, h: 2, label: 'SOUTH DOCK' }
 };
 const OAKHAVEN_ATRIUMS = [];
 const OAKHAVEN_NORM_BOUNDS = Object.fromEntries(
   Object.entries(OAKHAVEN_GRID).map(([k, g]) => [k, gridRectToNorm(g)])
 );
 const OAKHAVEN_DOORS = [
-  { id: 'shields_airlock', a: 'shields',    b: 'airlock',    dir: 'v', tx: 8,    ty: 2.5 },
-  { id: 'nav_airlock',     a: 'nav',        b: 'airlock',    dir: 'h', tx: 8.5,  ty: 2 },
-  { id: 'airlock_collar',  a: 'airlock',    b: 'st_collar',  dir: 'h', tx: 8.5,  ty: 4, isAirlock: true },
-  { id: 'collar_ring',     a: 'st_collar',  b: 'st_north',   dir: 'h', tx: 8.5,  ty: 6, isCollarInner: true },
-  { id: 'hub_north',       a: 'st_spoke_n', b: 'st_hub',     dir: 'h', tx: 8.5,  ty: 17 },
-  { id: 'hub_south',       a: 'st_hub',     b: 'st_spoke_s', dir: 'h', tx: 8.5,  ty: 22 },
-  { id: 'hub_west',        a: 'st_spoke_w', b: 'st_hub',     dir: 'v', tx: 6,    ty: 19.5 },
-  { id: 'hub_east',        a: 'st_hub',     b: 'st_spoke_e', dir: 'v', tx: 11,   ty: 19.5 }
+  // Ship-faction airlock seam doors
+  { id: 'shields_airlock', a: 'shields',    b: 'airlock',    dir: 'v', tx: 8,    ty: 2.5,  faction: 'ship' },
+  { id: 'nav_airlock',     a: 'nav',        b: 'airlock',    dir: 'h', tx: 8.5,  ty: 2,    faction: 'ship' },
+  { id: 'airlock_collar',  a: 'airlock',    b: 'st_collar',  dir: 'h', tx: 8.5,  ty: 4,    faction: 'ship', isAirlock: true },
+  // Station-faction bulkhead doors (NOT protected by ship Friendly Fire toggle!)
+  { id: 'collar_ring',     a: 'st_collar',  b: 'st_north',   dir: 'h', tx: 8.5,  ty: 6,    faction: 'station', isCollarInner: true },
+  { id: 'bay_spoke_n',     a: 'st_north',   b: 'st_spoke_n', dir: 'h', tx: 8.5,  ty: 8,    faction: 'station' },
+  { id: 'bay_spoke_s',     a: 'st_spoke_s', b: 'st_south',   dir: 'h', tx: 8.5,  ty: 31,   faction: 'station' },
+  { id: 'bay_spoke_w',     a: 'st_west',    b: 'st_spoke_w', dir: 'v', tx: -3,   ty: 19.5, faction: 'station' },
+  { id: 'bay_spoke_e',     a: 'st_spoke_e', b: 'st_east',    dir: 'v', tx: 20,   ty: 19.5, faction: 'station' },
+  { id: 'hub_north',       a: 'st_spoke_n', b: 'st_hub',     dir: 'h', tx: 8.5,  ty: 17,   faction: 'station' },
+  { id: 'hub_south',       a: 'st_hub',     b: 'st_spoke_s', dir: 'h', tx: 8.5,  ty: 22,   faction: 'station' },
+  { id: 'hub_west',        a: 'st_spoke_w', b: 'st_hub',     dir: 'v', tx: 6,    ty: 19.5, faction: 'station' },
+  { id: 'hub_east',        a: 'st_hub',     b: 'st_spoke_e', dir: 'v', tx: 11,   ty: 19.5, faction: 'station' },
+  // Station bay-to-ring side doors flanking all four 2x5 docking bays
+  { id: 'north_ring_w',    a: 'st_nw',      b: 'st_north',   dir: 'v', tx: 6,    ty: 7.5,  faction: 'station', standalone: true },
+  { id: 'north_ring_e',    a: 'st_north',   b: 'st_ne',      dir: 'v', tx: 11,   ty: 7.5,  faction: 'station', standalone: true },
+  { id: 'south_ring_w',    a: 'st_sw',      b: 'st_south',   dir: 'v', tx: 6,    ty: 31.5, faction: 'station', standalone: true },
+  { id: 'south_ring_e',    a: 'st_south',   b: 'st_se',      dir: 'v', tx: 11,   ty: 31.5, faction: 'station', standalone: true },
+  { id: 'west_ring_n',     a: 'st_nw',      b: 'st_west',    dir: 'h', tx: -3.5, ty: 17,   faction: 'station', standalone: true },
+  { id: 'west_ring_s',     a: 'st_west',    b: 'st_sw',      dir: 'h', tx: -3.5, ty: 22,   faction: 'station', standalone: true },
+  { id: 'east_ring_n',     a: 'st_ne',      b: 'st_east',    dir: 'h', tx: 20.5, ty: 17,   faction: 'station', standalone: true },
+  { id: 'east_ring_s',     a: 'st_east',    b: 'st_se',      dir: 'h', tx: 20.5, ty: 22,   faction: 'station', standalone: true }
 ];
 
 // Exact world-space coordinates for ALL 4 symmetric docking ports (north/east/south/west)

@@ -113,6 +113,8 @@ function makeShipDoors() {
     ty: d.ty,
     isAirlock: !!d.isAirlock,
     isCollarInner: !!d.isCollarInner,
+    faction: d.faction || 'ship',
+    standalone: !!d.standalone,
     nx: SHIP_GRID.originX + d.tx * SHIP_GRID.tileW,
     ny: SHIP_GRID.originY + d.ty * SHIP_GRID.tileH,
     open: 0,
@@ -648,6 +650,11 @@ function makeInitialState(keepStats = false) {
     dockPhase: 'docked',     // 'docked' | 'undocking' | 'free' | 'docking'
     dockPort: 'north',       // 'north' | 'east' | 'south' | 'west'
     collarExtend: 1.0,       // 0 = retracted into station, 1 = extended & sealed to ship AIRLOCK
+    oakhavenShieldHp: Number(CONFIG.oakhavenShieldMax) || 28,
+    oakhavenShieldMax: Number(CONFIG.oakhavenShieldMax) || 28,
+    oakhavenShieldDownTimer: 0,
+    oakhavenShieldFlash: 0,
+    oakhavenShieldHitAngle: 0,
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,

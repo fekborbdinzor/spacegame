@@ -745,6 +745,10 @@ function buildShipSnapshot() {
     dp: state.dockPhase || 'docked',
     dpt: state.dockPort || 'north',
     ce: Math.round((Number(state.collarExtend) ?? 1) * 100) / 100,
+    osh: Math.round((Number(state.oakhavenShieldHp) ?? 28) * 10) / 10,
+    osd: Math.round((Number(state.oakhavenShieldDownTimer) || 0) * 10) / 10,
+    osf: Math.round((Number(state.oakhavenShieldFlash) || 0) * 100) / 100,
+    osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     rd: Number(state.repairsDone) || 0,
     jc: Number(state.jumpsCompleted) || 0,
     sys: systems,
@@ -823,6 +827,10 @@ function applyShipSnapshot(d) {
   if (d.dp) state.dockPhase = d.dp;
   if (d.dpt) state.dockPort = d.dpt;
   if (Number.isFinite(d.ce)) state.collarExtend = d.ce;
+  if (Number.isFinite(d.osh)) state.oakhavenShieldHp = d.osh;
+  if (Number.isFinite(d.osd)) state.oakhavenShieldDownTimer = d.osd;
+  if (Number.isFinite(d.osf)) state.oakhavenShieldFlash = d.osf;
+  if (Number.isFinite(d.osa)) state.oakhavenShieldHitAngle = d.osa;
   if (Number.isFinite(d.jc)) state.jumpsCompleted = d.jc;
   if (d.inc !== undefined) state.incomingAsteroid = d.inc ? { active: true } : null;
   state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;

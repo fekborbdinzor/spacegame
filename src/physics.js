@@ -1240,6 +1240,20 @@ function update(dt) {
     }
 
     // True 2D position integration OR 4-port Docking / Undocking state machine
+    // Oakhaven Station regenerating defense shield tick
+    if (state.oakhavenShieldFlash > 0) state.oakhavenShieldFlash = Math.max(0, state.oakhavenShieldFlash - dt * 3.2);
+    const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
+    if ((Number(state.oakhavenShieldDownTimer) || 0) > 0) {
+      state.oakhavenShieldDownTimer = Math.max(0, state.oakhavenShieldDownTimer - dt);
+      if (state.oakhavenShieldDownTimer <= 0) {
+        state.oakhavenShieldHp = Math.min(oakShMax, Math.max(4, oakShMax * 0.25));
+        addLog(`${CONFIG.originStation} shields back online and recharging!`, 'warn');
+        AudioEngine.playTone(320, 0.16, 'sine', 0.07, 520);
+      }
+    } else if ((Number(state.oakhavenShieldHp) ?? oakShMax) < oakShMax) {
+      state.oakhavenShieldHp = Math.min(oakShMax, (Number(state.oakhavenShieldHp) ?? oakShMax) + (Number(CONFIG.oakhavenShieldRegen) || 3.4) * dt);
+    }
+
     const collarRate = 1 / Math.max(0.2, Number(CONFIG.collarAnimSec) || 0.9);
     const activePort = getActiveDockPort();
     if (state.dockPhase === 'docked') {
@@ -1583,7 +1597,8 @@ function update(dt) {
             ? state.systems[hitProp.station]
             : null;
           let damagedSomething = false;
-          if (!b.remote && gameSettings.friendlyFire && hitDoor) {
+          const canDmgDoor = !!(hitDoor && (hitDoor.faction === 'station' || gameSettings.friendlyFire));
+          if (!b.remote && canDmgDoor) {
             damagedSomething = true;
             const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
             if (isGuest()) {
@@ -1595,7 +1610,7 @@ function update(dt) {
                 hitDoor.broken = true;
                 hitDoor.open = 1;
                 AudioEngine.playAsteroidCrack();
-                addLog('Bulkhead door destroyed — jammed open!', 'warn');
+                addLog(`${hitDoor.faction === 'station' ? 'Station' : 'Bulkhead'} door destroyed — jammed open!`, 'warn');
               } else {
                 AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
               }

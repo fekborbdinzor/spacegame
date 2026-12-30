@@ -1,5 +1,5 @@
 // Dorsal twin-barrel turret geometry, soft-lock targeting, lead pip math, heat & energy pulses.
-import { CONFIG, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H, TURRET_ASPECT_FALLBACK } from './config.js';
+import { CONFIG, SHIP_GRID, OAKHAVEN_WORLD_CENTER, OAKHAVEN_RING_OUTER_TILES, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H, TURRET_ASPECT_FALLBACK } from './config.js';
 import { AudioEngine } from './audio.js';
 import { state, asteroidField, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, weaponKeys } from './state.js';
 import { clientToWorldCoords, sensorsOnline, normalizeAngleRad, isWeaponsStationed, screenToWorld } from './ship.js';
@@ -440,6 +440,49 @@ function updateWeaponsAndPulses(dt) {
     const segDy = p.wy - prevWy;
     const segLenSq = segDx * segDx + segDy * segDy;
     let hit = false;
+
+    // Pulse vs Oakhaven Station regenerating defense shield (only blocks shots moving INWARD from outside!)
+    const oakCx = OAKHAVEN_WORLD_CENTER.x;
+    const oakCy = OAKHAVEN_WORLD_CENTER.y;
+    const oakShieldR = (OAKHAVEN_RING_OUTER_TILES + 1.15) * SHIP_GRID.tileW;
+    const prevOakDist = Math.hypot(prevWx - oakCx, prevWy - oakCy);
+    const curOakDist = Math.hypot(p.wx - oakCx, p.wy - oakCy);
+    const movingInward = ((p.wx - oakCx) * p.vx + (p.wy - oakCy) * p.vy) < 0;
+    const oakShDown = (Number(state.oakhavenShieldDownTimer) || 0) > 0;
+    const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
+    if (!oakShDown && (Number(state.oakhavenShieldHp) ?? oakShMax) > 0 && movingInward && prevOakDist > oakShieldR * 0.96 && curOakDist <= oakShieldR) {
+      hit = true;
+      const dmg = (Number(p.pwr) || 1) >= 3 ? (Number(CONFIG.oakhavenMaxPowerCannonDmg) || 2) : 1;
+      state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? oakShMax) - dmg);
+      state.oakhavenShieldFlash = 1;
+      state.oakhavenShieldHitAngle = Math.atan2(p.wy - oakCy, p.wx - oakCx);
+      const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;
+      const syPos = (lastShipGeom.sy + lastShipGeom.shipH * 0.52) + (p.wy - state.shipY) * shipWRef;
+      if (state.oakhavenShieldHp <= 0) {
+        state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
+        spawnParticles(sxPos, syPos, 18, '#74d6ff');
+        AudioEngine.playAsteroidCrack();
+        addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
+      } else {
+        spawnParticles(sxPos, syPos, 6, '#8ce0ff');
+        AudioEngine.playTone(280 + Math.random() * 60, 0.07, 'sine', 0.055, 160);
+      }
+      pulses.splice(i, 1);
+      continue;
+    } else if (oakShDown && movingInward) {
+      const oakHullR = OAKHAVEN_RING_OUTER_TILES * SHIP_GRID.tileW;
+      if (prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
+        hit = true;
+        state.oakhavenShieldFlash = 0.7;
+        state.oakhavenShieldHitAngle = Math.atan2(p.wy - oakCy, p.wx - oakCx);
+        const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;
+        const syPos = (lastShipGeom.sy + lastShipGeom.shipH * 0.52) + (p.wy - state.shipY) * shipWRef;
+        spawnParticles(sxPos, syPos, 9, '#ffb37a');
+        AudioEngine.playAsteroidCrack();
+        pulses.splice(i, 1);
+        continue;
+      }
+    }
     for (let j = asteroidField.length - 1; j >= 0; j--) {
       const rock = asteroidField[j];
       const rockRWorld = Math.max(0.028, (rock.r || 12) / shipWRef);

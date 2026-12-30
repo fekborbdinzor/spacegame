@@ -259,7 +259,7 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       const isAct = p.id === activePort.id;
       ctx.save();
       ctx.rotate(p.heading);
-      const bayW = tileW * 3.1;
+      const bayW = tileW * 5.1;
       const bayTop = -outerR - tileW * 0.12;
       const bayH = outerR - innerR + tileW * 0.24;
       ctx.fillStyle = '#242c3b';
@@ -315,7 +315,7 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       const ty = oy + t.r * tileH;
       const isHub = t.zone === 'st_hub';
       const isSpoke = t.zone.startsWith('st_spoke_');
-      ctx.fillStyle = isHub ? '#1d2634' : isSpoke ? '#202a39' : '#18202c';
+      ctx.fillStyle = isHub ? '#283242' : isSpoke ? '#2c3749' : '#232d3b';
       ctx.fillRect(tx, ty, tileW + 0.5, tileH + 0.5);
       ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
       ctx.lineWidth = 1;
@@ -380,6 +380,49 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     }
   }
 
+  // 5.5) Oakhaven Station regenerating defense shield dome (absorbs ship cannon pulses!)
+  if (showCover) {
+    const shMax = Math.max(1, Number(state && state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
+    const shHp = Math.max(0, Number(state && state.oakhavenShieldHp) ?? shMax);
+    const shDown = Math.max(0, Number(state && state.oakhavenShieldDownTimer) || 0);
+    const shFlash = Math.max(0, Math.min(1, Number(state && state.oakhavenShieldFlash) || 0));
+    const shAng = Number(state && state.oakhavenShieldHitAngle) || 0;
+    const shieldR = outerR + tileW * 1.15;
+    if (shDown <= 0 && shHp > 0) {
+      const frac = Math.max(0, Math.min(1, shHp / shMax));
+      ctx.save();
+      ctx.translate(ringCx, ringCy);
+      // Subtle continuous station shield shell (brightens clearly when under fire!)
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+      ctx.fillStyle = `rgba(92, 198, 255, ${(0.025 + shFlash * 0.08).toFixed(3)})`;
+      ctx.fill();
+      ctx.strokeStyle = `rgba(116, 214, 255, ${(0.16 + frac * 0.16 + shFlash * 0.48).toFixed(3)})`;
+      ctx.lineWidth = 2.0 + shFlash * 3.0;
+      ctx.stroke();
+      // Localized glowing hit-ripple arc facing the incoming cannon pulse
+      if (shFlash > 0.03) {
+        ctx.beginPath();
+        ctx.arc(0, 0, shieldR, shAng - 0.55, shAng + 0.55);
+        ctx.strokeStyle = `rgba(215, 248, 255, ${(shFlash * 0.95).toFixed(3)})`;
+        ctx.lineWidth = 5.5 + shFlash * 5.0;
+        ctx.stroke();
+      }
+      ctx.restore();
+    } else if (shDown > 0 && shFlash > 0.05) {
+      // Brief sparks on hull while shield is rebooting
+      ctx.save();
+      ctx.translate(ringCx, ringCy);
+      ctx.strokeStyle = `rgba(255, 160, 120, ${(shFlash * 0.55).toFixed(3)})`;
+      ctx.lineWidth = 2.2;
+      ctx.setLineDash([14, 18]);
+      ctx.beginPath();
+      ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
+      ctx.stroke();
+      ctx.restore();
+    }
+  }
+
   // 6) Upright station nameplate below the southern outer ring
   ctx.save();
   ctx.font = `700 ${Math.max(14, Math.round(tileW * 0.42))}px ui-sans-serif, system-ui, sans-serif`;
@@ -401,22 +444,30 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
     if (d.isCollarInner && !extraRects) continue;
     const rA = roomRects[d.a] || (extraRects && extraRects[d.a]);
     const rB = roomRects[d.b] || (extraRects && extraRects[d.b]);
-    if (!rA || !rB) continue;
+    if (d.standalone) {
+      if (!extraRects) continue;
+    } else if (!rA || !rB) {
+      continue;
+    }
+    const isStationDoor = d.faction === 'station';
 
     ctx.save();
     if (d.dir === 'v') {
       // Vertical bulkhead seam centered cleanly inside a single tile edge
-      const left = rA.x < rB.x ? rA : rB;
-      const right = rA.x < rB.x ? rB : rA;
       const mx = sx + shipW * (SHIP_GRID.originX + d.tx * SHIP_GRID.tileW);
       const my = sy + shipH * (SHIP_GRID.originY + d.ty * SHIP_GRID.tileH);
       if (shipW > 0 && shipH > 0) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapW = Math.max(5.5, right.x - (left.x + left.w) + 5.5);
+      let gapW = 6.5;
+      if (rA && rB) {
+        const left = rA.x < rB.x ? rA : rB;
+        const right = rA.x < rB.x ? rB : rA;
+        gapW = Math.max(5.5, right.x - (left.x + left.w) + 5.5);
+      }
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorH = tilePx * 0.64; // standardized across ALL ship & station doors!
+      const doorH = tilePx * 0.86; // longer visual doorway so crew pass cleanly inside frame!
       const leafH = d.broken ? 2.5 : (doorH * 0.5) * (1 - d.open * 0.88);
       const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
       const isDamaged = !d.broken && doorHpFrac < 0.995;
@@ -429,18 +480,20 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
         ctx.fillStyle = 'rgba(238, 111, 87, 0.26)';
         ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.46, gapW * 0.84, doorH * 0.92);
       } else if (d.open > 0.05) {
-        ctx.fillStyle = `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
+        ctx.fillStyle = isStationDoor
+          ? `rgba(116, 214, 255, ${(0.18 * d.open).toFixed(3)})`
+          : `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - gapW * 0.35, my - doorH * 0.46, gapW * 0.7, doorH * 0.92);
       }
-      // Frame rails
-      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : 'rgba(212, 155, 84, 0.55)';
-      ctx.lineWidth = d.broken ? 1.5 : 1.2;
+      // Frame rails (station doors use cool cyan-steel trim to signal separate faction!)
+      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
+      ctx.lineWidth = d.broken ? 1.5 : 1.25;
       ctx.strokeRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
       // Sliding door leaves (top & bottom retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
+      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
       ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.5, gapW * 0.84, leafH);
       ctx.fillRect(mx - gapW * 0.42, my + doorH * 0.5 - leafH, gapW * 0.84, leafH);
-      ctx.strokeStyle = d.broken ? pal.bad : '#d49b54';
+      ctx.strokeStyle = d.broken ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - gapW * 0.42, my - doorH * 0.5 + leafH);
@@ -463,17 +516,20 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       }
     } else {
       // Horizontal bulkhead seam centered cleanly inside a single tile edge
-      const top = rA.y < rB.y ? rA : rB;
-      const bot = rA.y < rB.y ? rB : rA;
       const mx = sx + shipW * (SHIP_GRID.originX + d.tx * SHIP_GRID.tileW);
       const my = sy + shipH * (SHIP_GRID.originY + d.ty * SHIP_GRID.tileH);
       if (shipW > 0 && shipH > 0) {
         d.nx = (mx - sx) / shipW;
         d.ny = (my - sy) / shipH;
       }
-      const gapH = Math.max(5.5, bot.y - (top.y + top.h) + 5.5);
+      let gapH = 6.5;
+      if (rA && rB) {
+        const top = rA.y < rB.y ? rA : rB;
+        const bot = rA.y < rB.y ? rB : rA;
+        gapH = Math.max(5.5, bot.y - (top.y + top.h) + 5.5);
+      }
       const tilePx = Math.max(12, shipH * SHIP_GRID.tileH);
-      const doorW = tilePx * 0.64; // standardized across ALL ship & station doors!
+      const doorW = tilePx * 0.86; // longer visual doorway so crew pass cleanly inside frame!
       const leafW = d.broken ? 2.5 : (doorW * 0.5) * (1 - d.open * 0.88);
       const doorHpFrac = Math.max(0, Math.min(1, (Number(d.hp ?? 100)) / Math.max(1, Number(d.maxHp ?? 100))));
       const isDamaged = !d.broken && doorHpFrac < 0.995;
@@ -486,18 +542,20 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
         ctx.fillStyle = 'rgba(238, 111, 87, 0.26)';
         ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.42, doorW * 0.92, gapH * 0.84);
       } else if (d.open > 0.05) {
-        ctx.fillStyle = `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
+        ctx.fillStyle = isStationDoor
+          ? `rgba(116, 214, 255, ${(0.18 * d.open).toFixed(3)})`
+          : `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.35, doorW * 0.92, gapH * 0.7);
       }
-      // Frame rails
-      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : 'rgba(212, 155, 84, 0.55)';
-      ctx.lineWidth = d.broken ? 1.5 : 1.2;
+      // Frame rails (station doors use cool cyan-steel trim to signal separate faction!)
+      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
+      ctx.lineWidth = d.broken ? 1.5 : 1.25;
       ctx.strokeRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
       // Sliding door leaves (left & right retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : '#4b566b';
+      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.fillRect(mx + doorW * 0.5 - leafW, my - gapH * 0.42, leafW, gapH * 0.84);
-      ctx.strokeStyle = d.broken ? pal.bad : '#d49b54';
+      ctx.strokeStyle = d.broken ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - doorW * 0.5 + leafW, my - gapH * 0.42);
@@ -2025,16 +2083,11 @@ function render() {
   ctx.fill();
   ctx.stroke();
 
-  // Inner recessed floorplate
+  // Deck room grid metrics (no dark recessed border plate so walls sit cleanly against hull!)
   const gridLeftX = sx + shipW * SHIP_GRID.originX;
   const gridTopY = sy + shipH * SHIP_GRID.originY;
   const tileW = shipW * SHIP_GRID.tileW;
   const tileH = shipH * SHIP_GRID.tileH;
-  const gridW = tileW * SHIP_GRID.cols;
-  const gridH = tileH * SHIP_GRID.rows;
-  ctx.fillStyle = '#181d27';
-  roundedRect(gridLeftX - 8, gridTopY - 6, gridW + 16, gridH + 12, 10);
-  ctx.fill();
 
   // Structural plating bay filling the empty 1x2 space beneath Nav's protruding bow tile (col 8, rows 2..3)
   // Cockpit observation glass at bow
@@ -2088,9 +2141,9 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley (empty open deck bay)
+  // Draw Galley (empty open deck bay; slightly lighter than exterior hull #252b38)
   const g = roomRects.galley;
-  ctx.fillStyle = '#24211f';
+  ctx.fillStyle = '#363230';
   ctx.strokeStyle = '#6f5c44';
   ctx.lineWidth = 1.6;
   roundedRect(g.x, g.y, g.w, g.h, 4);
@@ -2102,7 +2155,7 @@ function render() {
 
   // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
-  ctx.fillStyle = '#1b222e';
+  ctx.fillStyle = '#2c3546';
   ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#6c624e';
   ctx.lineWidth = state.stationPropId === 'nav' ? 2.1 : 1.6;
   roundedRect(n.x, n.y, n.w, n.h, 4);
@@ -2114,7 +2167,7 @@ function render() {
   // Draw the 1x2 bow AIRLOCK bay right under NAV (docking hatch to Oakhaven Station below!)
   const al = roomRects.airlock;
   if (al) {
-    ctx.fillStyle = '#1d2633';
+    ctx.fillStyle = '#2d3748';
     ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#6c624e';
     ctx.lineWidth = 1.6;
     roundedRect(al.x, al.y, al.w, al.h, 3);
@@ -2852,7 +2905,7 @@ function drawRoom(key, r) {
   ctx.save();
   ctx.fillStyle = hasFault
     ? (blinkOn ? 'rgba(84, 30, 28, 0.88)' : 'rgba(46, 22, 22, 0.88)')
-    : '#1f2533';
+    : '#303848';
   const isWorn = !hasFault && sys.maint <= CONFIG.acuteFailureThreshold;
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
