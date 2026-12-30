@@ -53,6 +53,10 @@ const CONFIG = {
   weaponHeatPerShot: 7.0,                 // Heat units added per pulse (0..100 gauge)
   weaponMaintDecayPerShot: 0.141,         // Maintenance % wear per pulse fired (with 0.1x passive, 3-pip 5.1/s matches old 0.798%/s)
   blasterFriendlyFireMaintDmg: 4.0,       // Maint % dmg per player Pulse Blaster bolt hitting a console when Friendly Fire is ON
+  blasterCooldownSec: 0.42,               // Starter Pulse Blaster cooldown (~2.4 shots/s; tactical pace)
+  machineBlasterCooldownSec: 0.18,        // Archived fast fire rate (~5.5 shots/s) for future Machine Blaster
+  oakhavenBotMaxHp: 85,                   // Beefier station Security Bot HP (~5-6 blaster hits)
+  turretCtrlBlasterDmg: 2,                // Dmg per player blaster hit to interior Turret Control Core
   systemDestroyHullDmg: 12,               // Hull % chunk lost immediately when a system hits 0% maint
   medInjectorHeal: 45,                    // HP restored per Med Injector / Stimpack use
   medbayHealPerSec: 12,                   // Passive HP/s healed when standing beside the Clone Pod / Medbay

@@ -305,16 +305,76 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.lineWidth = 2.0;
     ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Rotating hub dome defense cannon
+    // Heavy armored rotating hub dome defense cannon (detailed octagonal turret ring + twin ribbed barrels + recoil!)
+    const tRec = Math.max(0, Number(state && state.oakhavenTurretRecoil) || 0) * tileW * 0.28;
+    const tFl = Math.max(0, Number(state && state.oakhavenTurretFlash) || 0);
     ctx.save();
+    // Base octagonal armored turret ring with corner bolts
+    const ringR = Math.max(18, tileW * 1.15);
+    ctx.fillStyle = '#1b2230';
+    ctx.strokeStyle = tDead ? '#5c3b3b' : '#a87d4b';
+    ctx.lineWidth = 2.4;
+    ctx.beginPath();
+    for (let ov = 0; ov < 8; ov++) {
+      const oa = (ov * Math.PI) / 4 + Math.PI / 8;
+      if (ov === 0) ctx.moveTo(Math.cos(oa) * ringR, Math.sin(oa) * ringR);
+      else ctx.lineTo(Math.cos(oa) * ringR, Math.sin(oa) * ringR);
+    }
+    ctx.closePath(); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = tDead ? '#4f3333' : '#d49b54';
+    for (let rv = 0; rv < 8; rv++) {
+      const ra = (rv * Math.PI) / 4;
+      ctx.beginPath();
+      ctx.arc(Math.cos(ra) * (ringR * 0.80), Math.sin(ra) * (ringR * 0.80), 2.2, 0, Math.PI * 2);
+      ctx.fill();
+    }
+
     ctx.rotate(Number(state && state.oakhavenTurretAngle) || 0);
-    ctx.fillStyle = tDead ? '#241a1a' : '#3a465c';
+    // Elevated gun-mount housing shadow
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    roundedRect(-tileW * 0.65 + 3, -tileW * 0.56 + 4, tileW * 1.42, tileW * 1.12, 6);
+    ctx.fill();
+    // Heavy twin ribbed barrels with cooling coils & brass muzzle brakes
+    for (const byOff of [-tileW * 0.28, tileW * 0.10]) {
+      const bx0 = tileW * 0.22 - tRec;
+      const bLen = tileW * 1.65;
+      const bH = tileW * 0.18;
+      ctx.fillStyle = tDead ? '#241a1a' : '#252e3e';
+      ctx.strokeStyle = tDead ? '#5c3b3b' : '#8b9ab0';
+      ctx.lineWidth = 1.4;
+      ctx.fillRect(bx0, byOff, bLen, bH);
+      ctx.strokeRect(bx0, byOff, bLen, bH);
+      // Cooling coil glow ribs along each barrel
+      if (!tDead) {
+        ctx.fillStyle = oakHostile ? '#ff8b73' : '#6cb4ee';
+        for (let cr = 0.28; cr <= 0.72; cr += 0.22) {
+          ctx.fillRect(bx0 + bLen * cr, byOff + bH * 0.18, tileW * 0.08, bH * 0.64);
+        }
+      }
+      // Brass muzzle brake collar
+      ctx.fillStyle = tDead ? '#4f3333' : '#d49b54';
+      ctx.fillRect(bx0 + bLen - tileW * 0.16, byOff - 1.5, tileW * 0.16, bH + 3);
+      // Muzzle flash blast when firing!
+      if (!tDead && tFl > 0.05) {
+        ctx.fillStyle = `rgba(255, 160, 120, ${(tFl * 0.85).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(bx0 + bLen + 6, byOff + bH * 0.5, tileW * (0.24 + tFl * 0.30), 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    // Armored turret hull housing
+    ctx.fillStyle = tDead ? '#2b1e1e' : '#3a465c';
     ctx.strokeStyle = tDead ? '#664040' : (oakHostile ? pal.bad : '#c29255');
-    ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(10, tileW * 0.55), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = tDead ? '#2d2222' : '#1b2230';
-    ctx.fillRect(0, -tileW * 0.16, tileW * 1.35, tileW * 0.13);
-    ctx.fillRect(0,  tileW * 0.03, tileW * 1.35, tileW * 0.13);
+    ctx.lineWidth = 2.2;
+    roundedRect(-tileW * 0.68, -tileW * 0.56, tileW * 1.38, tileW * 1.12, 6);
+    ctx.fill(); ctx.stroke();
+    // Armor seam panel & inner hatch plate
+    ctx.fillStyle = tDead ? '#211717' : '#262f40';
+    roundedRect(-tileW * 0.42, -tileW * 0.34, tileW * 0.76, tileW * 0.68, 4);
+    ctx.fill();
+    // Glowing targeting optic slit
+    ctx.fillStyle = tDead ? '#402626' : (oakHostile ? '#ff5f4d' : '#f2b45a');
+    ctx.fillRect(tileW * 0.34, -tileW * 0.24, tileW * 0.18, tileW * 0.48);
     ctx.restore();
 
     // Turret HP bar (shown when hostile or damaged)
@@ -438,6 +498,33 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       if (nearK) {
         ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
         drawUprightText(khost ? 'HOSTILE' : '[E] Kiosk', kx, ky - 26, textCounterRot, { color: khost ? pal.bad : '#f2b45a' });
+      }
+      ctx.restore();
+
+      // Non-interactable, shootable Turret Control Core (5x5 CORE HUB upper-left: tx=7.1, ty=18.1)
+      const tcx = ox + 7.1 * tileW;
+      const tcy = oy + 18.1 * tileH;
+      const tMax = Math.max(1, Number(state && state.oakhavenTurretMaxHp) || Number(CONFIG.oakhavenTurretMaxHp) || 18);
+      const tCur = Math.max(0, Number(state && state.oakhavenTurretHp) ?? tMax);
+      const tOff = tCur <= 0;
+      ctx.save();
+      ctx.fillStyle = tOff ? '#261a1b' : '#2d3749';
+      ctx.strokeStyle = tOff ? '#6b3b3b' : (khost ? pal.bad : '#d49b54');
+      ctx.lineWidth = 2.0;
+      roundedRect(tcx - 15, tcy - 15, 30, 30, 5);
+      ctx.fill(); ctx.stroke();
+      // Glowing turret control optic core
+      ctx.fillStyle = tOff ? '#3d2424' : (khost ? '#ff6f57' : '#f2b45a');
+      ctx.beginPath(); ctx.arc(tcx, tcy - 2, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.font = '700 7.5px ui-sans-serif, system-ui, sans-serif';
+      drawUprightText(tOff ? 'OFFLINE' : 'TURRET', tcx, tcy + 9, textCounterRot, { color: tOff ? '#b07070' : '#ffe2a3' });
+      // Live HP bar directly beneath when damaged or hostile
+      if (tCur < tMax || khost) {
+        const bw = 34;
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.9)';
+        ctx.fillRect(tcx - bw * 0.5, tcy + 18, bw, 4.5);
+        ctx.fillStyle = tOff ? '#5c3b3b' : pal.bad;
+        ctx.fillRect(tcx - bw * 0.5, tcy + 18, bw * (tCur / tMax), 4.5);
       }
       ctx.restore();
     }

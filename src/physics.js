@@ -1285,6 +1285,8 @@ function update(dt) {
     }
 
     // Hostile Oakhaven Dome Defense Turret & world-space defense bolts (host-authoritative)
+    if (state.oakhavenTurretRecoil > 0) state.oakhavenTurretRecoil = Math.max(0, state.oakhavenTurretRecoil - dt * 5.5);
+    if (state.oakhavenTurretFlash > 0) state.oakhavenTurretFlash = Math.max(0, state.oakhavenTurretFlash - dt * 10.0);
     if (!isGuest()) {
       const tHp = Number(state.oakhavenTurretHp) || 0;
       if (state.oakhavenHostile && tHp > 0 && !isDockedAtOakhaven()) {
@@ -1297,6 +1299,8 @@ function update(dt) {
           state.oakhavenTurretFireCd = (Number(state.oakhavenTurretFireCd) || 0) - dt;
           if (state.oakhavenTurretFireCd <= 0) {
             state.oakhavenTurretFireCd = Number(CONFIG.oakhavenTurretFireInterval) || 1.65;
+            state.oakhavenTurretRecoil = 1.0;
+            state.oakhavenTurretFlash = 1.0;
             const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
             const startR = 1.6 * SHIP_GRID.tileW;
             if (!Array.isArray(state.stationBolts)) state.stationBolts = [];
@@ -1723,6 +1727,40 @@ function update(dt) {
           const dMe = Math.hypot((nx - c.x) * sw, (ny - c.y) * sh);
           if (dMe <= 14.5) {
             applyCrewDamage(18, 'blaster', 'Security Bot');
+            hit = true;
+            break;
+          }
+        }
+        // Player blaster vs Oakhaven interior Turret Control Core (5x5 CORE HUB upper-left: tx=7.1, ty=18.1)
+        if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && (Number(state.oakhavenTurretHp) || 0) > 0) {
+          const tcx = SHIP_GRID.originX + 7.1 * SHIP_GRID.tileW;
+          const tcy = SHIP_GRID.originY + 18.1 * SHIP_GRID.tileH;
+          if (Math.hypot((nx - tcx) * sw, (ny - tcy) * sh) <= 18.0) {
+            const cDmg = Number(CONFIG.turretCtrlBlasterDmg) || 2;
+            if (isGuest()) {
+              sendShipCmd('blaster_hit', { kind: 'turret_ctrl', dmg: cDmg });
+              AudioEngine.playTone(185, 0.09, 'sawtooth', 0.06, 100);
+            } else {
+              if (!state.oakhavenHostile) {
+                state.oakhavenHostile = true;
+                addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+              }
+              state.oakhavenTurretHp = Math.max(0, (Number(state.oakhavenTurretHp) || 0) - cDmg);
+              if (state.oakhavenTurretHp <= 0) {
+                AudioEngine.playAsteroidCrack();
+                addLog(`${CONFIG.originStation} Turret Control destroyed — dome turret DISABLED!`, 'ok');
+                syncUI();
+              } else {
+                AudioEngine.playTone(185, 0.09, 'sawtooth', 0.06, 100);
+              }
+            }
+            const htx = lastShipGeom.sx + tcx * sw;
+            const hty = lastShipGeom.sy + tcy * sh;
+            for (let k = 0; k < 10; k++) {
+              const ang = Math.random() * Math.PI * 2;
+              spawnParticle(htx, hty, Math.cos(ang) * 95, Math.sin(ang) * 95, 0.24, 2.3, k % 2 === 0 ? '#ff8b73' : '#f2b45a');
+            }
             hit = true;
             break;
           }
@@ -2506,7 +2544,7 @@ function fireBlasterBolt() {
       const col = damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
       spawnParticle(hx, hy, Math.cos(spAng) * spd, Math.sin(spAng) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
     }
-    state.blasterCooldown = 0.18;
+    state.blasterCooldown = Number(CONFIG.blasterCooldownSec) || 0.42;
     state.blasterRecoil = 1.0;
     state.blasterFlash = 1.0;
     AudioEngine.playBlaster();
@@ -2524,7 +2562,7 @@ function fireBlasterBolt() {
   };
   state.blasterBolts.push(bolt);
   broadcastBlasterBolt(bolt);
-  state.blasterCooldown = 0.18;
+  state.blasterCooldown = Number(CONFIG.blasterCooldownSec) || 0.42;
   state.blasterRecoil = 1.0;
   state.blasterFlash = 1.0;
   AudioEngine.playBlaster();

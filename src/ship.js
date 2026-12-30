@@ -794,13 +794,14 @@ function updateShipDoors(dt) {
 
 
 function makeInitialStationBots() {
+  const bHp = Number(CONFIG.oakhavenBotMaxHp) || 85;
   const mk = (id, tx, ty) => ({
     id,
     x: SHIP_GRID.originX + tx * SHIP_GRID.tileW,
     y: SHIP_GRID.originY + ty * SHIP_GRID.tileH,
     facingRad: -Math.PI * 0.5,
-    hp: 45,
-    maxHp: 45,
+    hp: bHp,
+    maxHp: bHp,
     fireCd: 0.8 + Math.random() * 0.6,
     hurtFlash: 0,
     dead: false
@@ -893,6 +894,8 @@ function makeInitialState(keepStats = false) {
     oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
     oakhavenTurretAngle: 0,
     oakhavenTurretFireCd: 1.2,
+    oakhavenTurretRecoil: 0,
+    oakhavenTurretFlash: 0,
     stationBolts: [],        // world-space hostile Oakhaven defense bolts
     scrap: 0,                // shared salvage Scrap collected from asteroids
     scrapDrops: [],          // world-space floating Scrap chunks [{ wx, wy, vx, vy, amt, life }]
