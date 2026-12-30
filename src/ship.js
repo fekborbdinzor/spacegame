@@ -184,17 +184,19 @@ function getNearbyInteractable(nx, ny) {
 
 function findClosedDoorAtNorm(nx, ny) {
   const docked = isDockedAtOakhaven();
+  const halfV = SHIP_GRID.tileH * 0.49;
+  const halfH = SHIP_GRID.tileW * 0.49;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
     if (d.isAirlock && !docked) {
-      if (Math.abs(nx - d.nx) <= 0.011 && Math.abs(ny - d.ny) <= 0.056) return d;
+      if (Math.abs(ny - d.ny) <= 0.028 && Math.abs(nx - d.nx) <= halfH) return d;
       continue;
     }
     if (d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
-      if (Math.abs(nx - d.nx) <= 0.011 && Math.abs(ny - d.ny) <= 0.056) return d;
+      if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= halfV) return d;
     } else {
-      if (Math.abs(ny - d.ny) <= 0.018 && Math.abs(nx - d.nx) <= 0.026) return d;
+      if (Math.abs(ny - d.ny) <= 0.028 && Math.abs(nx - d.nx) <= halfH) return d;
     }
   }
   return null;
@@ -232,6 +234,72 @@ function isPointInOakhavenTiles(nx, ny, padTiles = 0.14) {
   return true;
 }
 
+function getShipRoomAtExactNorm(nx, ny) {
+  const keys = Object.keys(lastRoomNorms);
+  for (let i = 0; i < keys.length; i++) {
+    const k = keys[i];
+    const r = lastRoomNorms[k];
+    if (nx >= r.x0 && nx < r.x1 && ny >= r.y0 && ny < r.y1) return k;
+  }
+  return null;
+}
+
+function getOpenDoorBetweenRooms(rA, rB, nx, ny) {
+  const halfV = SHIP_GRID.tileH * 0.43; // matches visual 0.86x door!
+  const halfH = SHIP_GRID.tileW * 0.43;
+  for (let i = 0; i < shipDoors.length; i++) {
+    const d = shipDoors[i];
+    const matches = (d.a === rA && d.b === rB) || (d.a === rB && d.b === rA);
+    if (!matches) continue;
+    if (d.isAirlock && !isDockedAtOakhaven()) continue;
+    if (!d.broken && d.open < 0.35) continue;
+    if (d.dir === 'v' && Math.abs(ny - d.ny) <= halfV) return d;
+    if (d.dir === 'h' && Math.abs(nx - d.nx) <= halfH) return d;
+  }
+  return null;
+}
+
+function checkBoltStepObstacle(prevX, prevY, nx, ny) {
+  // 1) Check closed doors anywhere along the step
+  const doorHit = findClosedDoorAtNorm(nx, ny) || findClosedDoorAtNorm((prevX + nx) * 0.5, (prevY + ny) * 0.5);
+  if (doorHit) return { hit: true, door: doorHit, prop: null };
+  // 2) Check solid console props
+  const propHit = findPropAtNorm(nx, ny);
+  if (propHit) return { hit: true, door: null, prop: propHit };
+  // 3) Check interior ship bulkhead walls (crossing between two different ship rooms without an open door!)
+  const rPrev = getShipRoomAtExactNorm(prevX, prevY);
+  const rNext = getShipRoomAtExactNorm(nx, ny);
+  if (rPrev && rNext && rPrev !== rNext) {
+    const midX = (prevX + nx) * 0.5;
+    const midY = (prevY + ny) * 0.5;
+    if (!getOpenDoorBetweenRooms(rPrev, rNext, midX, midY)) {
+      // If it crossed right at a closed door between those rooms, return it so it takes damage!
+      for (let i = 0; i < shipDoors.length; i++) {
+        const d = shipDoors[i];
+        const matches = (d.a === rPrev && d.b === rNext) || (d.a === rNext && d.b === rPrev);
+        if (!matches) continue;
+        if (d.dir === 'v' && Math.abs(midY - d.ny) <= SHIP_GRID.tileH * 0.49) return { hit: true, door: d, prop: null };
+        if (d.dir === 'h' && Math.abs(midX - d.nx) <= SHIP_GRID.tileW * 0.49) return { hit: true, door: d, prop: null };
+      }
+      return { hit: true, door: null, prop: null };
+    }
+  }
+  // 4) Check ship airlock -> station collar crossing when docked (or blocked when undocked)
+  const inPrevOak = isPointInOakhavenTiles(prevX, prevY, 0.0);
+  const inNextOak = isPointInOakhavenTiles(nx, ny, 0.0);
+  if ((rPrev === 'airlock' && !rNext && inNextOak) || (!rPrev && inPrevOak && rNext === 'airlock')) {
+    if (!isDockedAtOakhaven()) return { hit: true, door: null, prop: null };
+    const airDoor = getOpenDoorBetweenRooms('airlock', 'st_collar', (prevX + nx) * 0.5, (prevY + ny) * 0.5);
+    if (!airDoor) {
+      const closedAir = shipDoors.find((d) => d.id === 'airlock_collar');
+      return { hit: true, door: (closedAir && !closedAir.broken && closedAir.open < 0.35) ? closedAir : null, prop: null };
+    }
+  }
+  // 5) Check outer hull / station exterior wall bounds
+  if (!isBoltPassableNorm(nx, ny)) return { hit: true, door: null, prop: null };
+  return { hit: false, door: null, prop: null };
+}
+
 function isBoltPassableNorm(nx, ny) {
   if (isBlockedBySolidProp(nx, ny)) return false;
   if (findClosedDoorAtNorm(nx, ny)) return false;
@@ -243,14 +311,16 @@ function isBoltPassableNorm(nx, ny) {
   if (isDockedAtOakhaven() && isPointInOakhavenTiles(nx, ny, 0.01)) {
     return true;
   }
+  const halfV = SHIP_GRID.tileH * 0.43;
+  const halfH = SHIP_GRID.tileW * 0.43;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
     if (d.isAirlock && !isDockedAtOakhaven()) continue;
     if (!d.broken && d.open < 0.35) continue;
     if (d.dir === 'v') {
-      if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= 0.056) return true;
+      if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= halfV) return true;
     } else {
-      if (Math.abs(ny - d.ny) <= 0.025 && Math.abs(nx - d.nx) <= 0.026) return true;
+      if (Math.abs(ny - d.ny) <= 0.028 && Math.abs(nx - d.nx) <= halfH) return true;
     }
   }
   return false;
@@ -1394,6 +1464,7 @@ export {
   isBlockedBySolidProp,
   getNearbyInteractable,
   isBoltPassableNorm,
+  checkBoltStepObstacle,
   findClosedDoorAtNorm,
   getNearbyDamagedDoor,
   isWrenchActiveOnDeck,

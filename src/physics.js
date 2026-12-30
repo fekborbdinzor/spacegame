@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, 
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1560,10 +1560,12 @@ function update(dt) {
         state.blasterBolts.splice(i, 1);
         continue;
       }
-      const steps = 3;
+      const steps = 6;
       let hit = false;
       for (let s = 0; s < steps; s++) {
         const subDt = dt / steps;
+        const prevX = b.nx;
+        const prevY = b.ny;
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
         // Blaster PvP vs remote crewmates (when Host's Friendly Fire is ON)
@@ -1590,9 +1592,10 @@ function update(dt) {
             break;
           }
         }
-        if (!isBoltPassableNorm(nx, ny)) {
-          const hitDoor = findClosedDoorAtNorm(nx, ny);
-          const hitProp = hitDoor ? null : findPropAtNorm(nx, ny);
+        const obs = checkBoltStepObstacle(prevX, prevY, nx, ny);
+        if (obs.hit) {
+          const hitDoor = obs.door;
+          const hitProp = obs.prop;
           const hitSys = (gameSettings.friendlyFire && hitProp && hitProp.station && hitProp.station !== 'nav')
             ? state.systems[hitProp.station]
             : null;
@@ -1936,10 +1939,89 @@ function fireBlasterBolt() {
   const ly = 8.9 * scale;
   const mx = c.x + (cosA * lx - sinA * ly) / sw;
   const my = c.y + (sinA * lx + cosA * ly) / sh;
+  // Prevent poking the blaster muzzle through a closed door, wall, or prop!
+  let spawnX = mx;
+  let spawnY = my;
+  const raySteps = 8;
+  let px = c.x;
+  let py = c.y;
+  let muzzleBlocked = false;
+  let blockedObs = null;
+  for (let rs = 1; rs <= raySteps; rs++) {
+    const t = rs / raySteps;
+    const rx = c.x + (mx - c.x) * t;
+    const ry = c.y + (my - c.y) * t;
+    const obs = checkBoltStepObstacle(px, py, rx, ry);
+    if (obs.hit) {
+      muzzleBlocked = true;
+      blockedObs = obs;
+      spawnX = px;
+      spawnY = py;
+      break;
+    }
+    px = rx;
+    py = ry;
+  }
   if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+  if (muzzleBlocked && blockedObs) {
+    // Immediate point-blank impact right on this side of the door/wall/prop (never shoots through!)
+    const hitDoor = blockedObs.door;
+    const hitProp = blockedObs.prop;
+    const hitSys = (gameSettings.friendlyFire && hitProp && hitProp.station && hitProp.station !== 'nav')
+      ? state.systems[hitProp.station]
+      : null;
+    let damagedSomething = false;
+    if (hitDoor && (hitDoor.faction === 'station' || gameSettings.friendlyFire)) {
+      damagedSomething = true;
+      const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
+      if (isGuest()) {
+        sendShipCmd('blaster_hit', { kind: 'door', id: hitDoor.id, dmg: dDmg });
+        AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+      } else {
+        hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
+        if (hitDoor.faction === 'station' && !state.oakhavenHostile) {
+          state.oakhavenHostile = true;
+          addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+          AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+        }
+        if (hitDoor.hp <= 0 && !hitDoor.broken) {
+          hitDoor.broken = true;
+          hitDoor.open = 1;
+          AudioEngine.playAsteroidCrack();
+          addLog(`${hitDoor.faction === 'station' ? 'Station' : 'Bulkhead'} door destroyed — jammed open!`, 'warn');
+        } else {
+          AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+        }
+      }
+    } else if (hitSys) {
+      damagedSomething = true;
+      const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
+      if (isGuest()) {
+        sendShipCmd('blaster_hit', { kind: 'sys', id: hitProp.station, dmg });
+        AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+      } else {
+        hitSys.maint = Math.max(0, hitSys.maint - dmg);
+        AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+      }
+    }
+    const hx = lastShipGeom.sx + spawnX * sw;
+    const hy = lastShipGeom.sy + spawnY * sh;
+    const sparkCount = (hitDoor && hitDoor.broken) ? 14 : 6;
+    for (let k = 0; k < sparkCount; k++) {
+      const spAng = Math.atan2(-sinA, -cosA) + (Math.random() - 0.5) * 1.8;
+      const spd = 40 + Math.random() * 105;
+      const col = damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+      spawnParticle(hx, hy, Math.cos(spAng) * spd, Math.sin(spAng) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
+    }
+    state.blasterCooldown = 0.18;
+    state.blasterRecoil = 1.0;
+    state.blasterFlash = 1.0;
+    AudioEngine.playBlaster();
+    return true;
+  }
   const bolt = {
-    nx: mx,
-    ny: my,
+    nx: spawnX,
+    ny: spawnY,
     vx: cosA,
     vy: sinA,
     ang,

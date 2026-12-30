@@ -2156,9 +2156,9 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley (empty open deck bay; clearly lighter than exterior hull #252b38)
+  // Draw Galley (matches standard ship floor; label removed until room has props)
   const g = roomRects.galley;
-  ctx.fillStyle = '#453f3c';
+  ctx.fillStyle = '#3d4759';
   ctx.strokeStyle = '#151a24';
   ctx.lineWidth = 2.2;
   roundedRect(g.x, g.y, g.w, g.h, 4);
@@ -2166,7 +2166,6 @@ function render() {
   ctx.stroke();
   drawRoomTileGrid(g, 'galley');
   const shipTextCounterRot = -(getCameraRotation() + (Number(state.heading) || 0));
-  drawCornerRoomTag(g, 'GALLEY', shipTextCounterRot);
 
   // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
