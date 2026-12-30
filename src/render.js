@@ -2356,6 +2356,42 @@ function render() {
   // Draw physical interactive consoles & machinery attached to exact grid tiles
   drawShipProps(sx, sy, shipW, shipH);
 
+  // Draw persistent race-matched carnage marks on floor from fallen crewmates
+  if (Array.isArray(state.decals) && state.decals.length > 0) {
+    const extHid = !isDockedAtOakhaven() || getExteriorBlend() > 0.45;
+    ctx.save();
+    for (let i = 0; i < state.decals.length; i++) {
+      const dc = state.decals[i];
+      if (extHid && isCrewInOakhaven(dc.x, dc.y)) continue;
+      const dx = sx + shipW * dc.x;
+      const dy = sy + shipH * dc.y;
+      const col = dc.race === 'android' ? 'rgba(20, 26, 36, 0.78)'
+        : dc.race === 'ooze' ? 'rgba(63, 217, 155, 0.58)'
+        : dc.race === 'basalt' ? 'rgba(255, 132, 62, 0.62)'
+        : dc.race === 'chitin' ? 'rgba(186, 98, 46, 0.68)'
+        : 'rgba(148, 28, 34, 0.68)';
+      const accent = dc.race === 'android' ? '#88a0b8'
+        : dc.race === 'ooze' ? '#a6ffd9'
+        : dc.race === 'basalt' ? '#ffd08a'
+        : dc.race === 'chitin' ? '#d98e54'
+        : '#5e1418';
+      ctx.fillStyle = col;
+      ctx.beginPath();
+      ctx.ellipse(dx, dy, 12, 9.5, dc.seed * Math.PI, 0, Math.PI * 2);
+      ctx.fill();
+      // Scattered droplets / metallic shards
+      for (let k = 0; k < 5; k++) {
+        const a = (k * 1.256) + dc.seed * 6.28;
+        const dist = 10 + ((k * 3.7) % 8);
+        ctx.fillStyle = k % 2 === 0 ? col : accent;
+        ctx.beginPath();
+        ctx.arc(dx + Math.cos(a) * dist, dy + Math.sin(a) * dist, k % 2 === 0 ? 3.2 : 1.8, 0, Math.PI * 2);
+        ctx.fill();
+      }
+    }
+    ctx.restore();
+  }
+
   // Draw Oakhaven Station Security Bots (1 Android per port; draws blaster when hostile!)
   if (oakhavenRects && Array.isArray(state.stationBots)) {
     const hostileBots = !!state.oakhavenHostile;

@@ -2021,27 +2021,30 @@ function update(dt) {
     }
   }
 
-  // Oakhaven Station Security Bots AI (1 Android per cardinal dock bay!)
+  // Oakhaven Station Security Bots AI (1 Android per dock bay; ALL rally when hostile, never chase into collar!)
   if (isDockedAtOakhaven() && Array.isArray(state.stationBots)) {
     const swB = Math.max(1, lastShipGeom.shipW || 780);
     const shB = Math.max(1, lastShipGeom.shipH || 355);
     const peersB = getRemoteCrewList();
+    const collarLimitY = SHIP_GRID.originY + 6.32 * SHIP_GRID.tileH; // hard stop inside NORTH DOCK (never enter collar!)
+    const hostileAll = !!state.oakhavenHostile;
     for (let i = 0; i < state.stationBots.length; i++) {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
       if (bt.hurtFlash > 0) bt.hurtFlash = Math.max(0, bt.hurtFlash - dt * 3.0);
-      // Find closest live crewmate inside Oakhaven Station
+      // When hostile, rally from ANY distance on the station (otherwise only notice within 6.5 tiles)
       let target = null;
-      let bestDistT = 6.5;
+      let bestDistT = hostileAll ? 60 : 6.5;
       const cand = [{ x: c.x, y: c.y, down: (Number(c.respawnTimer) || 0) > 0 }].concat(peersB);
       for (const p of cand) {
         if (!p || p.down || !isCrewInOakhaven(p.x, p.y)) continue;
+        if (p.y < collarLimitY) continue; // ignore players standing inside collar / on ship
         const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
         if (dT < bestDistT) { bestDistT = dT; target = p; }
       }
       if (target) {
         bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
-        if (state.oakhavenHostile && !isGuest()) {
+        if (hostileAll && !isGuest()) {
           // Dense ray-step line-of-sight check (~every 4px) so thin closed doors NEVER slip between samples!
           let hasLOS = true;
           const distPxLOS = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
@@ -2059,16 +2062,31 @@ function update(dt) {
             lx = tx;
             ly = ty;
           }
-          // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
-          if (bt.hp <= (bt.maxHp || 45) * 0.5) {
-            const angAway = bt.facingRad + Math.PI;
-            const weave = Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
-            const mvSpd = 0.085;
-            const tryBx = bt.x + Math.cos(angAway + weave) * mvSpd * dt;
-            const tryBy = bt.y + (Math.sin(angAway + weave) * mvSpd * dt) / walkAspect;
-            if (isWalkableCrewNorm(tryBx, tryBy, true)) {
-              bt.x = tryBx;
-              bt.y = tryBy;
+          const isLowHp = bt.hp <= (bt.maxHp || 85) * 0.5;
+          let moveAng = null;
+          let mvSpd = 0.0;
+          if (isLowHp && hasLOS && bestDistT <= 6.5) {
+            // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
+            moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
+            mvSpd = 0.085;
+          } else if (!hasLOS || bestDistT > 3.6) {
+            // Rally & advance smoothly toward the player along Oakhaven's hallways (stop outside collar!)
+            moveAng = bt.facingRad;
+            mvSpd = 0.115;
+          }
+          if (moveAng !== null && mvSpd > 0) {
+            const stepX = Math.cos(moveAng) * mvSpd * dt;
+            const stepY = (Math.sin(moveAng) * mvSpd * dt) / walkAspect;
+            const tryX = bt.x + stepX;
+            const tryY = Math.max(collarLimitY, bt.y + stepY);
+            if (isWalkableCrewNorm(tryX, tryY, true)) {
+              bt.x = tryX; bt.y = tryY;
+              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
+            } else if (isWalkableCrewNorm(tryX, bt.y, true)) {
+              bt.x = tryX;
+              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
+            } else if (isWalkableCrewNorm(bt.x, tryY, true)) {
+              bt.y = tryY;
               bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
             } else {
               bt.walkCycle = 0;
@@ -2077,7 +2095,7 @@ function update(dt) {
             bt.walkCycle = 0;
           }
           bt.fireCd = (Number(bt.fireCd) || 0) - dt;
-          if (hasLOS && bt.fireCd <= 0) {
+          if (hasLOS && bestDistT <= 6.5 && bt.fireCd <= 0) {
             bt.fireCd = 0.62; // snappier, more dangerous fire rate!
             const cA = Math.cos(bt.facingRad);
             const sA = Math.sin(bt.facingRad);

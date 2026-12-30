@@ -440,7 +440,10 @@ function applyCrewDamage(rawAmount, kind = 'blaster', sourceName = '') {
     AudioEngine.playTone(kind === 'ion' ? 310 : 145, 0.09, 'sawtooth', 0.08, 72);
   }
   if (c.hp <= 0) {
-    c.respawnTimer = Number(CONFIG.crewRespawnSec) || 3.0;
+    c.respawnTimer = Number(CONFIG.crewRespawnSec) || 10.0;
+    if (!Array.isArray(state.decals)) state.decals = [];
+    state.decals.push({ x: c.x, y: c.y, race: c.race || 'human', seed: Math.random() });
+    if (state.decals.length > 24) state.decals.shift();
     if (state.stationed) setStationed(false);
     state.blasterFireHeld = false;
     state.wrenchActive = false;
@@ -901,6 +904,7 @@ function makeInitialState(keepStats = false) {
     scrap: 0,                // shared salvage Scrap collected from asteroids
     scrapDrops: [],          // world-space floating Scrap chunks [{ wx, wy, vx, vy, amt, life }]
     stationBots: makeInitialStationBots(), // 4 Android security bots (1 per Oakhaven dock bay!)
+    decals: [],              // persistent floor carnage marks from fallen crewmates
     kioskOpen: false,
     airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
     airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize
