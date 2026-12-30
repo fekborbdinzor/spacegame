@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, O
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipDoors, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isBlockedBySolidProp, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1953,12 +1953,23 @@ function update(dt) {
         } else {
           obs = checkBoltStepObstacle(prevX, prevY, nx, ny);
         }
+        // Hostile bot bolts pass straight through WRECKED consoles (or non-system props like Helm/Crate) so Ooze can't hide forever!
+        if (b.bot && obs.hit && obs.prop) {
+          const pId = obs.prop.id;
+          const pSt = obs.prop.station;
+          if (pId === 'medbay' && state.cloneBayDisabled) obs = { hit: false, door: null, prop: null };
+          else if (pId === 'nav' || pId === 'cargo_crate') obs = { hit: false, door: null, prop: null };
+          else if (pSt && pSt !== 'nav' && state.systems[pSt] && (Number(state.systems[pSt].maint) || 0) <= 0) {
+            obs = { hit: false, door: null, prop: null };
+          }
+        }
         if (obs.hit) {
           const hitDoor = obs.door;
           const hitProp = obs.prop;
           const hitSys = (gameSettings.friendlyFire && hitProp && hitProp.station && hitProp.station !== 'nav')
             ? state.systems[hitProp.station]
             : null;
+          const botHitSys = !!(b.bot && hitProp && hitProp.station && hitProp.station !== 'nav' && state.systems[hitProp.station]);
           let damagedSomething = false;
           // Bot breaches CLOSED SHIP doors (NEVER its own station doors!)
           const canDmgDoor = !!(hitDoor && (b.bot ? hitDoor.faction !== 'station' : (hitDoor.faction === 'station' || gameSettings.friendlyFire)));
@@ -1998,13 +2009,13 @@ function update(dt) {
                 syncUI();
               }
             }
-          } else if (!b.remote && !b.bot && hitSys) {
+          } else if (!b.remote && ((!b.bot && hitSys) || botHitSys)) {
             damagedSomething = true;
-            const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
-            if (isGuest()) {
+            const dmg = b.bot ? 6.0 : (Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0);
+            if (!b.bot && isGuest()) {
               sendShipCmd('blaster_hit', { kind: 'sys', id: hitProp.station, dmg });
               AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
-            } else {
+            } else if (!isGuest()) {
               const res = applySystemBlasterDamage(hitProp.station, dmg);
               if (res.destroyed) {
                 spawnRoomBurst(hitProp.station, 16, '#ff8b73');
@@ -2118,6 +2129,7 @@ function update(dt) {
           }
 
           // 2) Dense ray-step LOS check (~every 4px) from BOTH bot center AND actual blaster muzzle!
+          const targetProp = !targetIsCloneBay ? findPropAtNorm(target.x, target.y) : null;
           const rayClear = (fx, fy, txEnd, tyEnd) => {
             const distPxR = Math.hypot((txEnd - fx) * swB, (tyEnd - fy) * shB);
             const stepsR = Math.max(10, Math.ceil(distPxR / 4));
@@ -2131,6 +2143,11 @@ function update(dt) {
               const ob = checkBoltStepObstacle(lx, ly, tx, ty);
               if (ob.hit) {
                 if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') return true;
+                if (targetProp && ob.prop && ob.prop.id === targetProp.id) return true;
+                // Wrecked consoles don't block bot line of fire!
+                if (ob.prop && ob.prop.station && ob.prop.station !== 'nav' && state.systems[ob.prop.station] && (Number(state.systems[ob.prop.station].maint) || 0) <= 0) {
+                  lx = tx; ly = ty; continue;
+                }
                 return false;
               }
               lx = tx;
@@ -2234,20 +2251,23 @@ function update(dt) {
             const tryX = bt.x + stepX;
             const tryY = bt.y + stepY;
             if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
-              if (isWalkableCrewNorm(tryX, tryY, true)) { bt.x = tryX; bt.y = tryY; }
-              else if (isWalkableCrewNorm(tryX, bt.y, true)) bt.x = tryX;
-              else if (isWalkableCrewNorm(bt.x, tryY, true)) bt.y = tryY;
+              if (isWalkableCrewNorm(tryX, tryY, false)) { bt.x = tryX; bt.y = tryY; }
+              else if (isWalkableCrewNorm(tryX, bt.y, false)) bt.x = tryX;
+              else if (isWalkableCrewNorm(bt.x, tryY, false)) bt.y = tryY;
             } else {
-              // Prevent walking straight through a CLOSED ship door, with smooth wall-slide along door face
-              const doorAtBoth = findClosedDoorAtNorm(tryX, tryY);
-              if (!doorAtBoth || doorAtBoth.faction === 'station') {
+              // Prevent walking straight through CLOSED ship doors OR solid consoles (so Ooze can't melt bots inside props!)
+              const blockedAt = (px, py) => {
+                const cd = findClosedDoorAtNorm(px, py);
+                if (cd && cd.faction !== 'station') return true;
+                return isBlockedBySolidProp(px, py);
+              };
+              if (!blockedAt(tryX, tryY)) {
                 bt.x = tryX;
                 bt.y = tryY;
-              } else {
-                const doorAtX = findClosedDoorAtNorm(tryX, bt.y);
-                const doorAtY = findClosedDoorAtNorm(bt.x, tryY);
-                if (!doorAtX || doorAtX.faction === 'station') bt.x = tryX;
-                else if (!doorAtY || doorAtY.faction === 'station') bt.y = tryY;
+              } else if (!blockedAt(tryX, bt.y)) {
+                bt.x = tryX;
+              } else if (!blockedAt(bt.x, tryY)) {
+                bt.y = tryY;
               }
             }
             bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
@@ -2308,8 +2328,8 @@ function update(dt) {
             const pushPx = Math.min(2.2, (minSepPx - dPx) * 0.35);
             const ox = (Math.cos(ang) * pushPx) / swB;
             const oy = (Math.sin(ang) * pushPx) / shB;
-            if (isWalkableCrewNorm(a.x - ox, a.y - oy, true)) { a.x -= ox; a.y -= oy; }
-            if (isWalkableCrewNorm(b.x + ox, b.y + oy, true)) { b.x += ox; b.y += oy; }
+            if (isWalkableCrewNorm(a.x - ox, a.y - oy, false)) { a.x -= ox; a.y -= oy; }
+            if (isWalkableCrewNorm(b.x + ox, b.y + oy, false)) { b.x += ox; b.y += oy; }
           }
         }
       }
