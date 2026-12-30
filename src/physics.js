@@ -1,5 +1,5 @@
 // Asteroids, swept collisions, particles, hazards, voyage progression, and main simulation tick.
-import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
+import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
@@ -1647,7 +1647,67 @@ function update(dt) {
             break;
           }
         }
-        const obs = b.eva ? { hit: false, door: null, prop: null } : checkBoltStepObstacle(prevX, prevY, nx, ny);
+        let obs = { hit: false, door: null, prop: null };
+        let evaHitColor = null;
+        if (b.eva) {
+          // EVA bolt vs ship exterior hull ellipse (excluding open airlock hatch zone)
+          const hdx = (nx - 0.50) / 0.49;
+          const hdy = (ny - 0.52) / 0.37;
+          const inOpenHatch = nx >= SHIP_GRID.originX + 8 * SHIP_GRID.tileW && nx <= SHIP_GRID.originX + 9 * SHIP_GRID.tileW && ny >= SHIP_GRID.originY + 3.6 * SHIP_GRID.tileH;
+          if (!inOpenHatch && (hdx * hdx + hdy * hdy) <= 1.0) {
+            obs = { hit: true, door: null, prop: null };
+            evaHitColor = '#f2b45a';
+          } else if (!isDockedAtOakhaven()) {
+            // EVA bolt vs Oakhaven Station shield & ring/hub armor in world space!
+            const hAng = Number(state.heading) || 0;
+            const cH = Math.cos(hAng);
+            const sH = Math.sin(hAng);
+            const locX = nx - 0.50;
+            const locY = (ny - 0.52) * walkAspect;
+            const bWx = (Number(state.shipX) || 0) + locX * cH - locY * sH;
+            const bWy = (Number(state.shipY) || 0) + locX * sH + locY * cH;
+            const oDist = Math.hypot(bWx - OAKHAVEN_WORLD_CENTER.x, bWy - OAKHAVEN_WORLD_CENTER.y);
+            const oakShR = (OAKHAVEN_RING_OUTER_TILES + 1.15) * SHIP_GRID.tileW;
+            const oakOutR = OAKHAVEN_RING_OUTER_TILES * SHIP_GRID.tileW;
+            const oakInR = OAKHAVEN_RING_INNER_TILES * SHIP_GRID.tileW;
+            const oakHubR = 3.85 * SHIP_GRID.tileW;
+            const shDown = (Number(state.oakhavenShieldDownTimer) || 0) > 0;
+            const shMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
+            const prevLocX = prevX - 0.50;
+            const prevLocY = (prevY - 0.52) * walkAspect;
+            const pWx = (Number(state.shipX) || 0) + prevLocX * cH - prevLocY * sH;
+            const pWy = (Number(state.shipY) || 0) + prevLocX * sH + prevLocY * cH;
+            const pDist = Math.hypot(pWx - OAKHAVEN_WORLD_CENTER.x, pWy - OAKHAVEN_WORLD_CENTER.y);
+            if (!shDown && (Number(state.oakhavenShieldHp) ?? shMax) > 0 && pDist > oakShR * 0.96 && oDist <= oakShR) {
+              obs = { hit: true, door: null, prop: null };
+              evaHitColor = '#8ce0ff';
+              if (!b.remote && !isGuest()) {
+                if (!state.oakhavenHostile) {
+                  state.oakhavenHostile = true;
+                  addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                  AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+                }
+                state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? shMax) - 0.5);
+                state.oakhavenShieldFlash = 0.85;
+                state.oakhavenShieldHitAngle = Math.atan2(bWy - OAKHAVEN_WORLD_CENTER.y, bWx - OAKHAVEN_WORLD_CENTER.x);
+                if (state.oakhavenShieldHp <= 0) {
+                  state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
+                  addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
+                }
+              }
+            } else if ((oDist <= oakOutR && oDist >= oakInR) || oDist <= oakHubR) {
+              obs = { hit: true, door: null, prop: null };
+              evaHitColor = '#ffb37a';
+              if (!b.remote && !isGuest() && !state.oakhavenHostile) {
+                state.oakhavenHostile = true;
+                addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+              }
+            }
+          }
+        } else {
+          obs = checkBoltStepObstacle(prevX, prevY, nx, ny);
+        }
         if (obs.hit) {
           const hitDoor = obs.door;
           const hitProp = obs.prop;
@@ -1696,7 +1756,7 @@ function update(dt) {
           for (let k = 0; k < sparkCount; k++) {
             const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * (hitDoor && hitDoor.broken ? 2.4 : 1.4);
             const spd = 40 + Math.random() * 105;
-            const col = damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a');
+            const col = evaHitColor || (damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a'));
             spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
           }
           hit = true;

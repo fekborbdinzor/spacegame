@@ -2989,7 +2989,7 @@ function drawShipProps(sx, sy, shipW, shipH) {
     ctx.fill();
 
     // Bespoke top-down console / machine art per station
-    if (p.id === 'airlock_ctrl') {
+    if (p.id === 'airlock_ctrl' || p.id === 'airlock_ctrl_ext') {
       const atmoV = Number.isFinite(Number(state.airlockAtmo)) ? Number(state.airlockAtmo) : 1;
       const tgtV = Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1;
       const cyc = Math.abs(tgtV - atmoV) > 0.01;

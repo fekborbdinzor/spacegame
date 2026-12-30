@@ -966,7 +966,7 @@ function setStationed(nextStationed) {
     if (state.mode !== 'playing' || state.crew.state === 'walk') return;
     const prop = getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y);
     if (!prop) return; // strictly require standing near an interactable console/object
-    if (prop.id === 'airlock_ctrl') {
+    if (prop.id === 'airlock_ctrl' || prop.id === 'airlock_ctrl_ext') {
       toggleAirlockAtmo();
       return;
     }
