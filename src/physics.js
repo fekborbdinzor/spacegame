@@ -689,8 +689,8 @@ function update(dt) {
     if (typeof clearHelmKeysOnly === 'function') clearHelmKeysOnly();
   }
 
-  // Smooth WASD keyboard control for Throttle (W/S) & Helm Steering (A/D) — Navigation room only
-  if (isCrewInNav()) {
+  // Smooth WASD keyboard control for Throttle (W/S) & Helm Steering (A/D) — Navigation room only when free
+  if (isCrewInNav() && !isShipMotionLocked()) {
     const thrDir = (keysHeld.w ? 1 : 0) - (keysHeld.s ? 1 : 0);
     if (thrDir !== 0) {
       if ((state.throttleDetentPause || 0) > 0) {
@@ -1538,13 +1538,24 @@ function update(dt) {
       state.helmSteer = 0;
       state.helmLeverFloat = 0;
       state.turnRateDegPerSec = 0;
+      state.liveTurnRateDegPerSec = 0;
+      state.turnLockDir = 0;
+      state.helmPointerHeld = false;
       state.collarExtend = 1;
+      if ((Number(state.dockUndockGrace) || 0) > 0) {
+        state.dockUndockGrace = Math.max(0, (Number(state.dockUndockGrace) || 0) - dt);
+      }
     } else if (state.dockPhase === 'undocking') {
       state.vx = 0;
       state.vy = 0;
       state.velocity = 0;
       state.throttle = 0;
       state.helmSteer = 0;
+      state.turnRateDegPerSec = 0;
+      state.liveTurnRateDegPerSec = 0;
+      state.turnLockDir = 0;
+      state.helmPointerHeld = false;
+      state.dockUndockGrace = 0;
       state.collarExtend = Math.max(0, (Number(state.collarExtend) ?? 1) - collarRate * dt);
       if (state.collarExtend <= 0.001) {
         state.collarExtend = 0;
@@ -1606,6 +1617,7 @@ function update(dt) {
         if (state.collarExtend >= 0.999) {
           state.collarExtend = 1;
           state.dockPhase = 'docked';
+          state.dockUndockGrace = Number(CONFIG.dockUndockGraceSec) || 1.0;
           state.airlockTargetAtmo = 1; // equalize with pressurized station automatically on dock!
           addLog(`Docked at ${CONFIG.originStation} (${activePort.id.toUpperCase()}) — airlock unsealed.`, 'ok');
           AudioEngine.playChime([330, 440, 523.25], 0.12, 0.07);

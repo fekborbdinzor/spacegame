@@ -1,5 +1,5 @@
 // Zero-dependency WebSocket co-op client (host-authoritative room relay).
-import { RACES, RACE_SKINS, SHIP_GRID, ONLINE_SERVER_URL, PROTOCOL_VERSION, sysKeys } from './config.js';
+import { CONFIG, RACES, RACE_SKINS, SHIP_GRID, ONLINE_SERVER_URL, PROTOCOL_VERSION, sysKeys } from './config.js';
 import { state, shipDoors, asteroidField, gameSettings, getRaceSkinIdx } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
@@ -937,7 +937,14 @@ function applyShipSnapshot(d) {
   }
   state.hull = Number.isFinite(d.hull) ? d.hull : state.hull;
   if (Number.isFinite(d.rd)) state.repairsDone = d.rd;
-  if (d.dp) state.dockPhase = d.dp;
+  if (d.dp) {
+    if (d.dp === 'docked' && state.dockPhase === 'docking') {
+      state.dockUndockGrace = Number(CONFIG.dockUndockGraceSec) || 1.0;
+    } else if (d.dp !== 'docked') {
+      state.dockUndockGrace = 0;
+    }
+    state.dockPhase = d.dp;
+  }
   if (d.dpt) state.dockPort = d.dpt;
   if (Number.isFinite(d.ce)) state.collarExtend = d.ce;
   if (Number.isFinite(d.osh)) state.oakhavenShieldHp = d.osh;

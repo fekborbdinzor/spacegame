@@ -204,7 +204,8 @@ const CONFIG = {
   dockMaxDistWorld: 1.8,                  // Max distance (shipW) from station to engage Docking Autopilot
   dockMaxSpeed: 0.45,                     // Max speed to engage Docking Autopilot
   dockMaxAngleDeg: 25,                    // Max heading error (deg) from 0 deg bow-right to dock
-  collarAnimSec: 1.1                      // Seconds for docking collar to extend/retract               // Clearance gap between docking collar and stern/bow (of shipW)
+  collarAnimSec: 1.1,                     // Seconds for docking collar to extend/retract
+  dockUndockGraceSec: 1.0                 // Grace window after docking completes before WASD can auto-undock
 };
 
 /* ---------- CONSTANTS & FLAVOR ---------- */

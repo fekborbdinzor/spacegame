@@ -1004,6 +1004,7 @@ function makeInitialState(keepStats = false) {
     deckFollowY: 0,
     dockPhase: 'docked',     // 'docked' | 'undocking' | 'free' | 'docking'
     dockPort: 'north',       // 'north' | 'east' | 'south' | 'west'
+    dockUndockGrace: 0,      // Grace timer (s) after docking finishes before WASD auto-undocks
     collarExtend: 1.0,       // 0 = retracted into station, 1 = extended & sealed to ship AIRLOCK
     oakhavenShieldHp: Number(CONFIG.oakhavenShieldMax) || 28,
     oakhavenShieldMax: Number(CONFIG.oakhavenShieldMax) || 28,

@@ -1346,6 +1346,20 @@ window.addEventListener('keydown', (e) => {
   }
   if (k in keysHeld) {
     if (!isCrewInNav()) return;
+    const isMoveKey = (k === 'w' || k === 'a' || k === 's' || k === 'd');
+    // Auto-undock on a fresh WASD (or Shift+WASD) press while docked, once the post-dock grace period clears
+    if (isMoveKey && state.dockPhase === 'docked') {
+      if (!e.repeat && (Number(state.dockUndockGrace) || 0) <= 0) {
+        toggleDock();
+        if (e.shiftKey && k in rcsKeys) {
+          rcsKeys[k] = true;
+          keysHeld[k] = false;
+        } else {
+          keysHeld[k] = true;
+        }
+      }
+      return;
+    }
     // Shift + W/A/S/D fires cardinal RCS nudge thrusters WITHOUT changing throttle or helm steering!
     if (e.shiftKey && k in rcsKeys) {
       rcsKeys[k] = true;
@@ -1359,6 +1373,7 @@ window.addEventListener('keydown', (e) => {
         syncUI();
         return;
       }
+      if (state.dockPhase && state.dockPhase !== 'free') return;
       // Immediate crisp single-tap nudge (holding then ramps smoothly via update(dt))
       if (k === 'w' || k === 's') {
         const dir = k === 'w' ? 1 : -1;
