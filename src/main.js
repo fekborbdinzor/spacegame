@@ -3,12 +3,12 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
-import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster } from './inventory.js';
+import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster, addItemToInventory, removeItemFromInventory, countItemInInventory, isInjectorActiveOnDeck, useEquippedInjector } from './inventory.js';
 import { netState, isGuest, setConnMode, setCustomServerUrl, registerNetCallbacks, hostRoom, joinRoom, leaveRoom, saveCallsign, notifyProfileChanged, sendShipCmd, sendCrewChat, sendDeckPing, tickMultiplayer } from './net.js';
 
 /* ---------- EVENT LISTENERS ---------- */
@@ -383,11 +383,21 @@ registerNetCallbacks({
             }
           }
         } else if (payload.kind === 'sys' && gameSettings.friendlyFire) {
-          const sys = state.systems[payload.id];
-          if (sys) {
-            const dmg = Math.max(0, Math.min(20, Number(payload.dmg) || 4));
-            sys.maint = Math.max(0, sys.maint - dmg);
-          }
+          const dmg = Math.max(0, Math.min(20, Number(payload.dmg) || 4));
+          const res = applySystemBlasterDamage(payload.id, dmg);
+          if (res.destroyed) spawnRoomBurst(payload.id, 16, '#ff8b73');
+        }
+        break;
+      }
+      case 'cargo_transfer': {
+        if (!state.cargoCrate) state.cargoCrate = { injector: 0, parts: 0 };
+        const id = payload.itemId === 'parts' ? 'parts' : 'injector';
+        if (payload.dir === 'take' && (state.cargoCrate[id] || 0) > 0) {
+          state.cargoCrate[id] -= 1;
+          syncUI();
+        } else if (payload.dir === 'store') {
+          state.cargoCrate[id] = (state.cargoCrate[id] || 0) + 1;
+          syncUI();
         }
         break;
       }
@@ -524,6 +534,35 @@ if (coopJoinBtn) {
     );
   });
 }
+const cargoCloseBtn = document.getElementById('cargoCloseBtn');
+if (cargoCloseBtn) {
+  cargoCloseBtn.addEventListener('click', () => toggleCargoCrate(false));
+}
+const cargoRowsEl = document.getElementById('cargoRows');
+if (cargoRowsEl) {
+  cargoRowsEl.addEventListener('click', (e) => {
+    const btn = e.target.closest('button[data-cargo-action]');
+    if (!btn || !state || !state.cargoCrate) return;
+    const action = btn.dataset.cargoAction;
+    const itemId = btn.dataset.cargoItem;
+    if (action === 'take' && (state.cargoCrate[itemId] || 0) > 0) {
+      if (addItemToInventory(itemId, 1)) {
+        if (isGuest()) sendShipCmd('cargo_transfer', { dir: 'take', itemId });
+        else state.cargoCrate[itemId] -= 1;
+        AudioEngine.playTone(460, 0.06, 'triangle', 0.06, 620);
+        syncUI();
+      }
+    } else if (action === 'store' && countItemInInventory(itemId) > 0) {
+      if (removeItemFromInventory(itemId, 1)) {
+        if (isGuest()) sendShipCmd('cargo_transfer', { dir: 'store', itemId });
+        else state.cargoCrate[itemId] = (state.cargoCrate[itemId] || 0) + 1;
+        AudioEngine.playTone(340, 0.06, 'triangle', 0.05, 250);
+        syncUI();
+      }
+    }
+  });
+}
+
 const shipNameInput = document.getElementById('shipNameInput');
 if (shipNameInput) {
   shipNameInput.addEventListener('input', () => {
@@ -904,6 +943,14 @@ canvas.addEventListener('pointerdown', (e) => {
     state.wrenchActive = true;
     return;
   }
+  if (isInjectorActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.unlock();
+    if (useEquippedInjector()) {
+      addLog(`Used Med Injector (+${CONFIG.medInjectorHeal || 45} HP).`, 'ok');
+      syncUI();
+    }
+    return;
+  }
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
   try { canvas.setPointerCapture(e.pointerId); } catch (_) {}
 
@@ -953,6 +1000,14 @@ canvas.addEventListener('pointermove', (e) => {
     if (isWrenchActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
     AudioEngine.unlock();
     state.wrenchActive = true;
+    return;
+  }
+  if (isInjectorActiveOnDeck() && e.pointerType !== 'touch' && e.button === 0) {
+    AudioEngine.unlock();
+    if (useEquippedInjector()) {
+      addLog(`Used Med Injector (+${CONFIG.medInjectorHeal || 45} HP).`, 'ok');
+      syncUI();
+    }
     return;
   }
   activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });

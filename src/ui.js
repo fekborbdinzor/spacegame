@@ -7,7 +7,7 @@ import { findRoomContainingNorm, getPropById, getNearbyInteractable, isBlasterAc
 import { getEffectiveWeaponPower } from './weapons.js';
 import { spawnRoomBurst, getKestrelBeltProximity, generateAsteroidField } from './physics.js';
 import { drawShieldWheel } from './render.js';
-import { syncInventoryUI } from './inventory.js';
+import { syncInventoryUI, countItemInInventory } from './inventory.js';
 import { netState, isMultiplayer, isHost, notifyHostGameStarted, notifyHostReset, broadcastHostLog, getStationOccupant, isGuest, sendShipCmd } from './net.js';
 
 const RACE_DOT_COLORS = {
@@ -538,6 +538,53 @@ function showGameOverModal() {
 
 
 /* ---------- UI SYNC ---------- */
+function syncCargoCrateUI() {
+  const panel = document.getElementById('cargoCratePanel');
+  const rowsEl = document.getElementById('cargoRows');
+  if (!panel || !rowsEl || !state) return;
+  const open = !!(state.cargoOpen && state.mode === 'playing' && !state.stationed);
+  panel.style.display = open ? '' : 'none';
+  if (!open) return;
+  const cc = state.cargoCrate || { injector: 0, parts: 0 };
+  const items = [
+    { id: 'injector', label: 'Med Injector (+45 HP)', crateQty: Math.max(0, cc.injector || 0), bagQty: countItemInInventory('injector') },
+    { id: 'parts', label: 'Repair Parts', crateQty: Math.max(0, cc.parts || 0), bagQty: countItemInInventory('parts') }
+  ];
+  rowsEl.innerHTML = '';
+  for (const it of items) {
+    const row = document.createElement('div');
+    row.className = 'cargo-row';
+    const meta = document.createElement('div');
+    meta.className = 'cargo-item-meta';
+    const nm = document.createElement('div');
+    nm.className = 'cargo-item-name';
+    nm.textContent = it.label;
+    const qt = document.createElement('div');
+    qt.className = 'cargo-item-qty';
+    qt.textContent = `Crate: ${it.crateQty} · Bag: ${it.bagQty}`;
+    meta.append(nm, qt);
+    const btns = document.createElement('div');
+    btns.className = 'cargo-item-btns';
+    const takeBtn = document.createElement('button');
+    takeBtn.type = 'button';
+    takeBtn.className = 'coop-btn small primary';
+    takeBtn.textContent = 'Take';
+    takeBtn.disabled = it.crateQty <= 0;
+    takeBtn.dataset.cargoAction = 'take';
+    takeBtn.dataset.cargoItem = it.id;
+    const storeBtn = document.createElement('button');
+    storeBtn.type = 'button';
+    storeBtn.className = 'coop-btn small';
+    storeBtn.textContent = 'Store';
+    storeBtn.disabled = it.bagQty <= 0;
+    storeBtn.dataset.cargoAction = 'store';
+    storeBtn.dataset.cargoItem = it.id;
+    btns.append(takeBtn, storeBtn);
+    row.append(meta, btns);
+    rowsEl.appendChild(row);
+  }
+}
+
 function updateShieldLiveUI() {
   if (!state) return;
   const effLvl = getEffectiveShieldPower();
@@ -611,6 +658,7 @@ window.addEventListener('resize', syncStationBarOffset);
 
 function syncUI() {
   syncStationBarOffset();
+  syncCargoCrateUI();
   const beltProxUI = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
 
   const pal = getStatusPalette();
@@ -1122,5 +1170,6 @@ export {
   showGameOverModal,
   updateShieldLiveUI,
   syncStationBarOffset,
+  syncCargoCrateUI,
   syncUI
 };

@@ -342,6 +342,38 @@ function isBlasterActiveOnDeck() {
   return !!(eq && eq.id === 'blaster');
 }
 
+function applySystemBlasterDamage(sysKey, rawDmg) {
+  if (!state || !state.systems || !state.systems[sysKey]) return { destroyed: false, hullDmg: 0 };
+  const sys = state.systems[sysKey];
+  const prev = Math.max(0, Number(sys.maint) || 0);
+  const dmg = Math.max(0, Number(rawDmg) || 0);
+  sys.maint = Math.max(0, prev - dmg);
+  if (prev > 0 && sys.maint <= 0) {
+    const hullDmg = Number(CONFIG.systemDestroyHullDmg) || 12;
+    state.hull = Math.max(0, (Number(state.hull) || 0) - hullDmg);
+    if (!sys.fault) {
+      sys.fault = sysKey === 'reactor' ? 'surge' : (sysKey === 'sensors' ? 'glitch' : (sysKey === 'shields' ? 'leak' : 'offline'));
+      sys.repair = 0;
+    }
+    if (sysKey === 'shields') state.shieldHp = 0;
+    enforcePowerBudget();
+    AudioEngine.playAsteroidCrack();
+    addLog(`${sys.name} destroyed — hull breach! (−${hullDmg}% HULL)`, 'bad');
+    syncUI();
+    return { destroyed: true, hullDmg };
+  }
+  return { destroyed: false, hullDmg: 0 };
+}
+
+function toggleCargoCrate(forceState) {
+  if (!state || state.mode !== 'playing') return false;
+  const next = typeof forceState === 'boolean' ? forceState : !state.cargoOpen;
+  state.cargoOpen = next;
+  AudioEngine.playClick();
+  syncUI();
+  return true;
+}
+
 function getCrewRace(raceId) {
   const id = raceId || (state && state.crew && state.crew.race) || (gameSettings && gameSettings.race) || 'human';
   return RACES[id] || RACES.human;
@@ -811,6 +843,8 @@ function makeInitialState(keepStats = false) {
     oakhavenHostile: false,
     airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
     airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize
+    cargoCrate: { injector: 3, parts: 0 }, // shared ship storage crate
+    cargoOpen: false,
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,
@@ -979,6 +1013,16 @@ function setStationed(nextStationed) {
     if (!prop) return; // strictly require standing near an interactable console/object
     if (prop.id === 'airlock_ctrl' || prop.id === 'airlock_ctrl_ext') {
       toggleAirlockAtmo();
+      return;
+    }
+    if (prop.id === 'cargo_crate') {
+      toggleCargoCrate();
+      return;
+    }
+    if (prop.id === 'medbay') {
+      AudioEngine.playChime([440, 554.37], 0.08, 0.05);
+      addLog('Clone Bay active — stand nearby to heal & respawn here.', 'ok');
+      syncUI();
       return;
     }
     const occ = getStationOccupant(prop.id);
@@ -1530,6 +1574,8 @@ export {
   getOakhavenDockStatus,
   toggleDock,
   toggleAirlockAtmo,
+  toggleCargoCrate,
+  applySystemBlasterDamage,
   isAirlockDoorLockedByAtmo,
   isCrewInOakhaven,
   makeShipDoors,

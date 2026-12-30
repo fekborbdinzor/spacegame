@@ -47,6 +47,9 @@ const CONFIG = {
   weaponHeatPerShot: 7.0,                 // Heat units added per pulse (0..100 gauge)
   weaponMaintDecayPerShot: 0.141,         // Maintenance % wear per pulse fired (with 0.1x passive, 3-pip 5.1/s matches old 0.798%/s)
   blasterFriendlyFireMaintDmg: 4.0,       // Maint % dmg per player Pulse Blaster bolt hitting a console when Friendly Fire is ON
+  systemDestroyHullDmg: 12,               // Hull % chunk lost immediately when a system hits 0% maint
+  medInjectorHeal: 45,                    // HP restored per Med Injector / Stimpack use
+  medbayHealPerSec: 12,                   // Passive HP/s healed when standing beside the Clone Pod / Medbay
   weaponCoolingPerSec: 18.0,              // Passive cooling units/sec (1-pip: 9.8 <= 18.0 => never overheats!)
   weaponOverheatUnlockHeat: 25.0,         // Overheat clears once heat cools back down to <= 25%
   weaponPulseSpeedWorld: 14.5,            // Energy pulse speed in shipW/sec units
@@ -435,6 +438,8 @@ const SHIP_PROPS = [
   { id: 'reactor', room: 'reactor', station: 'reactor', label: 'Reactor', tx: 3.00, ty: 3.52, w: 0.96, h: 0.76, solid: true, interactRadius: 1.05 },
   { id: 'weapons', room: 'weapons', station: 'weapons', label: 'Weapons', tx: 5.00, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 },
   { id: 'shields',      room: 'shields', station: 'shields', label: 'Shields', tx: 7.05, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 },
+  { id: 'cargo_crate',  room: 'galley',  station: 'cargo',   label: 'Storage', tx: 0.58, ty: 0.48, w: 0.88, h: 0.62, solid: true, interactRadius: 1.05 },
+  { id: 'medbay',       room: 'galley',  station: 'medbay',  label: 'Clone Bay', tx: 1.96, ty: 0.44, w: 1.16, h: 0.62, solid: true, interactRadius: 1.10 },
   { id: 'airlock_ctrl',     room: 'airlock', station: 'airlock', label: 'Airlock', tx: 8.82, ty: 3.10, w: 0.30, h: 0.54, solid: false, interactRadius: 1.15 },
   { id: 'airlock_ctrl_ext', room: 'shields', station: 'airlock', label: 'Airlock', tx: 7.78, ty: 3.00, w: 0.30, h: 0.54, solid: false, interactRadius: 1.05 }
 ];
@@ -538,6 +543,14 @@ const ITEM_DEFS = {
     stackable: true,
     maxStack: 99,
     desc: 'Spare relays and bulkhead patches. Live-synced with the ship repair reserve.'
+  },
+  injector: {
+    id: 'injector',
+    name: 'Med Injector',
+    kind: 'Consumable',
+    stackable: true,
+    maxStack: 5,
+    desc: 'Emergency stimpack. Left-click while equipped to restore +45 HP.'
   }
 };
 

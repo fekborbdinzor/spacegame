@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, O
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1801,8 +1801,14 @@ function update(dt) {
               sendShipCmd('blaster_hit', { kind: 'sys', id: hitProp.station, dmg });
               AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
             } else {
-              hitSys.maint = Math.max(0, hitSys.maint - dmg);
-              AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+              const res = applySystemBlasterDamage(hitProp.station, dmg);
+              if (res.destroyed) {
+                spawnRoomBurst(hitProp.station, 16, '#ff8b73');
+                checkHullMilestones();
+                checkGameOver();
+              } else {
+                AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+              }
             }
           }
           // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a door/console; teal otherwise)
@@ -1893,17 +1899,36 @@ function update(dt) {
     if (c.respawnTimer <= 0) {
       c.maxHp = getCrewMaxHp(c.race);
       c.hp = c.maxHp;
-      c.x = SHIP_GRID.originX + 7.45 * SHIP_GRID.tileW;
-      c.y = SHIP_GRID.originY + 1.00 * SHIP_GRID.tileH;
+      c.x = SHIP_GRID.originX + 1.96 * SHIP_GRID.tileW;
+      c.y = SHIP_GRID.originY + 1.15 * SHIP_GRID.tileH;
       c.tx = c.x;
       c.ty = c.y;
       c.eva = false;
-      c.targetRoom = 'nav';
+      c.targetRoom = 'galley';
       c.respawnGrace = 2.0; // 2s spawn-protection grace window against spawn camping!
-      addLog('Respawned at NAV.', 'ok');
+      addLog('Cloned back aboard at the Clone Bay.', 'ok');
       syncUI();
     }
-  } else if (gameSettings.friendlyFire) {
+  } else {
+    // Passive Medbay / Clone Bay healing when standing nearby
+    const medProp = getPropById('medbay');
+    if (medProp && !c.eva) {
+      const mDist = Math.hypot(
+        (c.x - (SHIP_GRID.originX + medProp.tx * SHIP_GRID.tileW)) / SHIP_GRID.tileW,
+        (c.y - (SHIP_GRID.originY + medProp.ty * SHIP_GRID.tileH)) / SHIP_GRID.tileH
+      );
+      const maxHpM = Math.max(1, Number(c.maxHp) || 100);
+      if (mDist <= 1.25 && (Number(c.hp) ?? maxHpM) < maxHpM) {
+        c.hp = Math.min(maxHpM, (Number(c.hp) ?? 0) + (Number(CONFIG.medbayHealPerSec) || 12) * dt);
+      }
+    }
+    // Auto-close Storage Crate UI if player walks away from it
+    if (state.cargoOpen && state.nearbyPropId !== 'cargo_crate') {
+      state.cargoOpen = false;
+      syncUI();
+    }
+  }
+  if ((Number(c.respawnTimer) || 0) <= 0 && gameSettings.friendlyFire) {
     const myRace = getCrewRace(c.race);
     const acidDps = Number(myRace.contactDamagePerSec) || 0;
     if (acidDps > 0) {
@@ -2199,8 +2224,14 @@ function fireBlasterBolt() {
         sendShipCmd('blaster_hit', { kind: 'sys', id: hitProp.station, dmg });
         AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
       } else {
-        hitSys.maint = Math.max(0, hitSys.maint - dmg);
-        AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+        const res = applySystemBlasterDamage(hitProp.station, dmg);
+        if (res.destroyed) {
+          spawnRoomBurst(hitProp.station, 16, '#ff8b73');
+          checkHullMilestones();
+          checkGameOver();
+        } else {
+          AudioEngine.playTone(170, 0.08, 'sawtooth', 0.06, 95);
+        }
       }
     }
     const hx = lastShipGeom.sx + spawnX * sw;

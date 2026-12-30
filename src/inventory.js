@@ -21,6 +21,12 @@ const ITEM_SVGS = {
     <path d="M10 9 V6.8 A1.8 1.8 0 0 1 11.8 5 H16.2 A1.8 1.8 0 0 1 18 6.8 V9" fill="none" stroke="#d49b54" stroke-width="1.8"/>
     <rect x="6" y="14" width="16" height="2" fill="#d49b54"/>
     <circle cx="14" cy="15" r="2.1" fill="#58c0ae" stroke="#141922" stroke-width="1"/>
+  </svg>`,
+  injector: `<svg viewBox="0 0 28 28" aria-hidden="true">
+    <line x1="7" y1="21" x2="11" y2="17" stroke="#b8c2d4" stroke-width="2" stroke-linecap="round"/>
+    <rect x="10.5" y="10" width="9" height="8" rx="2" transform="rotate(-45 15 14)" fill="#e8edf5" stroke="#141922" stroke-width="1.4"/>
+    <rect x="12.2" y="11.6" width="5.5" height="4.8" rx="1" transform="rotate(-45 15 14)" fill="#4be3a6"/>
+    <rect x="18.5" y="6.8" width="3.5" height="5" rx="1" transform="rotate(-45 20 9)" fill="#d49b54" stroke="#141922" stroke-width="1.1"/>
   </svg>`
 };
 
@@ -30,6 +36,7 @@ function makeInitialInventory() {
   const bag = Array(bagSize).fill(null);
   hotbar[0] = { id: 'blaster', qty: 1 };
   hotbar[1] = { id: 'wrench', qty: 1 };
+  hotbar[2] = { id: 'injector', qty: 1 };
   bag[0] = { id: 'parts', qty: CONFIG.startingComponents };
   return {
     open: false,
@@ -214,6 +221,100 @@ function buildSlotSignature(slots, activeIdx, selectedArea, selectedIdx) {
   return sig;
 }
 
+function countItemInInventory(id) {
+  if (!state || !state.inventory) return 0;
+  if (id === 'parts') return Math.max(0, Number(state.components) || 0);
+  let total = 0;
+  for (const arr of [state.inventory.hotbar, state.inventory.bag]) {
+    for (let i = 0; i < arr.length; i++) {
+      if (arr[i] && arr[i].id === id) total += Math.max(1, Number(arr[i].qty) || 1);
+    }
+  }
+  return total;
+}
+
+function addItemToInventory(id, qty = 1) {
+  if (!state || !state.inventory || !ITEM_DEFS[id] || qty <= 0) return false;
+  if (id === 'parts') {
+    state.components = Math.max(0, (Number(state.components) || 0) + qty);
+    syncInventoryUI();
+    return true;
+  }
+  const def = ITEM_DEFS[id];
+  const maxS = Number(def.maxStack) || 1;
+  let remaining = qty;
+  for (const arr of [state.inventory.hotbar, state.inventory.bag]) {
+    for (let i = 0; i < arr.length && remaining > 0; i++) {
+      if (arr[i] && arr[i].id === id && arr[i].qty < maxS) {
+        const take = Math.min(remaining, maxS - arr[i].qty);
+        arr[i].qty += take;
+        remaining -= take;
+      }
+    }
+  }
+  for (const arr of [state.inventory.hotbar, state.inventory.bag]) {
+    for (let i = 0; i < arr.length && remaining > 0; i++) {
+      if (!arr[i]) {
+        const take = Math.min(remaining, maxS);
+        arr[i] = { id, qty: take };
+        remaining -= take;
+      }
+    }
+  }
+  syncInventoryUI();
+  return remaining < qty;
+}
+
+function removeItemFromInventory(id, qty = 1) {
+  if (!state || !state.inventory || qty <= 0) return false;
+  if (id === 'parts') {
+    if ((Number(state.components) || 0) < qty) return false;
+    state.components -= qty;
+    syncInventoryUI();
+    return true;
+  }
+  if (countItemInInventory(id) < qty) return false;
+  let rem = qty;
+  const inv = state.inventory;
+  for (const arr of [inv.hotbar, inv.bag]) {
+    for (let i = 0; i < arr.length && rem > 0; i++) {
+      if (arr[i] && arr[i].id === id) {
+        const take = Math.min(rem, arr[i].qty || 1);
+        arr[i].qty = (arr[i].qty || 1) - take;
+        rem -= take;
+        if (arr[i].qty <= 0) {
+          arr[i] = null;
+          if (arr === inv.hotbar && inv.activeHotbarIndex === i) inv.activeHotbarIndex = null;
+        }
+      }
+    }
+  }
+  syncInventoryUI();
+  return true;
+}
+
+function isInjectorActiveOnDeck() {
+  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode) return false;
+  const eq = getEquippedItem();
+  return !!(eq && eq.id === 'injector');
+}
+
+function useEquippedInjector() {
+  if (!isInjectorActiveOnDeck() || !state || !state.crew) return false;
+  const c = state.crew;
+  if ((Number(c.respawnTimer) || 0) > 0) return false;
+  const maxHp = Math.max(1, Number(c.maxHp) || 100);
+  if ((Number(c.hp) ?? maxHp) >= maxHp - 0.1) {
+    AudioEngine.playTone(180, 0.06, 'triangle', 0.06, 150);
+    return false;
+  }
+  if (!removeItemFromInventory('injector', 1)) return false;
+  const heal = Number(CONFIG.medInjectorHeal) || 45;
+  c.hp = Math.min(maxHp, (Number(c.hp) ?? 0) + heal);
+  AudioEngine.playChime([440, 659.25], 0.10, 0.07);
+  return true;
+}
+
 function syncInventoryUI() {
   const hotbarEl = document.getElementById('hotbar');
   const hotbarSlotsEl = document.getElementById('hotbarSlots');
@@ -341,6 +442,11 @@ export {
   ITEM_SVGS,
   makeInitialInventory,
   getEquippedItem,
+  countItemInInventory,
+  addItemToInventory,
+  removeItemFromInventory,
+  isInjectorActiveOnDeck,
+  useEquippedInjector,
   toggleInventoryOpen,
   selectHotbarSlot,
   quickSwapHolster,

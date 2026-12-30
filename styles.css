@@ -730,6 +730,55 @@ canvas#gameCanvas.map-cursor {
   font-weight: 600;
 }
 
+.cargo-panel {
+  position: absolute;
+  left: 50%;
+  bottom: 72px;
+  transform: translateX(-50%);
+  width: min(320px, calc(100vw - 32px));
+  background: rgba(16, 22, 32, 0.96);
+  border: 1.5px solid rgba(212, 155, 84, 0.65);
+  border-radius: 12px;
+  padding: 12px 14px;
+  box-shadow: 0 14px 36px rgba(0, 0, 0, 0.55);
+  z-index: 42;
+}
+.cargo-rows {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  margin-top: 8px;
+}
+.cargo-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  background: rgba(255, 255, 255, 0.04);
+  border: 1px solid rgba(255, 255, 255, 0.08);
+  border-radius: 8px;
+  padding: 8px 10px;
+}
+.cargo-item-meta {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+}
+.cargo-item-name {
+  font-size: 13px;
+  font-weight: 700;
+  color: var(--text-main);
+}
+.cargo-item-qty {
+  font-size: 11px;
+  color: var(--text-muted);
+  font-variant-numeric: tabular-nums;
+}
+.cargo-item-btns {
+  display: flex;
+  gap: 6px;
+}
+
 .kbd-row {
   display: flex;
   flex-wrap: wrap;

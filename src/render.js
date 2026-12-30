@@ -2960,7 +2960,7 @@ function drawShipProps(sx, sy, shipW, shipH) {
     const py = sy + shipH * (SHIP_GRID.originY + p.ty * SHIP_GRID.tileH) - ph * 0.5;
     const cx = px + pw * 0.5;
     const cy = py + ph * 0.5;
-    const sys = (p.station !== 'nav' && p.station !== 'airlock') ? state.systems[p.station] : null;
+    const sys = (p.station !== 'nav' && p.station !== 'airlock' && p.station !== 'cargo' && p.station !== 'medbay') ? state.systems[p.station] : null;
     const hasFault = !!(sys && sys.fault !== null);
     const isNear = !state.stationed && state.nearbyPropId === p.id;
     const isActive = state.stationed && state.stationPropId === p.id;
@@ -2997,7 +2997,60 @@ function drawShipProps(sx, sy, shipW, shipH) {
     ctx.fill();
 
     // Bespoke top-down console / machine art per station
-    if (p.id === 'airlock_ctrl' || p.id === 'airlock_ctrl_ext') {
+    if (p.id === 'cargo_crate') {
+      const cc = state.cargoCrate || { injector: 0, parts: 0 };
+      const total = (cc.injector || 0) + (cc.parts || 0);
+      // Riveted brass-and-steel storage chest
+      ctx.fillStyle = '#3c4657';
+      roundedRect(px + 5, py + 5, pw - 10, ph - 10, 4);
+      ctx.fill();
+      ctx.strokeStyle = '#d49b54';
+      ctx.lineWidth = 1.6;
+      ctx.stroke();
+      ctx.beginPath();
+      ctx.moveTo(px + 6, cy); ctx.lineTo(px + pw - 6, cy);
+      ctx.stroke();
+      ctx.fillStyle = '#f2b45a';
+      ctx.fillRect(cx - 4, cy - 3, 8, 6);
+      if (total > 0) {
+        ctx.save();
+        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+        drawUprightText(`×${total}`, cx, py + ph + 8, counterRot, { color: '#ffe2a3' });
+        ctx.restore();
+      }
+      if (isNear) {
+        ctx.save();
+        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+        drawUprightText('[E] Crate', cx, py - 9, counterRot, { color: '#f2b45a' });
+        ctx.restore();
+      }
+    } else if (p.id === 'medbay') {
+      // Glowing emerald-cyan Clone Pod / Medbay capsule
+      const healing = !!(state.crew && !state.crew.eva && state.crew.hp < state.crew.maxHp &&
+        Math.hypot((state.crew.x - (SHIP_GRID.originX + p.tx * SHIP_GRID.tileW)) / SHIP_GRID.tileW,
+                   (state.crew.y - (SHIP_GRID.originY + p.ty * SHIP_GRID.tileH)) / SHIP_GRID.tileH) <= 1.25);
+      const medGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, healing ? 28 : 18);
+      medGlow.addColorStop(0, healing ? 'rgba(75, 227, 166, 0.72)' : 'rgba(75, 227, 166, 0.35)');
+      medGlow.addColorStop(1, 'rgba(75, 227, 166, 0)');
+      ctx.fillStyle = medGlow;
+      ctx.beginPath(); ctx.arc(cx, cy, healing ? 28 : 18, 0, Math.PI * 2); ctx.fill();
+      ctx.fillStyle = '#183635';
+      roundedRect(px + 6, py + 5, pw - 12, ph - 10, 8);
+      ctx.fill();
+      ctx.strokeStyle = '#4be3a6';
+      ctx.lineWidth = healing ? 2.2 : 1.5;
+      ctx.stroke();
+      // Crisp white medical cross
+      ctx.fillStyle = '#e8fff5';
+      ctx.fillRect(cx - 2.5, cy - 8, 5, 16);
+      ctx.fillRect(cx - 8, cy - 2.5, 16, 5);
+      if (isNear) {
+        ctx.save();
+        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+        drawUprightText('Clone Bay', cx, py + ph + 9, counterRot, { color: '#4be3a6' });
+        ctx.restore();
+      }
+    } else if (p.id === 'airlock_ctrl' || p.id === 'airlock_ctrl_ext') {
       const atmoV = Number.isFinite(Number(state.airlockAtmo)) ? Number(state.airlockAtmo) : 1;
       const tgtV = Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1;
       const cyc = Math.abs(tgtV - atmoV) > 0.01;
@@ -3995,6 +4048,18 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.arc(17.6 + bxOff, 8.85, 1.5 + flash * 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
+  } else if (!isOperating && equippedItem && equippedItem.id === 'injector') {
+    // Emerald & cream Med Injector / Stimpack held forward (+X)
+    ctx.fillStyle = '#e8edf5';
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.0;
+    roundedRect(8.8, 7.2, 7.2, 3.3, 1.0);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#4be3a6';
+    ctx.fillRect(10.8, 7.9, 3.6, 1.9);
+    ctx.fillStyle = '#d49b54';
+    ctx.fillRect(7.4, 7.6, 1.8, 2.5);
   } else if (!isOperating && equippedItem && equippedItem.id === 'wrench') {
     // Brass Deck Wrench held forward (+X), swinging cleanly while repairing
     const swingAng = actor.wrenchActive ? Math.sin(Number(actor.wrenchSwing) || 0) * 0.55 : 0;
