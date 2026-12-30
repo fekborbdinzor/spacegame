@@ -17,7 +17,7 @@ const RACE_NAMES = {
   android: ['Unit-7', 'Patch', 'Gears', 'Kilo', 'Servo', 'Chip', 'Null', 'Zed-4', 'Bolt', 'Turing', 'Ping', 'Rivet', 'Echo', 'Byte', 'Klank'],
   ooze:    ['Glorp', 'Splart', 'Bloop', 'Slurp', 'Jello', 'Mochi', 'Plop', 'Squish', 'Goob', 'Blob', 'Gelly', 'Dew', 'Oozie', 'Fizz'],
   basalt:  ['Crag', 'Flint', 'Rubble', 'Cinder', 'Basalt', 'Pebble', 'Grit', 'Gravel', 'Slag', 'Quarry', 'Cobble', 'Magma', 'Shale', 'Ash', 'Brim', 'Boulder'],
-  chitin:  ['Chitter', 'Click', 'Skitter', 'Mantis', 'Snap', 'Clack', 'Scarab', 'Tick', 'Locust', 'Cricket'],
+  chitin:  ['Chitter', 'Click', 'Skitter', 'Mantis', 'Clack', 'Scarab', 'Tick', 'Locust', 'Cricket', 'Buzz', 'Roach', 'Spike', 'Barb', 'Mite', 'Drone', 'Arty'],
   flora:   ['Fern', 'Ivy', 'Clover', 'Briar', 'Moss', 'Sprout', 'Nettle', 'Thistle', 'Kudzu', 'Vinea', 'Sage', 'Reed', 'Petal', 'Willow', 'Thorn', 'Twig', 'Bramble']
 };
 
