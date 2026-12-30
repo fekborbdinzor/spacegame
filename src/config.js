@@ -434,7 +434,8 @@ const SHIP_PROPS = [
   { id: 'engines', room: 'engines', station: 'engines', label: 'Engines', tx: 0.38, ty: 3.12, w: 0.58, h: 1.18, solid: true, interactRadius: 1.05 },
   { id: 'reactor', room: 'reactor', station: 'reactor', label: 'Reactor', tx: 3.00, ty: 3.52, w: 0.96, h: 0.76, solid: true, interactRadius: 1.05 },
   { id: 'weapons', room: 'weapons', station: 'weapons', label: 'Weapons', tx: 5.00, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 },
-  { id: 'shields', room: 'shields', station: 'shields', label: 'Shields', tx: 7.05, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 }
+  { id: 'shields',      room: 'shields', station: 'shields', label: 'Shields', tx: 7.05, ty: 3.54, w: 1.06, h: 0.68, solid: true, interactRadius: 1.05 },
+  { id: 'airlock_ctrl', room: 'airlock', station: 'airlock', label: 'Airlock', tx: 8.82, ty: 3.10, w: 0.30, h: 0.54, solid: false, interactRadius: 1.10 }
 ];
 
 /* ---------- PARTICLE CAP ---------- */

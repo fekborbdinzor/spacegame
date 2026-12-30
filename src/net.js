@@ -752,6 +752,8 @@ function buildShipSnapshot() {
     osf: Math.round((Number(state.oakhavenShieldFlash) || 0) * 100) / 100,
     osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     ohs: state.oakhavenHostile ? 1 : 0,
+    aa: Math.round((Number(state.airlockAtmo) ?? 1) * 100) / 100,
+    at: Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1,
     rd: Number(state.repairsDone) || 0,
     jc: Number(state.jumpsCompleted) || 0,
     sys: systems,
@@ -835,6 +837,8 @@ function applyShipSnapshot(d) {
   if (Number.isFinite(d.osf)) state.oakhavenShieldFlash = d.osf;
   if (Number.isFinite(d.osa)) state.oakhavenShieldHitAngle = d.osa;
   if (d.ohs !== undefined) state.oakhavenHostile = !!d.ohs;
+  if (Number.isFinite(d.aa)) state.airlockAtmo = d.aa;
+  if (Number.isFinite(d.at)) state.airlockTargetAtmo = d.at;
   if (Number.isFinite(d.jc)) state.jumpsCompleted = d.jc;
   if (d.inc !== undefined) state.incomingAsteroid = d.inc ? { active: true } : null;
   state.shieldHp = Number.isFinite(d.shd) ? d.shd : state.shieldHp;

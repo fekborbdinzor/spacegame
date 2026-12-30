@@ -406,11 +406,28 @@ function isInsideShipDeckNorm(nx, ny) {
   return false;
 }
 
+function isAirlockDoorLockedByAtmo(d) {
+  if (!d) return false;
+  const atmo = Number(state && state.airlockAtmo);
+  const effAtmo = Number.isFinite(atmo) ? atmo : 1;
+  // Inner ship <-> airlock doors lock whenever airlock isn't fully pressurized!
+  if (d.id === 'shields_airlock' || d.id === 'nav_airlock') {
+    return effAtmo < 0.98;
+  }
+  // Outer airlock hatch to open space locks unless depressurized to vacuum (when undocked)!
+  if (d.id === 'airlock_collar' && !isDockedAtOakhaven()) {
+    return effAtmo > 0.02;
+  }
+  return false;
+}
+
 function isBlockedByLockedStationDoor(nx, ny) {
-  if (!state || !state.oakhavenHostile) return false;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.faction !== 'station' || d.broken || d.open >= 0.35) continue;
+    const lockedHostile = d.faction === 'station' && state && state.oakhavenHostile;
+    const lockedAtmo = isAirlockDoorLockedByAtmo(d);
+    if (!lockedHostile && !lockedAtmo) continue;
+    if (d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
       if (Math.abs(nx - d.nx) <= 0.022 && Math.abs(ny - d.ny) <= SHIP_GRID.tileH * 0.52) return true;
     } else {
@@ -418,6 +435,27 @@ function isBlockedByLockedStationDoor(nx, ny) {
     }
   }
   return false;
+}
+
+function toggleAirlockAtmo(fromRemote = false) {
+  if (!state || state.mode !== 'playing') return false;
+  if (!fromRemote && isGuest()) {
+    sendShipCmd('toggle_airlock', {});
+    AudioEngine.playClick();
+    return true;
+  }
+  const curTarget = Number(state.airlockTargetAtmo);
+  const next = (Number.isFinite(curTarget) ? curTarget : 1) >= 0.5 ? 0 : 1;
+  state.airlockTargetAtmo = next;
+  if (next === 0) {
+    AudioEngine.playTone(300, 0.28, 'sawtooth', 0.045, 90);
+    addLog('Airlock venting atmosphere — sealing inner bulkheads…', 'warn');
+  } else {
+    AudioEngine.playTone(110, 0.28, 'triangle', 0.05, 320);
+    addLog('Airlock pressurizing — sealing outer hatch…', 'cozy');
+  }
+  syncUI();
+  return true;
 }
 
 function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
@@ -440,8 +478,8 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
   if (docked && isPointInOakhavenTiles(nx, ny, 0.22)) {
     return true;
   }
-  // Allow stepping straight out the undocked AIRLOCK hatch into EVA space!
-  if (!docked) {
+  // Allow stepping straight out the undocked AIRLOCK hatch into EVA space (only when depressurized!)
+  if (!docked && (Number(state && state.airlockAtmo) ?? 1) <= 0.02) {
     const airX0 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW + 0.012;
     const airX1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - 0.012;
     const airBotY = SHIP_GRID.originY + 4 * SHIP_GRID.tileH;
@@ -451,20 +489,21 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
   }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.isAirlock && !docked) continue;
+    if (d.isAirlock && !docked && (Number(state && state.airlockAtmo) ?? 1) > 0.02) continue;
+    if (isAirlockDoorLockedByAtmo(d) && !d.broken) continue;
     const rA = lastRoomNorms[d.a] || OAKHAVEN_NORM_BOUNDS[d.a];
     const rB = lastRoomNorms[d.b] || OAKHAVEN_NORM_BOUNDS[d.b];
     if (!rA || !rB) continue;
     if (d.dir === 'v') {
       const left = rA.x0 < rB.x0 ? rA : rB;
       const right = rA.x0 < rB.x0 ? rB : rA;
-      if (nx >= left.x1 - padX - 0.006 && nx <= right.x0 + padX + 0.006 && Math.abs(ny - d.ny) <= 0.052) {
+      if (nx >= left.x1 - padX - 0.001 && nx <= right.x0 + padX + 0.001 && Math.abs(ny - d.ny) <= 0.048) {
         return true;
       }
     } else {
       const top = rA.y0 < rB.y0 ? rA : rB;
       const bot = rA.y0 < rB.y0 ? rB : rA;
-      if (ny >= top.y1 - padY - 0.006 && ny <= bot.y0 + padY + 0.006 && Math.abs(nx - d.nx) <= 0.024) {
+      if (ny >= top.y1 - padY - 0.001 && ny <= bot.y0 + padY + 0.001 && Math.abs(nx - d.nx) <= 0.024) {
         return true;
       }
     }
@@ -647,6 +686,11 @@ function updateShipDoors(dt) {
       d.sounded = false;
       continue;
     }
+    if (isAirlockDoorLockedByAtmo(d)) {
+      d.open = Math.max(0, d.open - 6.0 * dt);
+      d.sounded = false;
+      continue;
+    }
     const dist = Math.hypot(cx - d.nx, cy - d.ny);
     let onUpcomingPath = false;
     const lookLimit = Math.min(path.length, 3);
@@ -758,6 +802,8 @@ function makeInitialState(keepStats = false) {
     oakhavenShieldFlash: 0,
     oakhavenShieldHitAngle: 0,
     oakhavenHostile: false,
+    airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
+    airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,
@@ -920,6 +966,10 @@ function setStationed(nextStationed) {
     if (state.mode !== 'playing' || state.crew.state === 'walk') return;
     const prop = getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y);
     if (!prop) return; // strictly require standing near an interactable console/object
+    if (prop.id === 'airlock_ctrl') {
+      toggleAirlockAtmo();
+      return;
+    }
     const occ = getStationOccupant(prop.id);
     if (occ) {
       addLog(`${prop.label} is in use by ${occ.name}.`, 'warn');
@@ -1468,6 +1518,8 @@ export {
   getActiveDockPort,
   getOakhavenDockStatus,
   toggleDock,
+  toggleAirlockAtmo,
+  isAirlockDoorLockedByAtmo,
   isCrewInOakhaven,
   makeShipDoors,
   getPropNormRect,

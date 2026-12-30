@@ -2,7 +2,7 @@
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
-import { getCrewRace, isDockedAtOakhaven, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, isDockedAtOakhaven, isAirlockDoorLockedByAtmo, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -465,7 +465,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       continue;
     }
     const isStationDoor = d.faction === 'station';
-    const isLockedHostile = isStationDoor && !!(state && state.oakhavenHostile) && !d.broken && d.open < 0.35;
+    const isLockedHostile = (isStationDoor && !!(state && state.oakhavenHostile) && !d.broken && d.open < 0.35) || (isAirlockDoorLockedByAtmo(d) && !d.broken);
 
     ctx.save();
     if (d.dir === 'v') {
@@ -2179,17 +2179,26 @@ function render() {
   drawRoomTileGrid(n, 'nav');
   drawCornerRoomTag(n, 'NAV', shipTextCounterRot);
 
-  // Draw the 1x2 bow AIRLOCK bay right under NAV (docking hatch to Oakhaven Station below!)
+  // Draw the 1x2 bow AIRLOCK bay right under NAV (pressurized/vacuum tinted!)
   const al = roomRects.airlock;
   if (al) {
-    ctx.fillStyle = '#4a556a';
-    ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#151a24';
-    ctx.lineWidth = 2.2;
+    const atmoVal = Number.isFinite(Number(state.airlockAtmo)) ? Number(state.airlockAtmo) : 1;
+    const targetAtmo = Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1;
+    const cyclingAtmo = Math.abs(targetAtmo - atmoVal) > 0.01;
+    ctx.fillStyle = atmoVal < 0.05 ? '#263144' : '#4a556a';
+    ctx.strokeStyle = cyclingAtmo ? getStatusPalette().warn : (atmoVal < 0.05 ? '#6db9ff' : (isDockedAtOakhaven() ? getStatusPalette().good : '#151a24'));
+    ctx.lineWidth = cyclingAtmo || atmoVal < 0.05 ? 2.4 : 2.2;
     roundedRect(al.x, al.y, al.w, al.h, 3);
     ctx.fill();
     ctx.stroke();
     drawRoomTileGrid(al, 'airlock');
-    drawCornerRoomTag(al, 'AIRLOCK', shipTextCounterRot);
+    if (atmoVal < 0.99) {
+      // Subtle frost/vacuum overlay darkening as air vents out!
+      ctx.fillStyle = `rgba(18, 32, 54, ${((1 - atmoVal) * 0.42).toFixed(3)})`;
+      roundedRect(al.x + 1, al.y + 1, al.w - 2, al.h - 2, 2);
+      ctx.fill();
+    }
+    drawCornerRoomTag(al, cyclingAtmo ? (targetAtmo === 0 ? 'VENT…' : 'FILL…') : (atmoVal < 0.05 ? 'VAC' : 'ATMO'), shipTextCounterRot);
   }
 
   // Draw the 5 system rooms as clean open deck spaces
@@ -2943,7 +2952,7 @@ function drawShipProps(sx, sy, shipW, shipH) {
     const py = sy + shipH * (SHIP_GRID.originY + p.ty * SHIP_GRID.tileH) - ph * 0.5;
     const cx = px + pw * 0.5;
     const cy = py + ph * 0.5;
-    const sys = p.station !== 'nav' ? state.systems[p.station] : null;
+    const sys = (p.station !== 'nav' && p.station !== 'airlock') ? state.systems[p.station] : null;
     const hasFault = !!(sys && sys.fault !== null);
     const isNear = !state.stationed && state.nearbyPropId === p.id;
     const isActive = state.stationed && state.stationPropId === p.id;
@@ -2980,7 +2989,26 @@ function drawShipProps(sx, sy, shipW, shipH) {
     ctx.fill();
 
     // Bespoke top-down console / machine art per station
-    if (p.id === 'nav') {
+    if (p.id === 'airlock_ctrl') {
+      const atmoV = Number.isFinite(Number(state.airlockAtmo)) ? Number(state.airlockAtmo) : 1;
+      const tgtV = Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1;
+      const cyc = Math.abs(tgtV - atmoV) > 0.01;
+      const col = cyc ? '#f2b45a' : (atmoV < 0.05 ? '#6db9ff' : '#58c0ae');
+      ctx.fillStyle = col;
+      ctx.fillRect(px + 5, py + 6, pw - 10, Math.max(4, ph * 0.28));
+      // Vertical atmosphere bar inside the wall panel
+      ctx.fillStyle = '#0e131d';
+      ctx.fillRect(px + 5, py + ph * 0.44, pw - 10, ph * 0.42);
+      const fillH = ph * 0.42 * atmoV;
+      ctx.fillStyle = col;
+      ctx.fillRect(px + 5, py + ph * 0.86 - fillH, pw - 10, fillH);
+      if (isNear) {
+        ctx.save();
+        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+        drawUprightText(cyc ? '…' : (tgtV >= 0.5 ? '[E] VAC' : '[E] ATMO'), cx, py - 10, counterRot, { color: col });
+        ctx.restore();
+      }
+    } else if (p.id === 'nav') {
       // Helm console: curved brass steering wheel + glowing cyan nav screen facing bow window
       ctx.fillStyle = '#0e1b24';
       ctx.strokeStyle = '#58c0ae';

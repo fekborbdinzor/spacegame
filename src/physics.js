@@ -1240,6 +1240,36 @@ function update(dt) {
     }
 
     // True 2D position integration OR 4-port Docking / Undocking state machine
+    // Airlock atmosphere pressurization / depressurization cycle (1.6s smooth transition with mist FX)
+    {
+      const targetAtmo = Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1;
+      const curAtmo = Number.isFinite(Number(state.airlockAtmo)) ? Number(state.airlockAtmo) : 1;
+      if (Math.abs(targetAtmo - curAtmo) > 0.002) {
+        const rate = 1 / 1.6;
+        const dir = targetAtmo > curAtmo ? 1 : -1;
+        const nextAtmo = Math.max(0, Math.min(1, curAtmo + dir * rate * dt));
+        state.airlockAtmo = nextAtmo;
+        // Swishing vapor mist puffs inside AIRLOCK while cycling
+        if (Math.random() < 0.55 && lastShipGeom.shipW > 0) {
+          const alX = lastShipGeom.sx + (SHIP_GRID.originX + (8.15 + Math.random() * 0.7) * SHIP_GRID.tileW) * lastShipGeom.shipW;
+          const alY = lastShipGeom.sy + (SHIP_GRID.originY + (2.35 + Math.random() * 1.3) * SHIP_GRID.tileH) * lastShipGeom.shipH;
+          const vy = dir < 0 ? (32 + Math.random() * 38) : (-28 - Math.random() * 24);
+          spawnParticle(alX, alY, (Math.random() - 0.5) * 26, vy, 0.28 + Math.random() * 0.22, 2.2 + Math.random() * 2.0, dir < 0 ? '#cfe8f7' : '#a8f0dc');
+        }
+        if (Math.abs(targetAtmo - nextAtmo) <= 0.002) {
+          state.airlockAtmo = targetAtmo;
+          if (targetAtmo === 0) {
+            addLog('Airlock depressurized — outer hatch unlocked for EVA.', 'ok');
+            AudioEngine.playTone(150, 0.14, 'sine', 0.06, 95);
+          } else {
+            addLog('Airlock pressurized — inner bulkheads unlocked.', 'ok');
+            AudioEngine.playChime([330, 440], 0.09, 0.05);
+          }
+          syncUI();
+        }
+      }
+    }
+
     // Oakhaven Station regenerating defense shield tick
     if (state.oakhavenShieldFlash > 0) state.oakhavenShieldFlash = Math.max(0, state.oakhavenShieldFlash - dt * 3.2);
     const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
@@ -1336,6 +1366,7 @@ function update(dt) {
         if (state.collarExtend >= 0.999) {
           state.collarExtend = 1;
           state.dockPhase = 'docked';
+          state.airlockTargetAtmo = 1; // equalize with pressurized station automatically on dock!
           addLog(`Docked at ${CONFIG.originStation} (${activePort.id.toUpperCase()}) — airlock unsealed.`, 'ok');
           AudioEngine.playChime([330, 440, 523.25], 0.12, 0.07);
           syncUI();
@@ -1433,10 +1464,25 @@ function update(dt) {
       if (stepX !== 0 && isWalkableCrewNorm(tryX, c.y, ignoreCol)) {
         c.x = tryX;
         movedThisFrame = true;
+      } else if (stepX !== 0 && stepY === 0) {
+        // Gentle doorway-corner bevel: if snagged on a door lip pressing L/R, nudge smoothly perpendicular
+        const nudge = Math.abs(stepX) * 0.9;
+        if (isWalkableCrewNorm(tryX, c.y - nudge / walkAspect, ignoreCol)) {
+          c.x = tryX; c.y -= nudge / walkAspect; movedThisFrame = true;
+        } else if (isWalkableCrewNorm(tryX, c.y + nudge / walkAspect, ignoreCol)) {
+          c.x = tryX; c.y += nudge / walkAspect; movedThisFrame = true;
+        }
       }
       if (stepY !== 0 && isWalkableCrewNorm(c.x, tryY, ignoreCol)) {
         c.y = tryY;
         movedThisFrame = true;
+      } else if (stepY !== 0 && stepX === 0) {
+        const nudge = Math.abs(stepY) * 0.9 * walkAspect;
+        if (isWalkableCrewNorm(c.x - nudge, tryY, ignoreCol)) {
+          c.x -= nudge; c.y = tryY; movedThisFrame = true;
+        } else if (isWalkableCrewNorm(c.x + nudge, tryY, ignoreCol)) {
+          c.x += nudge; c.y = tryY; movedThisFrame = true;
+        }
       }
     }
     c.tx = c.x;
