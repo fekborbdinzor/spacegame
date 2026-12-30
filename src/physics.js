@@ -2071,41 +2071,53 @@ function update(dt) {
         targetIsCloneBay = true;
       }
       if (target) {
-        bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
+        const targetAng = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
         if (hostileAll && !isGuest()) {
           // 1) Update BFS path first so we always know the EXACT doorway on our route!
           bt.pathTimer = (Number(bt.pathTimer) || 0) - dt;
           if (bt.pathTimer <= 0 || !bt.nextWp) {
-            bt.pathTimer = 0.35;
+            bt.pathTimer = 0.30;
             bt.nextWp = findBotNextWaypoint(bt.x, bt.y, target.x, target.y);
           }
 
-          // 2) Dense ray-step LOS check (~every 4px) to the actual target (player or Clone Bay)
-          let hasLOS = true;
-          const distPxLOS = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
-          const losSteps = Math.max(16, Math.ceil(distPxLOS / 4));
-          let lx = bt.x;
-          let ly = bt.y;
-          for (let rs = 1; rs <= losSteps; rs++) {
-            const f = rs / losSteps;
-            const tx = bt.x + (target.x - bt.x) * f;
-            const ty = bt.y + (target.y - bt.y) * f;
-            const cd = findClosedDoorAtNorm(tx, ty);
-            if (cd) { hasLOS = false; break; }
-            const ob = checkBoltStepObstacle(lx, ly, tx, ty);
-            if (ob.hit) {
-              if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') break;
-              hasLOS = false;
-              break;
+          // 2) Dense ray-step LOS check (~every 4px) from BOTH bot center AND actual blaster muzzle!
+          const rayClear = (fx, fy, txEnd, tyEnd) => {
+            const distPxR = Math.hypot((txEnd - fx) * swB, (tyEnd - fy) * shB);
+            const stepsR = Math.max(10, Math.ceil(distPxR / 4));
+            let lx = fx;
+            let ly = fy;
+            for (let rs = 1; rs <= stepsR; rs++) {
+              const f = rs / stepsR;
+              const tx = fx + (txEnd - fx) * f;
+              const ty = fy + (tyEnd - fy) * f;
+              if (findClosedDoorAtNorm(tx, ty)) return false;
+              const ob = checkBoltStepObstacle(lx, ly, tx, ty);
+              if (ob.hit) {
+                if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') return true;
+                return false;
+              }
+              lx = tx;
+              ly = ty;
             }
-            lx = tx;
-            ly = ty;
-          }
+            return true;
+          };
+          const hasCenterLOS = rayClear(bt.x, bt.y, target.x, target.y);
+          const scB = 1.22;
+          const mOffX = 12.0 * scB; // breech/mid-barrel so visible bolts travel cleanly into targets & doors
+          const mOffY = 8.9 * scB;
+          const cT = Math.cos(targetAng);
+          const sT = Math.sin(targetAng);
+          const testMx = bt.x + (cT * mOffX - sT * mOffY) / swB;
+          const testMy = bt.y + (sT * mOffX + cT * mOffY) / shB;
+          const distToTargetPx = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
+          const hasMuzzleLOS = hasCenterLOS
+            && (distToTargetPx < 24 || (rayClear(bt.x, bt.y, testMx, testMy) && rayClear(testMx, testMy, target.x, target.y)));
+          const hasLOS = hasCenterLOS && hasMuzzleLOS;
 
           // 3) If no LOS, check if the NEXT doorway along our BFS route is a closed SHIP door we can breach!
           let blockingShipDoor = null;
-          if (!hasLOS && bt.nextWp) {
-            const dSteps = 12;
+          if (!hasCenterLOS && bt.nextWp) {
+            const dSteps = 20;
             for (let ds = 1; ds <= dSteps; ds++) {
               const f = ds / dSteps;
               const px = bt.x + (bt.nextWp.x - bt.x) * f;
@@ -2117,8 +2129,8 @@ function update(dt) {
               }
             }
           }
-          // Fallback: check any closed ship door right beside the bot facing toward the target
-          if (!hasLOS && !blockingShipDoor) {
+          // Fallback only when BFS has no active waypoint (e.g. off-grid edge): nearest closed ship door closer to target
+          if (!hasCenterLOS && !blockingShipDoor && !bt.nextWp) {
             let bestDd = 1.65;
             for (let di = 0; di < shipDoors.length; di++) {
               const dd = shipDoors[di];
@@ -2126,7 +2138,7 @@ function update(dt) {
               const dToBot = Math.hypot((dd.nx - bt.x) / SHIP_GRID.tileW, (dd.ny - bt.y) / SHIP_GRID.tileH);
               const dBotToT = Math.hypot((target.x - bt.x) / SHIP_GRID.tileW, (target.y - bt.y) / SHIP_GRID.tileH);
               const dDoorToT = Math.hypot((target.x - dd.nx) / SHIP_GRID.tileW, (target.y - dd.ny) / SHIP_GRID.tileH);
-              if (dToBot < bestDd && dDoorToT < dBotToT) {
+              if (dToBot < bestDd && dDoorToT < dBotToT - 0.15) {
                 bestDd = dToBot;
                 blockingShipDoor = dd;
               }
@@ -2139,16 +2151,17 @@ function update(dt) {
           const doorDistTiles = blockingShipDoor
             ? Math.hypot((blockingShipDoor.nx - bt.x) / SHIP_GRID.tileW, (blockingShipDoor.ny - bt.y) / SHIP_GRID.tileH)
             : Infinity;
-          // Walk squarely up to the door center first (<= 0.95 tiles & aligned along the doorway!) before firing real bolts!
+          // Walk squarely up to the door center first (<= 1.25 tiles & aligned along the doorway!) before firing real bolts!
           const perpAlignOk = blockingShipDoor
             ? (blockingShipDoor.dir === 'v'
               ? Math.abs(bt.y - blockingShipDoor.ny) <= SHIP_GRID.tileH * 0.30
               : Math.abs(bt.x - blockingShipDoor.nx) <= SHIP_GRID.tileW * 0.30)
             : false;
           const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 1.25 && perpAlignOk);
+          const standOffDist = targetIsCloneBay ? 1.6 : 2.0;
           if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
             // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
-            moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
+            moveAng = targetAng + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
             mvSpd = 0.09;
           } else if (blockingShipDoor && !shootingDoor) {
             // Walk straight to an aligned breach point right in front of the closed ship door!
@@ -2158,15 +2171,26 @@ function update(dt) {
             const aimY = blockingShipDoor.ny + standOffY;
             moveAng = Math.atan2((aimY - bt.y) * shB, (aimX - bt.x) * swB);
             mvSpd = 0.13;
-          } else if (!shootingDoor && (!hasLOS || bestDistT > (targetIsCloneBay ? 1.8 : 3.6))) {
-            if (bt.nextWp) {
+          } else if (!shootingDoor && (!hasLOS || bestDistT > standOffDist)) {
+            if (!hasCenterLOS && bt.nextWp) {
               moveAng = Math.atan2((bt.nextWp.y - bt.y) * shB, (bt.nextWp.x - bt.x) * swB);
               mvSpd = 0.13;
             } else {
-              moveAng = bt.facingRad;
-              mvSpd = 0.11;
+              // Close straight in (flushes out players hugging console corners like Reactor!)
+              moveAng = targetAng;
+              mvSpd = 0.12;
             }
           }
+
+          // Match bot model facing to what it is actually doing (breaching door, walking corridor, or engaging target!)
+          if (shootingDoor && blockingShipDoor) {
+            bt.facingRad = Math.atan2((blockingShipDoor.ny - bt.y) * shB, (blockingShipDoor.nx - bt.x) * swB);
+          } else if (moveAng !== null && (!hasLOS || (blockingShipDoor && !shootingDoor))) {
+            bt.facingRad = moveAng;
+          } else {
+            bt.facingRad = targetAng;
+          }
+
           if (moveAng !== null && mvSpd > 0) {
             const stepX = Math.cos(moveAng) * mvSpd * dt;
             const stepY = (Math.sin(moveAng) * mvSpd * dt) / walkAspect;
@@ -2177,11 +2201,16 @@ function update(dt) {
               else if (isWalkableCrewNorm(tryX, bt.y, true)) bt.x = tryX;
               else if (isWalkableCrewNorm(bt.x, tryY, true)) bt.y = tryY;
             } else {
-              // Prevent walking straight through a CLOSED ship door!
-              const blockedDoorNow = findClosedDoorAtNorm(tryX, tryY);
-              if (!blockedDoorNow || blockedDoorNow.faction === 'station') {
+              // Prevent walking straight through a CLOSED ship door, with smooth wall-slide along door face
+              const doorAtBoth = findClosedDoorAtNorm(tryX, tryY);
+              if (!doorAtBoth || doorAtBoth.faction === 'station') {
                 bt.x = tryX;
                 bt.y = tryY;
+              } else {
+                const doorAtX = findClosedDoorAtNorm(tryX, bt.y);
+                const doorAtY = findClosedDoorAtNorm(bt.x, tryY);
+                if (!doorAtX || doorAtX.faction === 'station') bt.x = tryX;
+                else if (!doorAtY || doorAtY.faction === 'station') bt.y = tryY;
               }
             }
             bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
@@ -2192,22 +2221,16 @@ function update(dt) {
           const wantsBotFire = (hasLOS && bestDistT <= 6.5) || shootingDoor;
           if (wantsBotFire && bt.fireCd <= 0) {
             bt.fireCd = 0.62;
-            const aimAng = shootingDoor
-              ? Math.atan2((blockingShipDoor.ny - bt.y) * shB, (blockingShipDoor.nx - bt.x) * swB)
-              : bt.facingRad;
-            bt.facingRad = aimAng;
+            const aimPointX = shootingDoor ? blockingShipDoor.nx : target.x;
+            const aimPointY = shootingDoor ? blockingShipDoor.ny : target.y;
+            const aimAng = Math.atan2((aimPointY - bt.y) * shB, (aimPointX - bt.x) * swB);
             const cA = Math.cos(aimAng);
             const sA = Math.sin(aimAng);
-            // Always fire a REAL visible laser bolt from the bot's right-hand blaster barrel!
-            const scB = 1.22;
-            const mOffX = 12.0 * scB; // start at breech/mid-barrel so the visible laser visibly travels right into the door!
-            const mOffY = 8.9 * scB;
+            // Always fire a REAL visible laser bolt from the bot's right-hand blaster barrel aimed directly at the target!
             const rawMx = bt.x + (cA * mOffX - sA * mOffY) / swB;
             const rawMy = bt.y + (sA * mOffX + cA * mOffY) / shB;
-            // Aim the bolt straight from the muzzle toward the exact door center when breaching
-            const boltAng = shootingDoor
-              ? Math.atan2((blockingShipDoor.ny - rawMy) * shB, (blockingShipDoor.nx - rawMx) * swB)
-              : aimAng;
+            const boltAng = Math.atan2((aimPointY - rawMy) * shB, (aimPointX - rawMx) * swB);
+            bt.facingRad = boltAng;
             const botBolt = {
               nx: rawMx,
               ny: rawMy,
@@ -2223,6 +2246,8 @@ function update(dt) {
             broadcastBlasterBolt(botBolt);
             AudioEngine.playBlaster();
           }
+        } else {
+          bt.facingRad = targetAng;
         }
       } else {
         bt.walkCycle = 0;
@@ -2231,7 +2256,7 @@ function update(dt) {
 
     // Soft bot-to-bot separation so squads fan out naturally (~3 can share a tile, never pixel-stack!)
     if (!isGuest()) {
-      const minSepPx = 21;
+      const minSepPx = 24;
       for (let i = 0; i < state.stationBots.length; i++) {
         const a = state.stationBots[i];
         if (!a || a.dead) continue;
