@@ -1,5 +1,5 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_GRID, OAKHAVEN_ATRIUMS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
 import { getCrewRace, isDockedAtOakhaven, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
@@ -119,72 +119,72 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
 
   ctx.restore(); // end ringCx/ringCy
 
-  // 2) Vertical docking collar truss frame connecting NORTH RING straight up to ship AIRLOCK
-  const spG = OAKHAVEN_GRID.st_spoke;
-  const spX = ox + spG.c * tileW;
-  const spY = oy + spG.r * tileH;
-  const spH = spG.h * tileH;
-  ctx.fillStyle = '#242d3d';
-  ctx.strokeStyle = '#c29255';
-  ctx.lineWidth = 2.6;
-  ctx.fillRect(spX - 4, spY - 2, tileW + 8, spH + 4);
-  ctx.strokeRect(spX - 4, spY - 2, tileW + 8, spH + 4);
-
-  // 3) Crisp PURE SQUARE-GRID walkable interior rooms (zero curved walls, zero diagonal-only seams!)
-  for (const [key, r] of Object.entries(rects)) {
-    if (key === 'st_spoke' && !docked) continue;
-    ctx.fillStyle = key === 'st_spoke' ? '#202a39' : '#18202c';
-    ctx.strokeStyle = '#a87d4b';
-    ctx.lineWidth = 1.8;
-    ctx.fillRect(r.x, r.y, r.w, r.h);
-    ctx.strokeRect(r.x, r.y, r.w, r.h);
-
-    // Exact square tile grid lines matching SS Marigold
-    const g = OAKHAVEN_GRID[key];
+  // 2) Tile-exact PURE SQUARE-GRID floor tiles (99 tiles: 3x3 CORE HUB, four 1x3 axial spokes, 2-wide ring tapering cleanly!)
+  for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
+    const t = OAKHAVEN_TILES[i];
+    if (t.zone === 'st_collar' && !docked) continue;
+    const tx = ox + t.c * tileW;
+    const ty = oy + t.r * tileH;
+    const isHub = t.zone === 'st_hub';
+    const isSpoke = t.zone.startsWith('st_spoke_') || t.zone === 'st_collar';
+    ctx.fillStyle = isHub ? '#1d2634' : isSpoke ? '#202a39' : '#18202c';
+    ctx.fillRect(tx, ty, tileW + 0.5, tileH + 0.5);
+    // Crisp square tile seam outline
     ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
     ctx.lineWidth = 1;
-    ctx.beginPath();
-    for (let c = 1; c < g.w; c++) {
-      const gx = r.x + c * tileW;
-      ctx.moveTo(gx, r.y);
-      ctx.lineTo(gx, r.y + r.h);
-    }
-    for (let rw = 1; rw < g.h; rw++) {
-      const gy = r.y + rw * tileH;
-      ctx.moveTo(r.x, gy);
-      ctx.lineTo(r.x + r.w, gy);
-    }
-    ctx.stroke();
-
-    if (r.label) {
-      drawCornerRoomTag(r, r.label, textCounterRot);
-    }
+    ctx.strokeRect(tx, ty, tileW, tileH);
   }
 
-  // 4) Two crisp 3x2 glass-railed space-viewing atriums (open starlight windows!)
-  for (const at of OAKHAVEN_ATRIUMS) {
-    const ax = ox + at.c * tileW;
-    const ay = oy + at.r * tileH;
-    const aw = at.w * tileW;
-    const ah = at.h * tileH;
-    ctx.fillStyle = 'rgba(10, 16, 26, 0.58)';
-    ctx.fillRect(ax, ay, aw, ah);
-    ctx.strokeStyle = '#c29255';
-    ctx.lineWidth = 2.0;
-    ctx.strokeRect(ax, ay, aw, ah);
-    ctx.strokeStyle = 'rgba(130, 210, 230, 0.34)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(ax + 4, ay + 4, aw - 8, ah - 8);
+  // 3) Crisp warm brass perimeter bulkhead wall on every exposed tile edge (zero diagonal seams, zero curved walls!)
+  ctx.strokeStyle = '#c29255';
+  ctx.lineWidth = 2.4;
+  ctx.lineCap = 'square';
+  ctx.beginPath();
+  for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
+    const t = OAKHAVEN_TILES[i];
+    if (t.zone === 'st_collar' && !docked) continue;
+    const tx = ox + t.c * tileW;
+    const ty = oy + t.r * tileH;
+    const has = (dc, dr) => {
+      const k = `${t.c + dc},${t.r + dr}`;
+      if (OAKHAVEN_TILE_SET.has(k)) {
+        if (!docked && (t.c + dc === 8) && (t.r + dr === 4 || t.r + dr === 5)) return false;
+        return true;
+      }
+      if (docked && t.c === 8 && t.r === 4 && dc === 0 && dr === -1) return true; // open collar seam to ship AIRLOCK
+      return false;
+    };
+    if (!has(0, -1)) { ctx.moveTo(tx, ty); ctx.lineTo(tx + tileW, ty); }
+    if (!has(0,  1)) { ctx.moveTo(tx, ty + tileH); ctx.lineTo(tx + tileW, ty + tileH); }
+    if (!has(-1, 0)) { ctx.moveTo(tx, ty); ctx.lineTo(tx, ty + tileH); }
+    if (!has(1,  0)) { ctx.moveTo(tx + tileW, ty); ctx.lineTo(tx + tileW, ty + tileH); }
+  }
+  ctx.stroke();
+
+  // 4) Subtle room/hub corner labels
+  for (const [key, r] of Object.entries(rects)) {
+    if (key === 'st_collar' && !docked) continue;
+    if (r.label) drawCornerRoomTag(r, r.label, textCounterRot);
   }
 
-  // 5) Docking collar beacon lights right under ship AIRLOCK
+  // 5) Subtle subtle seam outline around the 3x3 CORE HUB
+  const hubRct = rects.st_hub;
+  if (hubRct) {
+    ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.strokeRect(hubRct.x, hubRct.y, hubRct.w, hubRct.h);
+  }
+
+  // 6) Docking collar beacon lights right under ship AIRLOCK
+  const spX = ox + 8 * tileW;
+  const spY = oy + 4 * tileH;
   ctx.fillStyle = docked ? pal.good : pal.warn;
   ctx.globalAlpha = pulse;
   ctx.fillRect(spX + 5, spY + 2, 10, 4);
   ctx.fillRect(spX + tileW - 15, spY + 2, 10, 4);
   ctx.globalAlpha = 1;
 
-  // 6) Upright station nameplate below the southern outer ring
+  // 7) Upright station nameplate below the southern outer ring
   ctx.save();
   ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
   drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 22, textCounterRot, {

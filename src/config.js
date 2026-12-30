@@ -247,40 +247,95 @@ const ROOM_STAND_NORM = Object.fromEntries(
   Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { x: (r.x0 + r.x1) * 0.5, y: (r.y0 + r.y1) * 0.5 }])
 );
 
-/* ---------- OAKHAVEN STATION WALKABLE SQUARE-GRID RING (BELOW SHIP AIRLOCK) ---------- */
-// Classic circular outer orbital-ring silhouette wrapping a pure square-grid interior.
-// Connects vertically from the ship's 1x2 AIRLOCK bay (c:8..9, r:2..4) downward via st_spoke.
-// Zero curved walkable walls, zero diagonal-only touching seams!
+/* ---------- OAKHAVEN STATION WALKABLE SQUARE-GRID RING (TILE-EXACT) ---------- */
+// Classic circular orbital-ring silhouette wrapping a 100% pure square-grid interior:
+// - 3x3 CORE HUB centered at tile (8, 12) => center (8.5, 12.5)
+// - 4 axial 1x3 spoke walkways connecting CORE HUB to the outer ring
+// - 2-tile-wide outer ring tapering smoothly to 1x stair-steps along the circle curve
+// - 1x2 COLLAR tunnel dropping straight down from ship AIRLOCK (c:8..9, r:2..4)
 const OAKHAVEN_DOCK_RADIUS_WORLD = 0.45;
-const OAKHAVEN_CENTER_TILE = { cx: 8.5, cy: 13.0 };
-const OAKHAVEN_RING_OUTER_TILES = 6.95;
-const OAKHAVEN_RING_INNER_TILES = 4.95;
+const OAKHAVEN_CENTER_TILE = { cx: 8.5, cy: 12.5 };
+const OAKHAVEN_RING_OUTER_TILES = 7.35;
+const OAKHAVEN_RING_INNER_TILES = 4.45;
+const OAKHAVEN_HUB_CENTER = { c: 8, r: 12 };
+const OAKHAVEN_RING_MIN_R = 4.5;
+const OAKHAVEN_RING_MAX_R = 6.8;
+
+const OAKHAVEN_TILES = [];
+const OAKHAVEN_TILE_MAP = new Map(); // 'c,r' -> { c, r, zone }
+const OAKHAVEN_TILE_SET = new Set();
+
+function addOakhavenTile(c, r, zone) {
+  const key = `${c},${r}`;
+  if (OAKHAVEN_TILE_SET.has(key)) return;
+  OAKHAVEN_TILE_SET.add(key);
+  const t = { c, r, zone };
+  OAKHAVEN_TILES.push(t);
+  OAKHAVEN_TILE_MAP.set(key, t);
+}
+
+// 1x2 vertical boarding collar dropping from ship AIRLOCK (r=4) to outer ring (r=6)
+addOakhavenTile(8, 4, 'st_collar');
+addOakhavenTile(8, 5, 'st_collar');
+
+// 3x3 CORE HUB
+for (let dy = -1; dy <= 1; dy++) {
+  for (let dx = -1; dx <= 1; dx++) {
+    addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_hub');
+  }
+}
+
+// 4 axial 1x3 spoke walkways (N, S, W, E)
+for (let d = 2; d <= 4; d++) {
+  addOakhavenTile(OAKHAVEN_HUB_CENTER.c, OAKHAVEN_HUB_CENTER.r - d, 'st_spoke_n');
+  addOakhavenTile(OAKHAVEN_HUB_CENTER.c, OAKHAVEN_HUB_CENTER.r + d, 'st_spoke_s');
+  addOakhavenTile(OAKHAVEN_HUB_CENTER.c - d, OAKHAVEN_HUB_CENTER.r, 'st_spoke_w');
+  addOakhavenTile(OAKHAVEN_HUB_CENTER.c + d, OAKHAVEN_HUB_CENTER.r, 'st_spoke_e');
+}
+
+// Outer circular ring band (pure integer squares, zero diagonal-only seams!)
+for (let dy = -7; dy <= 7; dy++) {
+  for (let dx = -7; dx <= 7; dx++) {
+    const dist = Math.hypot(dx, dy);
+    if (dist >= OAKHAVEN_RING_MIN_R && dist <= OAKHAVEN_RING_MAX_R) {
+      let zone = 'st_ring';
+      if (Math.abs(dy) >= Math.abs(dx) * 1.6) zone = dy < 0 ? 'st_north' : 'st_south';
+      else if (Math.abs(dx) >= Math.abs(dy) * 1.6) zone = dx < 0 ? 'st_west' : 'st_east';
+      else if (dx < 0 && dy < 0) zone = 'st_nw';
+      else if (dx > 0 && dy < 0) zone = 'st_ne';
+      else if (dx < 0 && dy > 0) zone = 'st_sw';
+      else zone = 'st_se';
+      addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, zone);
+    }
+  }
+}
+
+// Named zone rects for door rendering & room labels
 const OAKHAVEN_GRID = {
-  st_spoke: { c: 8,  r:  4, w: 1, h: 4, label: 'COLLAR' },
-  st_north: { c: 5,  r:  8, w: 7, h: 2, label: 'NORTH RING' },
-  st_west:  { c: 3,  r: 10, w: 4, h: 6, label: 'WEST WING' },
-  st_east:  { c: 10, r: 10, w: 4, h: 6, label: 'EAST WING' },
-  st_hub:   { c: 7,  r: 12, w: 3, h: 2, label: 'CORE HUB' },
-  st_south: { c: 5,  r: 16, w: 7, h: 2, label: 'SOUTH RING' }
+  st_collar:  { c: 8,  r:  4, w: 1, h: 2, label: 'COLLAR' },
+  st_north:   { c: 5,  r:  6, w: 7, h: 2, label: 'NORTH RING' },
+  st_hub:     { c: 7,  r: 11, w: 3, h: 3, label: 'CORE HUB' },
+  st_spoke_n: { c: 8,  r:  8, w: 1, h: 3, label: '' },
+  st_spoke_s: { c: 8,  r: 14, w: 1, h: 3, label: '' },
+  st_spoke_w: { c: 4,  r: 12, w: 3, h: 1, label: '' },
+  st_spoke_e: { c: 10, r: 12, w: 3, h: 1, label: '' },
+  st_west:    { c: 2,  r: 10, w: 2, h: 5, label: 'WEST RING' },
+  st_east:    { c: 13, r: 10, w: 2, h: 5, label: 'EAST RING' },
+  st_south:   { c: 5,  r: 17, w: 7, h: 2, label: 'SOUTH RING' }
 };
-const OAKHAVEN_ATRIUMS = [
-  { c: 7, r: 10, w: 3, h: 2 },
-  { c: 7, r: 14, w: 3, h: 2 }
-];
+const OAKHAVEN_ATRIUMS = [];
 const OAKHAVEN_NORM_BOUNDS = Object.fromEntries(
   Object.entries(OAKHAVEN_GRID).map(([k, g]) => [k, gridRectToNorm(g)])
 );
 const OAKHAVEN_DOORS = [
-  { id: 'shields_airlock', a: 'shields',  b: 'airlock',  dir: 'v', tx: 8,    ty: 2.5 },
-  { id: 'nav_airlock',     a: 'nav',      b: 'airlock',  dir: 'h', tx: 8.5,  ty: 2 },
-  { id: 'airlock_spoke',   a: 'airlock',  b: 'st_spoke', dir: 'h', tx: 8.5,  ty: 4, isAirlock: true },
-  { id: 'spoke_north',     a: 'st_spoke', b: 'st_north', dir: 'h', tx: 8.5,  ty: 8 },
-  { id: 'north_west',      a: 'st_north', b: 'st_west',  dir: 'h', tx: 5.5,  ty: 10 },
-  { id: 'north_east',      a: 'st_north', b: 'st_east',  dir: 'h', tx: 11.5, ty: 10 },
-  { id: 'west_hub',        a: 'st_west',  b: 'st_hub',   dir: 'v', tx: 7,    ty: 12.5 },
-  { id: 'hub_east',        a: 'st_hub',   b: 'st_east',  dir: 'v', tx: 10,   ty: 12.5 },
-  { id: 'west_south',      a: 'st_west',  b: 'st_south', dir: 'h', tx: 5.5,  ty: 16 },
-  { id: 'east_south',      a: 'st_east',  b: 'st_south', dir: 'h', tx: 11.5, ty: 16 }
+  { id: 'shields_airlock', a: 'shields',    b: 'airlock',    dir: 'v', tx: 8,    ty: 2.5 },
+  { id: 'nav_airlock',     a: 'nav',        b: 'airlock',    dir: 'h', tx: 8.5,  ty: 2 },
+  { id: 'airlock_collar',  a: 'airlock',    b: 'st_collar',  dir: 'h', tx: 8.5,  ty: 4, isAirlock: true },
+  { id: 'collar_ring',     a: 'st_collar',  b: 'st_north',   dir: 'h', tx: 8.5,  ty: 6 },
+  { id: 'hub_north',       a: 'st_spoke_n', b: 'st_hub',     dir: 'h', tx: 8.5,  ty: 11 },
+  { id: 'hub_south',       a: 'st_hub',     b: 'st_spoke_s', dir: 'h', tx: 8.5,  ty: 14 },
+  { id: 'hub_west',        a: 'st_spoke_w', b: 'st_hub',     dir: 'v', tx: 7,    ty: 12.5 },
+  { id: 'hub_east',        a: 'st_hub',     b: 'st_spoke_e', dir: 'v', tx: 10,   ty: 12.5 }
 ];
 
 // 9 bulkhead doors each centered within a single shared tile edge (non-integer .5 along the wall)
@@ -439,6 +494,10 @@ export {
   OAKHAVEN_CENTER_TILE,
   OAKHAVEN_RING_OUTER_TILES,
   OAKHAVEN_RING_INNER_TILES,
+  OAKHAVEN_HUB_CENTER,
+  OAKHAVEN_TILES,
+  OAKHAVEN_TILE_MAP,
+  OAKHAVEN_TILE_SET,
   OAKHAVEN_GRID,
   OAKHAVEN_ATRIUMS,
   OAKHAVEN_NORM_BOUNDS,

@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
@@ -131,6 +131,23 @@ function getNearbyDamagedDoor(nx, ny, maxTiles = 0.95) {
   return best;
 }
 
+function isPointInOakhavenTiles(nx, ny, padTiles = 0.14) {
+  const fx = (nx - SHIP_GRID.originX) / SHIP_GRID.tileW;
+  const fy = (ny - SHIP_GRID.originY) / SHIP_GRID.tileH;
+  const c0 = Math.floor(fx - padTiles);
+  const c1 = Math.floor(fx + padTiles);
+  const r0 = Math.floor(fy - padTiles);
+  const r1 = Math.floor(fy + padTiles);
+  for (let r = r0; r <= r1; r++) {
+    for (let c = c0; c <= c1; c++) {
+      if (OAKHAVEN_TILE_SET.has(`${c},${r}`)) continue;
+      if (r === 3 && c === 8) continue; // open seam into ship AIRLOCK (8,3)
+      return false;
+    }
+  }
+  return true;
+}
+
 function isBoltPassableNorm(nx, ny) {
   if (isBlockedBySolidProp(nx, ny)) return false;
   if (findClosedDoorAtNorm(nx, ny)) return false;
@@ -139,12 +156,8 @@ function isBoltPassableNorm(nx, ny) {
     const r = lastRoomNorms[keys[i]];
     if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
   }
-  if (isDockedAtOakhaven()) {
-    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
-    for (let i = 0; i < sKeys.length; i++) {
-      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
-      if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
-    }
+  if (isDockedAtOakhaven() && isPointInOakhavenTiles(nx, ny, 0.01)) {
+    return true;
   }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
@@ -232,13 +245,7 @@ function isInsideShipDeckNorm(nx, ny) {
   const y1 = SHIP_GRID.originY + 4 * SHIP_GRID.tileH - padY;
   const x1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - padX;
   if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) return true;
-  if (isDockedAtOakhaven()) {
-    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
-    for (let i = 0; i < sKeys.length; i++) {
-      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
-      if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
-    }
-  }
+  if (isDockedAtOakhaven() && isPointInOakhavenTiles(nx, ny, 0.02)) return true;
   return false;
 }
 
@@ -254,14 +261,8 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
       return true;
     }
   }
-  if (docked) {
-    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
-    for (let i = 0; i < sKeys.length; i++) {
-      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
-      if (nx >= r.x0 + padX && nx <= r.x1 - padX && ny >= r.y0 + padY && ny <= r.y1 - padY) {
-        return true;
-      }
-    }
+  if (docked && isPointInOakhavenTiles(nx, ny, 0.14)) {
+    return true;
   }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
@@ -293,12 +294,10 @@ function findRoomContainingNorm(nx, ny) {
     const r = lastRoomNorms[k];
     if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return k;
   }
-  const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
-  for (let i = 0; i < sKeys.length; i++) {
-    const k = sKeys[i];
-    const r = OAKHAVEN_NORM_BOUNDS[k];
-    if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return k;
-  }
+  const c = Math.floor((nx - SHIP_GRID.originX) / SHIP_GRID.tileW);
+  const r = Math.floor((ny - SHIP_GRID.originY) / SHIP_GRID.tileH);
+  const stTile = OAKHAVEN_TILE_MAP.get(`${c},${r}`);
+  if (stTile) return stTile.zone;
   return findNearestRoomNorm(nx, ny);
 }
 
