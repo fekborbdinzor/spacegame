@@ -527,6 +527,16 @@ function repairMostUrgent() {
 
 function showGameOverModal() {
   const sn = (gameSettings && gameSettings.shipName) || 'SS Marigold';
+  if (state && state.gameOverReason === 'crew') {
+    showModal(
+      'Crew Lost',
+      'Clone Bay Destroyed',
+      `All crew aboard the ${sn} were lost after the Clone Bay went offline. Ready for another run?`,
+      'Restart Run',
+      false
+    );
+    return;
+  }
   showModal(
     'Hull Integrity Lost',
     'Ship Destroyed',
@@ -698,7 +708,11 @@ function syncUI() {
     const roEl = document.getElementById('respawnOverlay');
     const rcEl = document.getElementById('respawnCountdown');
     if (roEl) roEl.style.display = (downSec > 0 && state.mode === 'playing') ? '' : 'none';
-    if (rcEl && downSec > 0) rcEl.textContent = `Cloning at Clone Bay in ${Math.ceil(downSec)}s…`;
+    if (rcEl && downSec > 0) {
+      rcEl.textContent = state.cloneBayDisabled
+        ? 'Cloning paused — Clone Bay offline!'
+        : `Cloning at Clone Bay in ${Math.ceil(downSec)}s…`;
+    }
   }
 
   const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));

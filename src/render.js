@@ -3312,25 +3312,38 @@ function drawShipProps(sx, sy, shipW, shipH) {
         ctx.restore();
       }
     } else if (p.id === 'medbay') {
-      // Glowing emerald-cyan Clone Pod / Medbay capsule
-      const healing = !!(state.crew && !state.crew.eva && state.crew.hp < state.crew.maxHp &&
+      // Glowing emerald-cyan Clone Pod / Medbay capsule (shows red/offline wreck & HP bar when damaged!)
+      const cbMax = Math.max(1, Number(state.cloneBayMaxHp) || 100);
+      const cbHp = Math.max(0, Number(state.cloneBayHp) ?? cbMax);
+      const cbOff = !!state.cloneBayDisabled || cbHp <= 0;
+      const healing = !cbOff && !!(state.crew && !state.crew.eva && state.crew.hp < state.crew.maxHp &&
         Math.hypot((state.crew.x - (SHIP_GRID.originX + p.tx * SHIP_GRID.tileW)) / SHIP_GRID.tileW,
                    (state.crew.y - (SHIP_GRID.originY + p.ty * SHIP_GRID.tileH)) / SHIP_GRID.tileH) <= 1.25);
-      const medGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, healing ? 28 : 18);
-      medGlow.addColorStop(0, healing ? 'rgba(75, 227, 166, 0.72)' : 'rgba(75, 227, 166, 0.35)');
-      medGlow.addColorStop(1, 'rgba(75, 227, 166, 0)');
-      ctx.fillStyle = medGlow;
-      ctx.beginPath(); ctx.arc(cx, cy, healing ? 28 : 18, 0, Math.PI * 2); ctx.fill();
-      ctx.fillStyle = '#183635';
+      if (!cbOff) {
+        const medGlow = ctx.createRadialGradient(cx, cy, 2, cx, cy, healing ? 28 : 18);
+        medGlow.addColorStop(0, healing ? 'rgba(75, 227, 166, 0.72)' : 'rgba(75, 227, 166, 0.35)');
+        medGlow.addColorStop(1, 'rgba(75, 227, 166, 0)');
+        ctx.fillStyle = medGlow;
+        ctx.beginPath(); ctx.arc(cx, cy, healing ? 28 : 18, 0, Math.PI * 2); ctx.fill();
+      }
+      ctx.fillStyle = cbOff ? '#2e1d1e' : '#183635';
       roundedRect(px + 6, py + 5, pw - 12, ph - 10, 8);
       ctx.fill();
-      ctx.strokeStyle = '#4be3a6';
+      ctx.strokeStyle = cbOff ? '#ee6f57' : '#4be3a6';
       ctx.lineWidth = healing ? 2.2 : 1.5;
       ctx.stroke();
-      // Crisp white medical cross
-      ctx.fillStyle = '#e8fff5';
+      // Crisp white medical cross (dimmed red if offline)
+      ctx.fillStyle = cbOff ? '#8a4848' : '#e8fff5';
       ctx.fillRect(cx - 2.5, cy - 8, 5, 16);
       ctx.fillRect(cx - 8, cy - 2.5, 16, 5);
+      // Clone Bay HP bar whenever damaged or offline
+      if (cbHp < cbMax || cbOff) {
+        const bw = Math.max(26, pw - 10);
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.9)';
+        ctx.fillRect(cx - bw * 0.5, py + ph + 3, bw, 4);
+        ctx.fillStyle = cbOff ? '#6b3332' : (cbHp < 50 ? '#ee6f57' : '#f2b45a');
+        ctx.fillRect(cx - bw * 0.5, py + ph + 3, bw * (cbHp / cbMax), 4);
+      }
       if (isNear) {
         ctx.save();
         ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';

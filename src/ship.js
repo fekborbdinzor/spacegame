@@ -752,7 +752,8 @@ function updateShipDoors(dt) {
       continue;
     }
     let botNear = false;
-    if (Array.isArray(state.stationBots)) {
+    // Only STATION-faction doors open automatically for Security Bots; SHIP doors stay locked against them!
+    if (d.faction === 'station' && Array.isArray(state.stationBots)) {
       for (let bi = 0; bi < state.stationBots.length; bi++) {
         const bt = state.stationBots[bi];
         if (bt && !bt.dead && Math.hypot(bt.x - d.nx, bt.y - d.ny) < 0.135) {
@@ -985,6 +986,10 @@ function makeInitialState(keepStats = false) {
     scrapDrops: [],          // world-space floating Scrap chunks [{ wx, wy, vx, vy, amt, life }]
     stationBots: makeInitialStationBots(), // 4 Android security bots (1 per Oakhaven dock bay!)
     decals: [],              // persistent floor carnage marks from fallen crewmates
+    cloneBayHp: 100,
+    cloneBayMaxHp: 100,
+    cloneBayDisabled: false,
+    gameOverReason: 'hull',  // 'hull' | 'crew'
     kioskOpen: false,
     airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
     airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize

@@ -1955,16 +1955,17 @@ function update(dt) {
             ? state.systems[hitProp.station]
             : null;
           let damagedSomething = false;
-          const canDmgDoor = !!(!b.bot && hitDoor && (hitDoor.faction === 'station' || gameSettings.friendlyFire));
+          // Bot breaches CLOSED SHIP doors (NEVER its own station doors!)
+          const canDmgDoor = !!(hitDoor && (b.bot ? hitDoor.faction !== 'station' : (hitDoor.faction === 'station' || gameSettings.friendlyFire)));
           if (!b.remote && canDmgDoor) {
             damagedSomething = true;
-            const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
-            if (isGuest()) {
+            const dDmg = b.bot ? 18 : (Number(CONFIG.blasterDoorDmg) || 25);
+            if (!b.bot && isGuest()) {
               sendShipCmd('blaster_hit', { kind: 'door', id: hitDoor.id, dmg: dDmg });
               AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
-            } else {
+            } else if (!isGuest()) {
               hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
-              if (hitDoor.faction === 'station' && !state.oakhavenHostile) {
+              if (!b.bot && hitDoor.faction === 'station' && !state.oakhavenHostile) {
                 state.oakhavenHostile = true;
                 addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
                 AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
@@ -1973,9 +1974,23 @@ function update(dt) {
                 hitDoor.broken = true;
                 hitDoor.open = 1;
                 AudioEngine.playAsteroidCrack();
-                addLog(`${hitDoor.faction === 'station' ? 'Station' : 'Bulkhead'} door destroyed — jammed open!`, 'warn');
+                addLog(b.bot ? 'Security Bot breached a ship door — jammed open!' : `${hitDoor.faction === 'station' ? 'Station' : 'Bulkhead'} door destroyed — jammed open!`, 'warn');
               } else {
                 AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+              }
+            }
+          } else if (!b.remote && b.bot && hitProp && hitProp.id === 'medbay' && !state.cloneBayDisabled) {
+            // Hostile bots shoot & disable the Clone Bay!
+            damagedSomething = true;
+            if (!isGuest()) {
+              state.cloneBayHp = Math.max(0, (Number(state.cloneBayHp) ?? 100) - 18);
+              AudioEngine.playTone(165, 0.09, 'sawtooth', 0.06, 95);
+              if (state.cloneBayHp <= 0) {
+                state.cloneBayDisabled = true;
+                spawnRoomBurst('galley', 22, '#ff8b73');
+                AudioEngine.playAsteroidCrack();
+                addLog('Clone Bay DESTROYED — no cloning available!', 'bad');
+                syncUI();
               }
             }
           } else if (!b.remote && !b.bot && hitSys) {
@@ -2045,11 +2060,22 @@ function update(dt) {
         const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
         if (dT < bestDistT) { bestDistT = dT; target = p; }
       }
+      // If hostile and ALL live players are dead (down), bots switch target straight to the Clone Bay!
+      let targetIsCloneBay = false;
+      if (!target && hostileAll && !state.cloneBayDisabled) {
+        target = {
+          x: SHIP_GRID.originX + 1.96 * SHIP_GRID.tileW,
+          y: SHIP_GRID.originY + 0.56 * SHIP_GRID.tileH
+        };
+        bestDistT = Math.hypot((target.x - bt.x) / SHIP_GRID.tileW, (target.y - bt.y) / SHIP_GRID.tileH);
+        targetIsCloneBay = true;
+      }
       if (target) {
         bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
         if (hostileAll && !isGuest()) {
-          // Dense ray-step line-of-sight check (~every 4px) so thin closed doors NEVER slip between samples!
+          // Dense ray-step LOS check (~every 4px): stops at closed station doors/walls, OR marks a ship door to BREACH!
           let hasLOS = true;
+          let blockingShipDoor = null;
           const distPxLOS = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
           const losSteps = Math.max(16, Math.ceil(distPxLOS / 4));
           let lx = bt.x;
@@ -2058,8 +2084,17 @@ function update(dt) {
             const f = rs / losSteps;
             const tx = bt.x + (target.x - bt.x) * f;
             const ty = bt.y + (target.y - bt.y) * f;
-            if (checkBoltStepObstacle(lx, ly, tx, ty).hit || findClosedDoorAtNorm(tx, ty)) {
+            const cd = findClosedDoorAtNorm(tx, ty);
+            if (cd) {
               hasLOS = false;
+              if (cd.faction !== 'station') blockingShipDoor = cd;
+              break;
+            }
+            const ob = checkBoltStepObstacle(lx, ly, tx, ty);
+            if (ob.hit) {
+              if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') break; // clear shot on Clone Bay!
+              hasLOS = false;
+              if (ob.door && ob.door.faction !== 'station') blockingShipDoor = ob.door;
               break;
             }
             lx = tx;
@@ -2068,11 +2103,15 @@ function update(dt) {
           const isLowHp = bt.hp <= (bt.maxHp || 85) * 0.5;
           let moveAng = null;
           let mvSpd = 0.0;
-          if (isLowHp && hasLOS && bestDistT <= 6.5) {
+          const doorDistTiles = blockingShipDoor
+            ? Math.hypot((blockingShipDoor.nx - bt.x) / SHIP_GRID.tileW, (blockingShipDoor.ny - bt.y) / SHIP_GRID.tileH)
+            : Infinity;
+          const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 2.35);
+          if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
             // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
             moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
             mvSpd = 0.09;
-          } else if (!hasLOS || bestDistT > 3.6) {
+          } else if (!shootingDoor && (!hasLOS || bestDistT > (targetIsCloneBay ? 1.8 : 3.6))) {
             // Recompute real tile-grid BFS path every 0.35s so bots smoothly navigate corridors, doors & collar!
             bt.pathTimer = (Number(bt.pathTimer) || 0) - dt;
             if (bt.pathTimer <= 0 || !bt.nextWp) {
@@ -2092,7 +2131,7 @@ function update(dt) {
             const stepY = (Math.sin(moveAng) * mvSpd * dt) / walkAspect;
             const tryX = bt.x + stepX;
             const tryY = bt.y + stepY;
-            if (isLowHp && hasLOS && bestDistT <= 6.5) {
+            if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
               if (isWalkableCrewNorm(tryX, tryY, true)) { bt.x = tryX; bt.y = tryY; }
               else if (isWalkableCrewNorm(tryX, bt.y, true)) bt.x = tryX;
               else if (isWalkableCrewNorm(bt.x, tryY, true)) bt.y = tryY;
@@ -2105,16 +2144,21 @@ function update(dt) {
             bt.walkCycle = 0;
           }
           bt.fireCd = (Number(bt.fireCd) || 0) - dt;
-          if (hasLOS && bestDistT <= 6.5 && bt.fireCd <= 0) {
-            bt.fireCd = 0.62; // snappier, more dangerous fire rate!
-            const cA = Math.cos(bt.facingRad);
-            const sA = Math.sin(bt.facingRad);
+          const wantsBotFire = (hasLOS && bestDistT <= 6.5) || shootingDoor;
+          if (wantsBotFire && bt.fireCd <= 0) {
+            bt.fireCd = 0.62;
+            const aimAng = shootingDoor
+              ? Math.atan2((blockingShipDoor.ny - bt.y) * shB, (blockingShipDoor.nx - bt.x) * swB)
+              : bt.facingRad;
+            bt.facingRad = aimAng;
+            const cA = Math.cos(aimAng);
+            const sA = Math.sin(aimAng);
             const botBolt = {
               nx: bt.x + (cA * 18) / swB,
               ny: bt.y + (sA * 18) / shB,
               vx: cA,
               vy: sA,
-              ang: bt.facingRad,
+              ang: aimAng,
               life: 0.9,
               maxLife: 0.9,
               bot: true
@@ -2222,11 +2266,26 @@ function update(dt) {
   if (c.respawnGrace > 0) c.respawnGrace = Math.max(0, c.respawnGrace - dt);
   if (c.meleeCooldown > 0) c.meleeCooldown = Math.max(0, c.meleeCooldown - dt);
   if (c.acidLogCd > 0) c.acidLogCd = Math.max(0, c.acidLogCd - dt);
+  // Game Over if Clone Bay is disabled while ALL players are dead!
+  if (!isGuest() && state.mode === 'playing' && state.cloneBayDisabled) {
+    const meDown = (Number(c.respawnTimer) || 0) > 0;
+    const peersDead = getRemoteCrewList().every((p) => !p || p.down);
+    if (meDown && peersDead) {
+      state.gameOverReason = 'crew';
+      state.mode = 'gameover';
+      showGameOverModal();
+      syncUI();
+      return;
+    }
+  }
+
   if ((Number(c.respawnTimer) || 0) > 0) {
-    const prevSec = Math.ceil(c.respawnTimer);
-    c.respawnTimer = Math.max(0, c.respawnTimer - dt);
-    if (Math.ceil(c.respawnTimer) !== prevSec) syncUI();
-    if (c.respawnTimer <= 0) {
+    if (!state.cloneBayDisabled) {
+      const prevSec = Math.ceil(c.respawnTimer);
+      c.respawnTimer = Math.max(0, c.respawnTimer - dt);
+      if (Math.ceil(c.respawnTimer) !== prevSec) syncUI();
+    }
+    if (c.respawnTimer <= 0 && !state.cloneBayDisabled) {
       c.maxHp = getCrewMaxHp(c.race);
       c.hp = c.maxHp;
       c.x = SHIP_GRID.originX + 1.96 * SHIP_GRID.tileW;
@@ -2248,7 +2307,7 @@ function update(dt) {
         (c.y - (SHIP_GRID.originY + medProp.ty * SHIP_GRID.tileH)) / SHIP_GRID.tileH
       );
       const maxHpM = Math.max(1, Number(c.maxHp) || 100);
-      if (mDist <= 1.25 && (Number(c.hp) ?? maxHpM) < maxHpM) {
+      if (mDist <= 1.25 && !state.cloneBayDisabled && (Number(c.hp) ?? maxHpM) < maxHpM) {
         c.hp = Math.min(maxHpM, (Number(c.hp) ?? 0) + (Number(CONFIG.medbayHealPerSec) || 12) * dt);
       }
     }

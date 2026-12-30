@@ -780,6 +780,9 @@ function buildShipSnapshot() {
     stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
     bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.x * 10000) / 10000, Math.round(bt.y * 10000) / 10000, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0]) : [],
     dec: Array.isArray(state.decals) ? state.decals.slice(-24).map((dc) => [Math.round(dc.x * 1000) / 1000, Math.round(dc.y * 1000) / 1000, dc.race, Math.round((dc.seed || 0) * 100) / 100]) : [],
+    cbh: Math.round(Number(state.cloneBayHp) ?? 100),
+    cbd: state.cloneBayDisabled ? 1 : 0,
+    gor: state.gameOverReason || 'hull',
     aa: Math.round((Number(state.airlockAtmo) ?? 1) * 100) / 100,
     at: Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1,
     cc: state.cargoCrate ? { i: Math.max(0, Math.floor(state.cargoCrate.injector || 0)), p: Math.max(0, Math.floor(state.cargoCrate.parts || 0)) } : { i: 0, p: 0 },
@@ -878,6 +881,9 @@ function applyShipSnapshot(d) {
   if (Array.isArray(d.dec)) {
     state.decals = d.dec.map((a) => ({ x: a[0], y: a[1], race: a[2] || 'human', seed: a[3] || 0 }));
   }
+  if (Number.isFinite(d.cbh)) state.cloneBayHp = d.cbh;
+  if (d.cbd !== undefined) state.cloneBayDisabled = !!d.cbd;
+  if (d.gor) state.gameOverReason = d.gor;
   if (Array.isArray(d.bots) && Array.isArray(state.stationBots)) {
     for (const row of d.bots) {
       const bt = state.stationBots.find((b) => b.id === row[0]);
