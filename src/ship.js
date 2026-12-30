@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
@@ -9,15 +9,28 @@ import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } 
 import { makeInitialInventory, getEquippedItem } from './inventory.js';
 import { getRemoteCrewList, getStationOccupant, isGuest, sendShipCmd, sendCrewUpdateNow } from './net.js';
 
+function isDockedAtOakhaven() {
+  if (!state) return true;
+  const dist = Math.hypot(Number(state.shipX) || 0, Number(state.shipY) || 0);
+  return dist <= (Number(OAKHAVEN_DOCK_RADIUS_WORLD) || 0.45);
+}
+
+function isCrewInOakhaven(nx, ny) {
+  const x = nx !== undefined ? nx : (state && state.crew ? state.crew.x : 0);
+  return x < SHIP_GRID.originX;
+}
+
 function makeShipDoors() {
   const maxHp = Number(CONFIG.doorMaxHp) || 100;
-  return DOOR_GRID_DEFS.map((d) => ({
+  const allDefs = DOOR_GRID_DEFS.concat(OAKHAVEN_DOORS);
+  return allDefs.map((d) => ({
     id: d.id,
     a: d.a,
     b: d.b,
     dir: d.dir,
     tx: d.tx,
     ty: d.ty,
+    isAirlock: !!d.isAirlock,
     nx: SHIP_GRID.originX + d.tx * SHIP_GRID.tileW,
     ny: SHIP_GRID.originY + d.ty * SHIP_GRID.tileH,
     open: 0,
@@ -86,8 +99,13 @@ function getNearbyInteractable(nx, ny) {
 }
 
 function findClosedDoorAtNorm(nx, ny) {
+  const docked = isDockedAtOakhaven();
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
+    if (d.isAirlock && !docked) {
+      if (Math.abs(nx - d.nx) <= 0.011 && Math.abs(ny - d.ny) <= 0.056) return d;
+      continue;
+    }
     if (d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
       if (Math.abs(nx - d.nx) <= 0.011 && Math.abs(ny - d.ny) <= 0.056) return d;
@@ -121,8 +139,16 @@ function isBoltPassableNorm(nx, ny) {
     const r = lastRoomNorms[keys[i]];
     if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
   }
+  if (isDockedAtOakhaven()) {
+    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
+    for (let i = 0; i < sKeys.length; i++) {
+      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
+      if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
+    }
+  }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
+    if (d.isAirlock && !isDockedAtOakhaven()) continue;
     if (!d.broken && d.open < 0.35) continue;
     if (d.dir === 'v') {
       if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= 0.056) return true;
@@ -209,13 +235,22 @@ function isInsideShipDeckNorm(nx, ny) {
   const botX1 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW - padX;
   const inTopRow = nx >= x0 && nx <= topX1 && ny >= y0 && ny <= midY;
   const inBotRow = nx >= x0 && nx <= botX1 && ny >= midY && ny <= y1;
-  return inTopRow || inBotRow;
+  if (inTopRow || inBotRow) return true;
+  if (isDockedAtOakhaven()) {
+    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
+    for (let i = 0; i < sKeys.length; i++) {
+      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
+      if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return true;
+    }
+  }
+  return false;
 }
 
 function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
   if (!ignorePropCollisions && isBlockedBySolidProp(nx, ny)) return false;
   const padX = 0.012;
   const padY = 0.026;
+  const docked = isDockedAtOakhaven();
   const keys = Object.keys(lastRoomNorms);
   for (let i = 0; i < keys.length; i++) {
     const r = lastRoomNorms[keys[i]];
@@ -223,10 +258,20 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
       return true;
     }
   }
+  if (docked) {
+    const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
+    for (let i = 0; i < sKeys.length; i++) {
+      const r = OAKHAVEN_NORM_BOUNDS[sKeys[i]];
+      if (nx >= r.x0 + padX && nx <= r.x1 - padX && ny >= r.y0 + padY && ny <= r.y1 - padY) {
+        return true;
+      }
+    }
+  }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    const rA = lastRoomNorms[d.a];
-    const rB = lastRoomNorms[d.b];
+    if (d.isAirlock && !docked) continue;
+    const rA = lastRoomNorms[d.a] || OAKHAVEN_NORM_BOUNDS[d.a];
+    const rB = lastRoomNorms[d.b] || OAKHAVEN_NORM_BOUNDS[d.b];
     if (!rA || !rB) continue;
     if (d.dir === 'v') {
       const left = rA.x0 < rB.x0 ? rA : rB;
@@ -250,6 +295,12 @@ function findRoomContainingNorm(nx, ny) {
   for (let i = 0; i < keys.length; i++) {
     const k = keys[i];
     const r = lastRoomNorms[k];
+    if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return k;
+  }
+  const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
+  for (let i = 0; i < sKeys.length; i++) {
+    const k = sKeys[i];
+    const r = OAKHAVEN_NORM_BOUNDS[k];
     if (nx >= r.x0 && nx <= r.x1 && ny >= r.y0 && ny <= r.y1) return k;
   }
   return findNearestRoomNorm(nx, ny);
@@ -400,11 +451,17 @@ function worldCoordsToClient(wx, wy) {
 
 function updateShipDoors(dt) {
   if (!state || !state.crew) return;
+  const docked = isDockedAtOakhaven();
   const cx = state.crew.x;
   const cy = state.crew.y;
   const path = state.crewPath || [];
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
+    if (d.isAirlock && !docked) {
+      d.open = Math.max(0, d.open - 6.0 * dt);
+      d.sounded = false;
+      continue;
+    }
     if (d.broken) {
       d.open = 1; // damaged out of HP -> jammed wide open until repaired with Deck Wrench
       continue;
@@ -509,6 +566,8 @@ function makeInitialState(keepStats = false) {
     cameraTransitioning: false,
     panX: 0,
     panY: 0,
+    deckFollowX: 0,
+    deckFollowY: 0,
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,
@@ -1146,8 +1205,8 @@ function screenToWorld(clientX, clientY) {
   const y = clientY - rect.top;
   const W = rect.width;
   const H = rect.height;
-  const vx = (x - (W / 2 + state.panX)) / state.zoom;
-  const vy = (y - (H / 2 + state.panY)) / state.zoom;
+  const vx = (x - (W / 2 + state.panX + (Number(state.deckFollowX) || 0))) / state.zoom;
+  const vy = (y - (H / 2 + state.panY + (Number(state.deckFollowY) || 0))) / state.zoom;
   // Inverse-rotate by camera rotation around viewport center
   const camRot = getCameraRotation();
   const cr = Math.cos(-camRot);
@@ -1201,6 +1260,8 @@ function clearHeldKeys() {
 setShipDoors(makeShipDoors());
 
 export {
+  isDockedAtOakhaven,
+  isCrewInOakhaven,
   makeShipDoors,
   getPropNormRect,
   getPropById,

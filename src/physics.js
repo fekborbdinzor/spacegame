@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, 
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1539,6 +1539,38 @@ function update(dt) {
       }
       if (hit) state.blasterBolts.splice(i, 1);
     }
+  }
+
+  // Safety recall: if the ship undocks while crew is inside Oakhaven Station, return them to Galley
+  if (!isDockedAtOakhaven() && isCrewInOakhaven(c.x, c.y)) {
+    c.x = SHIP_GRID.originX + 0.55 * SHIP_GRID.tileW;
+    c.y = SHIP_GRID.originY + 0.85 * SHIP_GRID.tileH;
+    c.tx = c.x;
+    c.ty = c.y;
+    c.targetRoom = 'galley';
+    addLog('Airlock sealing on departure — returned to Galley.', 'warn');
+  }
+
+  // Smooth On-Deck camera follow when walking out into Oakhaven Station (0,0 locked when aboard ship)
+  {
+    const W = (viewportWrap && viewportWrap.clientWidth) || 1280;
+    const H = (viewportWrap && viewportWrap.clientHeight) || 800;
+    let tgtFx = 0;
+    let tgtFy = 0;
+    const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode && state.zoom >= 0.4;
+    if (onDeck && isDockedAtOakhaven() && c.x < SHIP_GRID.originX + 0.6 * SHIP_GRID.tileW) {
+      const sw = lastShipGeom.shipW || 780;
+      const sh = lastShipGeom.shipH || 355;
+      const crewLocalX = lastShipGeom.sx + c.x * sw;
+      const crewLocalY = lastShipGeom.sy + c.y * sh;
+      tgtFx = (W / 2 - crewLocalX) * state.zoom;
+      tgtFy = (H / 2 - crewLocalY) * state.zoom;
+    }
+    const alpha = Math.min(1, dt * 6.5);
+    state.deckFollowX = (Number(state.deckFollowX) || 0) + (tgtFx - (Number(state.deckFollowX) || 0)) * alpha;
+    state.deckFollowY = (Number(state.deckFollowY) || 0) + (tgtFy - (Number(state.deckFollowY) || 0)) * alpha;
+    if (Math.abs(state.deckFollowX) < 0.25 && tgtFx === 0) state.deckFollowX = 0;
+    if (Math.abs(state.deckFollowY) < 0.25 && tgtFy === 0) state.deckFollowY = 0;
   }
 
   // Crew combat timers, respawn, and Ooze passive acid contact damage

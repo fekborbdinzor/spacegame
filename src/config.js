@@ -246,6 +246,37 @@ const ROOM_STAND_NORM = Object.fromEntries(
   Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { x: (r.x0 + r.x1) * 0.5, y: (r.y0 + r.y1) * 0.5 }])
 );
 
+/* ---------- OAKHAVEN STATION WALKABLE SQUARE-GRID LAYOUT ---------- */
+// Pure orthogonal square-grid ring (14x10 tiles + 2x2 docking airlock bridge into Galley).
+// Every connection shares a full >= 2-tile edge — zero curved walls, zero diagonal-only corners!
+// Two 6x2 open space atriums at (-12..-6, -2..0) and (-12..-6, 2..4) look straight out to space.
+const OAKHAVEN_DOCK_RADIUS_WORLD = 0.45; // ship must stay within this distance of (0,0) to keep airlock open
+const OAKHAVEN_GRID = {
+  st_airlock: { c: -2,  r:  0, w:  2, h:  2, label: 'AIRLOCK' },
+  st_dock:    { c: -6,  r: -2, w:  4, h:  6, label: 'DOCKING BAY' },
+  st_north:   { c: -12, r: -4, w: 10, h:  2, label: 'NORTH PROMENADE' },
+  st_south:   { c: -12, r:  4, w: 10, h:  2, label: 'SOUTH CONCOURSE' },
+  st_hub:     { c: -12, r:  0, w:  6, h:  2, label: 'CENTRAL BRIDGE' },
+  st_west:    { c: -16, r: -4, w:  4, h: 10, label: 'WEST HABITAT' }
+};
+const OAKHAVEN_ATRIUMS = [
+  { c: -12, r: -2, w: 6, h: 2 },
+  { c: -12, r:  2, w: 6, h: 2 }
+];
+const OAKHAVEN_NORM_BOUNDS = Object.fromEntries(
+  Object.entries(OAKHAVEN_GRID).map(([k, g]) => [k, gridRectToNorm(g)])
+);
+const OAKHAVEN_DOORS = [
+  { id: 'galley_airlock', a: 'galley',     b: 'st_airlock', dir: 'v', tx: 0,     ty: 0.5,  isAirlock: true },
+  { id: 'airlock_dock',   a: 'st_airlock', b: 'st_dock',    dir: 'v', tx: -2,    ty: 0.5 },
+  { id: 'dock_north',     a: 'st_dock',    b: 'st_north',   dir: 'h', tx: -4.5,  ty: -2 },
+  { id: 'dock_hub',       a: 'st_dock',    b: 'st_hub',     dir: 'v', tx: -6,    ty: 0.5 },
+  { id: 'dock_south',     a: 'st_dock',    b: 'st_south',   dir: 'h', tx: -4.5,  ty: 4 },
+  { id: 'north_west',     a: 'st_north',   b: 'st_west',    dir: 'v', tx: -12,   ty: -3.5 },
+  { id: 'hub_west',       a: 'st_hub',     b: 'st_west',    dir: 'v', tx: -12,   ty: 0.5 },
+  { id: 'south_west',     a: 'st_south',   b: 'st_west',    dir: 'v', tx: -12,   ty: 4.5 }
+];
+
 // 9 bulkhead doors each centered within a single shared tile edge (non-integer .5 along the wall)
 const DOOR_GRID_DEFS = [
   { id: 'galley_sensors',  a: 'galley',  b: 'sensors', dir: 'v', tx: 3,   ty: 1.5 },
@@ -398,6 +429,11 @@ export {
   SHIP_ASPECT,
   SHIP_GRID,
   ROOM_GRID,
+  OAKHAVEN_DOCK_RADIUS_WORLD,
+  OAKHAVEN_GRID,
+  OAKHAVEN_ATRIUMS,
+  OAKHAVEN_NORM_BOUNDS,
+  OAKHAVEN_DOORS,
   ROOM_NORM_BOUNDS,
   ROOM_STAND_NORM,
   DOOR_GRID_DEFS,
