@@ -3855,19 +3855,19 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
   const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
   const crossInv = isBlasterDraw ? (1 - eDraw) : 0;
-  const crossArcX = isBlasterDraw ? Math.sin(eDraw * Math.PI) * 2.8 : 0;
-  // Hand & blaster anchor match static holding pixel-for-pixel at eDraw=1: hand=(9.0, 8.9), blaster rear=-0.6 (x=8.4)!
-  const drawGripX = 9.0 - crossInv * 2.2 + crossArcX;
-  const drawGripY = 8.9 - crossInv * 12.7;
-  const drawRot = crossInv * -1.05;
+  // Rigid-length hinged forearm pivot (~8.7 px constant length!) from front-chest holster -> firing stance (9.0, 8.9)
+  // Zero rubbery stretching or giant bowed elbow!
+  const crossPivotAng = isBlasterDraw ? (-0.72 * (1 - eDraw)) : 0; // swings from -41° inward to 0° straight ahead
+  const armLen = 8.6;
+  const drawGripX = 0.4 + Math.cos(crossPivotAng) * armLen;
+  const drawGripY = 8.9 + Math.sin(crossPivotAng) * armLen;
+  const drawRot = crossInv * -0.78;
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
 
-  // Shared helper: renders the reaching cross-draw right forearm UNDER the shoulder cap & head (matches static arm width & Z-order!)
-  const drawCrossDrawArm = (armCol, fillW, outW, shX = 0.4, shY = 8.8) => {
-    const ctrlX = Math.max(8.8, (shX + drawGripX) * 0.5 + 3.4);
-    const ctrlY = (shY + drawGripY) * 0.5 + 2.4;
+  // Shared helper: renders the reaching cross-draw right forearm UNDER the shoulder cap & head (constant real arm length!)
+  const drawCrossDrawArm = (armCol, fillW, outW, shX = 0.4, shY = 8.9) => {
     ctx.save();
     ctx.lineCap = 'round';
     ctx.lineJoin = 'round';
@@ -3875,7 +3875,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = outW;
     ctx.beginPath();
     ctx.moveTo(shX, shY);
-    ctx.quadraticCurveTo(ctrlX, ctrlY, drawGripX, drawGripY);
+    ctx.lineTo(drawGripX, drawGripY);
     ctx.stroke();
     ctx.strokeStyle = armCol;
     ctx.lineWidth = fillW;
