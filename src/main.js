@@ -2,7 +2,7 @@
 import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName, setRaceSkinIdx, setHanded } from './state.js';
+import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, rcsKeys, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setAutoStopAtZeroThrottle, setShipName, setRaceSkinIdx, setHanded } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isNearOakhavenKiosk, registerHarmlessShotWarning, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse, sensorsCanLead, lockAsteroidAtClientPoint } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments, spawnScrapDrop } from './physics.js';
@@ -204,6 +204,14 @@ if (colorblindToggle) {
     AudioEngine.playClick();
     syncSettingsUI();
     if (state) syncUI();
+  });
+}
+const autoStopToggle = document.getElementById('autoStopToggle');
+if (autoStopToggle) {
+  autoStopToggle.addEventListener('click', () => {
+    setAutoStopAtZeroThrottle(!(gameSettings.autoStopAtZeroThrottle !== false));
+    AudioEngine.playClick();
+    syncSettingsUI();
   });
 }
 document.querySelectorAll('.race-btn').forEach((btn) => {
@@ -1247,6 +1255,10 @@ window.addEventListener('keyup', (e) => {
   if (k === 'a' || k === 'arrowleft') weaponKeys.a = false;
   if (k === 'd' || k === 'arrowright') weaponKeys.d = false;
   if (k === ' ' || e.code === 'Space') weaponKeys.space = false;
+  if (k === 'shift') {
+    rcsKeys.w = false; rcsKeys.a = false; rcsKeys.s = false; rcsKeys.d = false;
+  }
+  if (k in rcsKeys) rcsKeys[k] = false;
   if (k in keysHeld) {
     keysHeld[k] = false;
     if (k === 'a' || k === 'd') {
@@ -1301,6 +1313,12 @@ window.addEventListener('keydown', (e) => {
   }
   if (k in keysHeld) {
     if (!isCrewInNav()) return;
+    // Shift + W/A/S/D fires cardinal RCS nudge thrusters WITHOUT changing throttle or helm steering!
+    if (e.shiftKey && k in rcsKeys) {
+      rcsKeys[k] = true;
+      keysHeld[k] = false;
+      return;
+    }
     if (!e.repeat) {
       keysHeld[k] = true;
       if (k === 'b') {

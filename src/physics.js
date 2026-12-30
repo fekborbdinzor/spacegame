@@ -2,7 +2,7 @@
 import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, sysKeys, MAX_PARTICLES, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
-import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipDoors, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
+import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipDoors, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, rcsKeys, walkKeys, gameSettings } from './state.js';
 import { isWalkableCrewNorm, isBlockedBySolidProp, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
@@ -772,16 +772,47 @@ function update(dt) {
     const engAccelMult = effEngPhys > 0 && Array.isArray(tblPhys) && typeof tblPhys[Math.min(effEngPhys, tblPhys.length - 1)] === 'number'
       ? tblPhys[Math.min(effEngPhys, tblPhys.length - 1)]
       : 0;
-    if (thrFracPhys !== 0 && engAccelMult > 0) {
-      const accel = CONFIG.baseAccelPerSec * engAccelMult * thrFracPhys;
-      state.vx = (Number(state.vx) || 0) + Math.cos(state.heading) * accel * dt;
-      state.vy = (Number(state.vy) || 0) + Math.sin(state.heading) * accel * dt;
-      const spdNow = Math.hypot(state.vx, state.vy);
-      if (spdNow > CONFIG.maxForwardSpeed) {
-        const k = CONFIG.maxForwardSpeed / spdNow;
-        state.vx *= k;
-        state.vy *= k;
+    const hdgPhys = Number(state.heading) || 0;
+    const fwdX = Math.cos(hdgPhys);
+    const fwdY = Math.sin(hdgPhys);
+    const sideX = -fwdY;
+    const sideY = fwdX;
+    // Throttle = Target forward/reverse cruise speed (constant engine accel until target speed is reached!)
+    state.engineThrustDir = 0;
+    const shouldDriveSpeed = (thrFracPhys !== 0) || (gameSettings.autoStopAtZeroThrottle !== false);
+    if (shouldDriveSpeed && engAccelMult > 0 && !isBrakeActive()) {
+      const targetFwd = thrFracPhys * CONFIG.maxForwardSpeed;
+      const vx0 = Number(state.vx) || 0;
+      const vy0 = Number(state.vy) || 0;
+      const curFwd = vx0 * fwdX + vy0 * fwdY;
+      const errFwd = targetFwd - curFwd;
+      const accelMag = CONFIG.baseAccelPerSec * engAccelMult;
+      const maxStep = accelMag * dt;
+      if (Math.abs(errFwd) > 0.0005) {
+        const dv = Math.abs(errFwd) <= maxStep ? errFwd : Math.sign(errFwd) * maxStep;
+        state.vx = vx0 + fwdX * dv;
+        state.vy = vy0 + fwdY * dv;
+        state.engineThrustDir = dv > 0 ? 1 : -1;
       }
+    }
+    // Cardinal Shift+WASD RCS nudge thrusters (works cleanly without shifting throttle or steering!)
+    const rcsFwd = isCrewInNav() ? ((rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0)) : 0;
+    const rcsSide = isCrewInNav() ? ((rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)) : 0;
+    state.rcsNudgeFwd = (engAccelMult > 0) ? rcsFwd : 0;
+    state.rcsNudgeSide = (engAccelMult > 0) ? rcsSide : 0;
+    if ((rcsFwd !== 0 || rcsSide !== 0) && engAccelMult > 0) {
+      const nLen = Math.hypot(rcsFwd, rcsSide) || 1;
+      const nAccel = (Number(CONFIG.rcsNudgeAccelPerSec) || 0.42) * engAccelMult * dt;
+      const nf = rcsFwd / nLen;
+      const ns = rcsSide / nLen;
+      state.vx = (Number(state.vx) || 0) + (fwdX * nf + sideX * ns) * nAccel;
+      state.vy = (Number(state.vy) || 0) + (fwdY * nf + sideY * ns) * nAccel;
+    }
+    const spdNow = Math.hypot(Number(state.vx) || 0, Number(state.vy) || 0);
+    if (spdNow > CONFIG.maxForwardSpeed) {
+      const k = CONFIG.maxForwardSpeed / spdNow;
+      state.vx *= k;
+      state.vy *= k;
     }
 
     // Hold-to-Brake (Inertial all-axis dampener): slows 2D momentum opposing (vx, vy) regardless of heading

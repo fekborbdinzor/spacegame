@@ -2,7 +2,7 @@
 import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, ROOM_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
-import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
+import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, rcsKeys, walkKeys, weaponKeys, gameSettings } from './state.js';
 import { resetTurretMouseAnchor } from './weapons.js';
 import { render } from './render.js';
 import { updateZoomUI, updateCameraModeUI, addLog, updateShieldLiveUI, syncUI } from './ui.js';
@@ -1192,6 +1192,9 @@ function clearHeldNavKeys() {
     keysHeld.s = false;
     keysHeld.d = false;
     keysHeld.b = false;
+  }
+  if (typeof rcsKeys !== 'undefined' && rcsKeys) {
+    rcsKeys.w = false; rcsKeys.a = false; rcsKeys.s = false; rcsKeys.d = false;
   }
   if (state) {
     state.brakingHeld = false;

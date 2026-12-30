@@ -394,6 +394,13 @@ function syncSettingsUI() {
     cbBtn.classList.toggle('active', on);
     cbBtn.setAttribute('aria-checked', on ? 'true' : 'false');
   }
+  const asBtn = document.getElementById('autoStopToggle');
+  if (asBtn) {
+    const on = gameSettings.autoStopAtZeroThrottle !== false;
+    asBtn.textContent = on ? 'ON' : 'OFF';
+    asBtn.classList.toggle('active', on);
+    asBtn.setAttribute('aria-checked', on ? 'true' : 'false');
+  }
   syncCoopUI();
 }
 

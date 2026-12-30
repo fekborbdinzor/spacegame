@@ -22,6 +22,7 @@ const CONFIG = {
   helmKeyRatePerSec: 95,                  // A/D continuous hold ramp rate (%/s)
   helmDetentHoldSec: 0.16,                // Tactile catch pause (s) when holding A/D across 0° center detent
   brakePowerRatioVsReverse: 0.75,         // Inertial hold-brake strength relative to full reverse throttle (25% weaker)
+  rcsNudgeAccelPerSec: 0.42,              // Cardinal Shift+WASD RCS nudge thruster accel (shipW/s^2 at 1x engine mult)
   stationDockRadiusWorld: 1.85,           // 2D proximity radius around stations (in shipW units)
   oakhavenShieldMax: 28,                  // Beefy regenerating station defense shield (HP)
   oakhavenShieldRegen: 3.4,               // Continuous shield regen (HP/s); shrugs off 1-2 pip fire

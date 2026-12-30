@@ -72,6 +72,7 @@ export let dragState = null;
 export function setDragState(next) { dragState = next; }
 
 export const keysHeld = { w: false, a: false, s: false, d: false, b: false };
+export const rcsKeys = { w: false, a: false, s: false, d: false };
 export const walkKeys = { w: false, a: false, s: false, d: false };
 export const weaponKeys = { a: false, d: false, space: false };
 
@@ -108,15 +109,30 @@ function loadHandedPref() {
   return 'right';
 }
 
+function loadAutoStopPref() {
+  try {
+    const v = localStorage.getItem('ss_marigold_auto_stop');
+    if (v === '0') return false;
+  } catch {}
+  return true;
+}
+
 // Persistent session/host settings (synced across restarts; colorblind is per-player local preference)
 export const gameSettings = {
   friendlyFire: false,
+  autoStopAtZeroThrottle: loadAutoStopPref(),
   race: 'human',
   skins: loadSkinsPref(),
   handed: loadHandedPref(),
   colorblind: loadColorblindPref(),
   shipName: loadShipNamePref()
 };
+
+export function setAutoStopAtZeroThrottle(on) {
+  gameSettings.autoStopAtZeroThrottle = !!on;
+  try { localStorage.setItem('ss_marigold_auto_stop', gameSettings.autoStopAtZeroThrottle ? '1' : '0'); } catch {}
+  return gameSettings.autoStopAtZeroThrottle;
+}
 
 export function setHanded(side) {
   gameSettings.handed = side === 'left' ? 'left' : 'right';

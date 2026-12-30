@@ -2190,13 +2190,37 @@ function render() {
     ctx.fill();
   }
 
-  // Engine thruster plumes: strictly from ACTIVE thrust (zero plumes while coasting!)
+  // Cardinal Shift+WASD RCS nudge thruster puffs (fire from opposite side of hull!)
+  const rcsFwd = Number(state.rcsNudgeFwd) || 0;
+  const rcsSide = Number(state.rcsNudgeSide) || 0;
+  if (rcsFwd !== 0 || rcsSide !== 0) {
+    const jLen = 16 * (0.82 + Math.random() * 0.34);
+    const drawRcsJet = (x0, y0, dx, dy) => {
+      const g = ctx.createLinearGradient(x0, y0, x0 + dx * jLen, y0 + dy * jLen);
+      g.addColorStop(0, 'rgba(170, 240, 255, 0.90)');
+      g.addColorStop(1, 'rgba(88, 192, 224, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x0 - dy * 4, y0 + dx * 4);
+      ctx.lineTo(x0 + dx * jLen, y0 + dy * jLen);
+      ctx.lineTo(x0 + dy * 4, y0 - dx * 4);
+      ctx.closePath();
+      ctx.fill();
+    };
+    if (rcsFwd > 0) { drawRcsJet(sx + shipW * 0.04, sy + shipH * 0.34, -1, 0); drawRcsJet(sx + shipW * 0.04, sy + shipH * 0.70, -1, 0); }
+    if (rcsFwd < 0) { drawRcsJet(sx + shipW * 0.96, sy + shipH * 0.34,  1, 0); drawRcsJet(sx + shipW * 0.96, sy + shipH * 0.70,  1, 0); }
+    if (rcsSide > 0) { drawRcsJet(sx + shipW * 0.25, sy + shipH * 0.14, 0, -1); drawRcsJet(sx + shipW * 0.72, sy + shipH * 0.14, 0, -1); }
+    if (rcsSide < 0) { drawRcsJet(sx + shipW * 0.25, sy + shipH * 0.90, 0,  1); drawRcsJet(sx + shipW * 0.72, sy + shipH * 0.90, 0,  1); }
+  }
+
+  // Engine thruster plumes: strictly from ACTIVE thrust (zero plumes while holding cruise speed or coasting!)
   const engPower = state.systems.engines.fault === 'stall' ? 0 : state.systems.engines.power;
   const thrVal = Math.max(-100, Math.min(100, Number(state.throttle) || 0));
-  const fwdFrac = thrVal > 0 ? thrVal / 100 : 0;
-  const retroFrac = thrVal < 0 ? Math.abs(thrVal) / 100 : 0;
+  const thrustDir = Number(state.engineThrustDir) || 0;
+  const fwdFrac = thrustDir > 0 ? Math.max(0.35, Math.abs(thrVal) / 100) : (thrVal > 0 ? thrVal / 100 : 0);
+  const retroFrac = thrustDir < 0 ? Math.max(0.35, Math.abs(thrVal) / 100) : (thrVal < 0 ? Math.abs(thrVal) / 100 : 0);
   const plumeEng = engPower * fwdFrac;
-  if ((thrVal > 0 && engPower > 0) || state.mode === 'jump') {
+  if ((thrustDir > 0 && engPower > 0) || state.mode === 'jump') {
     const plumeLen = (state.mode === 'jump' ? 145 : 28 + plumeEng * 26) * (0.9 + Math.random() * 0.18);
     for (const frac of [0.38, 0.72]) {
       const py = sy + shipH * frac;
@@ -2212,7 +2236,7 @@ function render() {
       ctx.closePath();
       ctx.fill();
     }
-  } else if (retroFrac > 0 && engPower > 0 && state.velocity > 0.001) {
+  } else if (thrustDir < 0 && engPower > 0) {
     // Subtle forward bow retro-thruster puffs when braking
     const retroEng = engPower * retroFrac;
     const retroLen = (14 + retroEng * 14) * (0.85 + Math.random() * 0.3);
