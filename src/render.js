@@ -1,8 +1,8 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
-import { getCrewRace, isDockedAtOakhaven, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, isDockedAtOakhaven, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -103,8 +103,8 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
   }
   ctx.globalAlpha = 1;
 
-  // Central round command hub dome backing (sits right behind the square-grid CORE HUB room)
-  const hubR = tileW * 2.35;
+  // Central round command hub dome backing (sized cleanly behind the 5x5 CORE HUB room)
+  const hubR = tileW * 3.75;
   const hubGrad = ctx.createRadialGradient(-hubR * 0.25, -hubR * 0.25, hubR * 0.1, 0, 0, hubR);
   hubGrad.addColorStop(0, '#3e485c');
   hubGrad.addColorStop(0.6, '#262e3e');
@@ -123,16 +123,21 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
   const extBlend = getExteriorBlend();
   const showCover = !docked || extBlend > 0.45;
   const cExt = docked ? 1 : Math.max(0, Math.min(1, Number(state && state.collarExtend) || 0));
+  const activePort = getActiveDockPort();
+  const collarRot = showCover ? activePort.heading : 0;
 
-  // 2) Animated retractable 1x2 docking collar (slides cleanly out of NORTH BAY up to ship AIRLOCK)
+  // 2) Animated retractable 1x2 docking collar (rotates onto active cardinal port when covered)
   if (cExt > 0.02) {
+    ctx.save();
+    ctx.translate(ringCx, ringCy);
+    ctx.rotate(collarRot);
     const fullH = 2 * tileH;
     const curH = fullH * cExt;
-    const colX = ox + 8 * tileW;
-    const colBaseY = oy + 6 * tileH;
+    const colX = -tileW * 0.5;
+    const colBaseY = -13.5 * tileH; // outer wall of cardinal 2x3 docking bay
     const colTopY = colBaseY - curH;
     ctx.fillStyle = showCover ? '#2a3344' : '#202a39';
-    ctx.fillRect(colX, colTopY, tileW, curH + 0.5);
+    ctx.fillRect(colX, colTopY, tileW, curH + 1.5);
     if (!showCover) {
       ctx.strokeStyle = 'rgba(218, 170, 96, 0.18)';
       ctx.lineWidth = 1;
@@ -161,20 +166,27 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.moveTo(colX + tileW, colBaseY);
     ctx.lineTo(colX + tileW, colTopY);
     if (showCover || cExt < 0.98) {
-      ctx.moveTo(colX, colTopY);
-      ctx.lineTo(colX + tileW, colTopY);
+      // Solid sealed brass bulkhead cap across the moving collar tip
+      ctx.moveTo(colX - 1, colTopY);
+      ctx.lineTo(colX + tileW + 1, colTopY);
     }
     ctx.stroke();
+    // Crisp dark backing plate on the collar tip when unsealed so it reads as a solid hatch
+    if (cExt < 0.98) {
+      ctx.fillStyle = '#394559';
+      ctx.fillRect(colX + 1.5, colTopY + 1, tileW - 3, 6);
+    }
     // Glowing collar tip lights
     ctx.fillStyle = cExt >= 0.98 ? pal.good : pal.warn;
     ctx.globalAlpha = pulse;
     ctx.fillRect(colX + 5, colTopY + 2, 10, 4);
     ctx.fillRect(colX + tileW - 15, colTopY + 2, 10, 4);
     ctx.globalAlpha = 1;
+    ctx.restore();
   }
 
   if (showCover) {
-    // Sleek closed metallic exterior cover over ring, 4 axial spokes, and central hub dome!
+    // Sleek closed metallic exterior cover over ring, 4 axial spokes, 4 docking housings, and 5x5 hub dome!
     ctx.save();
     ctx.translate(ringCx, ringCy);
 
@@ -194,7 +206,7 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.lineWidth = 1.2;
       ctx.beginPath();
       ctx.moveTo(0, -spLen + 8);
-      ctx.lineTo(0, -tileW * 2.2);
+      ctx.lineTo(0, -tileW * 3.4);
       ctx.stroke();
       ctx.strokeStyle = '#c29255';
       ctx.lineWidth = 2.2;
@@ -241,8 +253,39 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.restore();
     }
 
-    // Armored circular command hub dome roof
-    const domeR = tileW * 2.55;
+    // 4 symmetric cardinal docking bay housings + recessed airlock doors (so collars emerge cleanly from walls!)
+    for (let i = 0; i < OAKHAVEN_DOCK_PORTS.length; i++) {
+      const p = OAKHAVEN_DOCK_PORTS[i];
+      const isAct = p.id === activePort.id;
+      ctx.save();
+      ctx.rotate(p.heading);
+      const bayW = tileW * 3.1;
+      const bayTop = -outerR - tileW * 0.12;
+      const bayH = outerR - innerR + tileW * 0.24;
+      ctx.fillStyle = '#242c3b';
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 2.2;
+      ctx.fillRect(-bayW * 0.5, bayTop, bayW, bayH);
+      ctx.strokeRect(-bayW * 0.5, bayTop, bayW, bayH);
+      // Recessed sealed collar hatch inside the housing face
+      ctx.fillStyle = '#141922';
+      ctx.fillRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
+      ctx.strokeStyle = isAct && cExt > 0.02 ? pal.good : 'rgba(218, 170, 96, 0.72)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
+      // Flanking docking guide beacons on each cardinal bay
+      ctx.fillStyle = isAct && docked ? pal.good : pal.warn;
+      ctx.globalAlpha = pulse;
+      ctx.beginPath();
+      ctx.arc(-bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
+      ctx.arc( bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.globalAlpha = 1;
+      ctx.restore();
+    }
+
+    // Armored circular command hub dome roof (covers full 5x5 CORE HUB!)
+    const domeR = tileW * 3.85;
     const dGrad = ctx.createRadialGradient(-domeR * 0.28, -domeR * 0.28, domeR * 0.1, 0, 0, domeR);
     dGrad.addColorStop(0, '#4c5970');
     dGrad.addColorStop(0.6, '#2d3749');
@@ -256,15 +299,15 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.fillStyle = 'rgba(255, 224, 160, 0.22)';
     ctx.strokeStyle = docked ? pal.good : pal.warn;
     ctx.lineWidth = 2.0;
-    ctx.beginPath(); ctx.arc(0, 0, domeR * 0.48, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
     ctx.fillStyle = docked ? pal.good : pal.warn;
     ctx.globalAlpha = pulse;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(5, tileW * 0.26), 0, Math.PI * 2); ctx.fill();
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(5, tileW * 0.28), 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
 
     ctx.restore();
   } else {
-    // Open walkable 195-tile PURE SQUARE-GRID interior (docked On Deck!)
+    // Open walkable 171-tile PURE SQUARE-GRID interior (docked On Deck!)
     for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
       const t = OAKHAVEN_TILES[i];
       if (t.zone === 'st_collar') continue; // drawn above as smooth animated collar
@@ -302,13 +345,33 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     }
     ctx.stroke();
 
-    // 4) Subtle room/hub corner labels
+    // Extra solid brass wall shoulders flanking the inner collar doorway so it never floats detached
+    const cjY = oy + 6 * tileH;
+    const cjLeft = ox + 8 * tileW;
+    const cjRight = ox + 9 * tileW;
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 3.0;
+    ctx.beginPath();
+    ctx.moveTo(cjLeft - 8, cjY); ctx.lineTo(cjLeft + 8, cjY);
+    ctx.moveTo(cjRight - 8, cjY); ctx.lineTo(cjRight + 8, cjY);
+    ctx.stroke();
+
+    // 4) Subtle room/hub corner labels (rotated to match the active docking port!)
+    const portOrder = ['north', 'east', 'south', 'west'];
+    const portNames = { north: 'NORTH DOCK', east: 'EAST DOCK', south: 'SOUTH DOCK', west: 'WEST DOCK' };
+    const slotKeys = ['st_north', 'st_east', 'st_south', 'st_west'];
+    const portShift = Math.max(0, portOrder.indexOf(activePort.id));
+    const slotLabelMap = {};
+    for (let i = 0; i < 4; i++) {
+      slotLabelMap[slotKeys[i]] = portNames[portOrder[(i + portShift) % 4]];
+    }
     for (const [key, r] of Object.entries(rects)) {
       if (key === 'st_collar' && cExt < 0.98) continue;
-      if (r.label) drawCornerRoomTag(r, r.label, textCounterRot);
+      const lbl = slotLabelMap[key] || r.label;
+      if (lbl) drawCornerRoomTag(r, lbl, textCounterRot);
     }
 
-    // 5) Subtle seam outline around the 3x3 CORE HUB
+    // 5) Subtle seam outline around the 5x5 CORE HUB
     const hubRct = rects.st_hub;
     if (hubRct) {
       ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
@@ -331,9 +394,11 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
 
 function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
   const pal = getStatusPalette();
+  const fullyDocked = isDockedAtOakhaven() && (Number(state && state.collarExtend) || 0) >= 0.98;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.isAirlock && !isDockedAtOakhaven()) continue;
+    if (d.isAirlock && !fullyDocked) continue;
+    if (d.isCollarInner && !extraRects) continue;
     const rA = roomRects[d.a] || (extraRects && extraRects[d.a]);
     const rB = roomRects[d.b] || (extraRects && extraRects[d.b]);
     if (!rA || !rB) continue;
@@ -2057,6 +2122,14 @@ function render() {
     ctx.stroke();
     drawRoomTileGrid(al, 'airlock');
     drawCornerRoomTag(al, 'AIRLOCK', shipTextCounterRot);
+    // Solid sealed bulkhead hatch bar on bottom of AIRLOCK whenever unsealed / undocked
+    if (!isDockedAtOakhaven() || (Number(state && state.collarExtend) || 0) < 0.98) {
+      ctx.fillStyle = '#384357';
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 1.6;
+      ctx.fillRect(al.x + al.w * 0.16, al.y + al.h - 4, al.w * 0.68, 8);
+      ctx.strokeRect(al.x + al.w * 0.16, al.y + al.h - 4, al.w * 0.68, 8);
+    }
   }
 
   // Draw the 5 system rooms as clean open deck spaces

@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, walkKeys, weaponKeys, gameSettings } from './state.js';
@@ -20,19 +20,36 @@ function isShipMotionLocked() {
   return !!state.dockPhase && state.dockPhase !== 'free';
 }
 
+function getActiveDockPort(portId) {
+  const id = portId || (state && state.dockPort) || 'north';
+  return OAKHAVEN_DOCK_PORTS.find((p) => p.id === id) || OAKHAVEN_DOCK_PORTS[0];
+}
+
 function getOakhavenDockStatus() {
   const sx = Number(state && state.shipX) || 0;
   const sy = Number(state && state.shipY) || 0;
-  const dist = Math.hypot(sx, sy);
+  const hdg = Number(state && state.heading) || 0;
   const speed = Math.hypot(Number(state && state.vx) || 0, Number(state && state.vy) || 0);
-  const angErrDeg = Math.abs(shortestAngleDiff(Number(state && state.heading) || 0, 0) * (180 / Math.PI));
   const maxD = Number(CONFIG.dockMaxDistWorld) || 1.8;
   const maxS = Number(CONFIG.dockMaxSpeed) || 0.45;
   const maxA = Number(CONFIG.dockMaxAngleDeg) || 25;
+
+  let best = OAKHAVEN_DOCK_PORTS[0];
+  let bestDist = Infinity;
+  for (let i = 0; i < OAKHAVEN_DOCK_PORTS.length; i++) {
+    const p = OAKHAVEN_DOCK_PORTS[i];
+    const d = Math.hypot(sx - p.shipX, sy - p.shipY);
+    if (d < bestDist) {
+      bestDist = d;
+      best = p;
+    }
+  }
+  const dist = bestDist;
+  const angErrDeg = Math.abs(shortestAngleDiff(hdg, best.heading) * (180 / Math.PI));
   const distOk = dist <= maxD;
   const speedOk = speed <= maxS;
   const angOk = angErrDeg <= maxA;
-  return { dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, canDock: distOk && speedOk && angOk };
+  return { port: best, dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, canDock: distOk && speedOk && angOk };
 }
 
 function toggleDock(fromRemote = false) {
@@ -43,6 +60,7 @@ function toggleDock(fromRemote = false) {
     return true;
   }
   if (state.dockPhase === 'docked') {
+    const port = getActiveDockPort();
     state.dockPhase = 'undocking';
     state.throttle = 0;
     state.throttleFloat = 0;
@@ -50,7 +68,7 @@ function toggleDock(fromRemote = false) {
     state.helmLeverFloat = 0;
     state.turnRateDegPerSec = 0;
     AudioEngine.playTone(220, 0.16, 'triangle', 0.10, 140);
-    addLog(`Undocking from ${CONFIG.originStation} — retracting collar…`, 'cozy');
+    addLog(`Undocking from ${CONFIG.originStation} (${port.id.toUpperCase()}) — retracting collar…`, 'cozy');
     syncUI();
     return true;
   }
@@ -58,10 +76,11 @@ function toggleDock(fromRemote = false) {
     const st = getOakhavenDockStatus();
     if (!st.canDock) {
       AudioEngine.playTone(170, 0.09, 'triangle', 0.09, 130);
-      addLog(`Cannot dock: need dist ≤ ${st.maxD.toFixed(1)}, spd ≤ ${st.maxS.toFixed(2)}, hdg ±${st.maxA}°.`, 'warn');
+      addLog(`Cannot dock at ${st.port.id.toUpperCase()}: need dist ≤ ${st.maxD.toFixed(1)}, spd ≤ ${st.maxS.toFixed(2)}, hdg ±${st.maxA}°.`, 'warn');
       syncUI();
       return false;
     }
+    state.dockPort = st.port.id;
     state.dockPhase = 'docking';
     state.throttle = 0;
     state.throttleFloat = 0;
@@ -70,7 +89,7 @@ function toggleDock(fromRemote = false) {
     state.turnRateDegPerSec = 0;
     AudioEngine.updateBooster(0, getEffectiveEnginePower(), 0, true);
     AudioEngine.playTone(300, 0.14, 'sine', 0.09, 440);
-    addLog(`Docking autopilot engaged — aligning with ${CONFIG.originStation}…`, 'ok');
+    addLog(`Docking autopilot engaged — aligning with ${st.port.id.toUpperCase()} port…`, 'ok');
     syncUI();
     return true;
   }
@@ -93,6 +112,7 @@ function makeShipDoors() {
     tx: d.tx,
     ty: d.ty,
     isAirlock: !!d.isAirlock,
+    isCollarInner: !!d.isCollarInner,
     nx: SHIP_GRID.originX + d.tx * SHIP_GRID.tileW,
     ny: SHIP_GRID.originY + d.ty * SHIP_GRID.tileH,
     open: 0,
@@ -626,6 +646,7 @@ function makeInitialState(keepStats = false) {
     deckFollowX: 0,
     deckFollowY: 0,
     dockPhase: 'docked',     // 'docked' | 'undocking' | 'free' | 'docking'
+    dockPort: 'north',       // 'north' | 'east' | 'south' | 'west'
     collarExtend: 1.0,       // 0 = retracted into station, 1 = extended & sealed to ship AIRLOCK
     explosionTimer: 0,
     explosionDuration: 2.45,
@@ -1333,6 +1354,7 @@ setShipDoors(makeShipDoors());
 export {
   isDockedAtOakhaven,
   isShipMotionLocked,
+  getActiveDockPort,
   getOakhavenDockStatus,
   toggleDock,
   isCrewInOakhaven,

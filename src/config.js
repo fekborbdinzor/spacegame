@@ -251,19 +251,17 @@ const ROOM_STAND_NORM = Object.fromEntries(
   Object.entries(ROOM_NORM_BOUNDS).map(([k, r]) => [k, { x: (r.x0 + r.x1) * 0.5, y: (r.y0 + r.y1) * 0.5 }])
 );
 
-/* ---------- OAKHAVEN STATION WALKABLE SQUARE-GRID RING (2.25x SHIP LENGTH, 195 TILES) ---------- */
-// Classic circular orbital-ring silhouette (~2.25x SS Marigold length = ~29.6 tiles diameter)
-// wrapping a 100% pure square-grid interior:
-// - 3x3 CORE HUB centered at tile (8, 20) => center (8.5, 20.5)
-// - 4 axial 1x10 spoke walkways connecting CORE HUB to the outer ring
-// - 3x5 cardinal bays where each spoke meets the outer ring
-// - Sleek 1-tile-wide curved stair-stepped arcs linking the 4 cardinal bays
-// - 1x2 retractable COLLAR dropping from ship AIRLOCK (c:8..9, r:2..4) to NORTH BAY (r:6)
+/* ---------- OAKHAVEN STATION WALKABLE SQUARE-GRID RING (5x5 HUB, THIN RING, 4 DOCKS) ---------- */
+// Classic circular orbital-ring silhouette (~2.25x SS Marigold length) with 100% pure square-grid interior:
+// - 5x5 CORE HUB centered at tile (8, 19) => center (8.5, 19.5)
+// - 4 axial 1x9 spoke walkways (N, S, W, E)
+// - Thin 1-tile-wide curved arcs + 2x3 cardinal docking bays (zero 3-wide chunks!)
+// - 4 symmetric docking ports (north, east, south, west) with retractable 1x2 collars
 const OAKHAVEN_DOCK_RADIUS_WORLD = 0.45;
-const OAKHAVEN_CENTER_TILE = { cx: 8.5, cy: 20.5 };
-const OAKHAVEN_RING_OUTER_TILES = 14.85;
-const OAKHAVEN_RING_INNER_TILES = 11.45;
-const OAKHAVEN_HUB_CENTER = { c: 8, r: 20 };
+const OAKHAVEN_HUB_CENTER = { c: 8, r: 19 };
+const OAKHAVEN_CENTER_TILE = { cx: 8.5, cy: 19.5 };
+const OAKHAVEN_RING_OUTER_TILES = 13.95;
+const OAKHAVEN_RING_INNER_TILES = 11.15;
 
 const OAKHAVEN_TILES = [];
 const OAKHAVEN_TILE_MAP = new Map(); // 'c,r' -> { c, r, zone }
@@ -278,66 +276,76 @@ function addOakhavenTile(c, r, zone) {
   OAKHAVEN_TILE_MAP.set(key, t);
 }
 
-// 1x2 retractable docking collar dropping from ship AIRLOCK (r=4) to NORTH BAY (r=6)
+// 1x2 retractable boarding collar (active on whichever dock port the ship attaches to)
 addOakhavenTile(8, 4, 'st_collar');
 addOakhavenTile(8, 5, 'st_collar');
 
-// 3x3 CORE HUB
-for (let dy = -1; dy <= 1; dy++) {
-  for (let dx = -1; dx <= 1; dx++) {
+// 5x5 CORE HUB
+for (let dy = -2; dy <= 2; dy++) {
+  for (let dx = -2; dx <= 2; dx++) {
     addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_hub');
   }
 }
 
-// 4 axial 1x10 spoke walkways (N, S, W, E)
-for (let d = 2; d <= 11; d++) {
+// 4 axial 1x9 spoke walkways (N, S, W, E)
+for (let d = 3; d <= 11; d++) {
   addOakhavenTile(OAKHAVEN_HUB_CENTER.c, OAKHAVEN_HUB_CENTER.r - d, 'st_spoke_n');
   addOakhavenTile(OAKHAVEN_HUB_CENTER.c, OAKHAVEN_HUB_CENTER.r + d, 'st_spoke_s');
   addOakhavenTile(OAKHAVEN_HUB_CENTER.c - d, OAKHAVEN_HUB_CENTER.r, 'st_spoke_w');
   addOakhavenTile(OAKHAVEN_HUB_CENTER.c + d, OAKHAVEN_HUB_CENTER.r, 'st_spoke_e');
 }
 
-// Outer sleek circular ring band (1-tile-wide curved arcs)
-const rIn = 12.15;
-const rOut = 13.55;
-for (let dy = -14; dy <= 14; dy++) {
-  for (let dx = -14; dx <= 14; dx++) {
-    const dist = Math.hypot(dx, dy);
-    if (dist >= rIn && dist <= rOut) {
-      let zone = 'st_ring';
-      if (Math.abs(dy) >= Math.abs(dx) * 2.2) zone = dy < 0 ? 'st_north' : 'st_south';
-      else if (Math.abs(dx) >= Math.abs(dy) * 2.2) zone = dx < 0 ? 'st_west' : 'st_east';
-      else if (dx < 0 && dy < 0) zone = 'st_nw';
-      else if (dx > 0 && dy < 0) zone = 'st_ne';
-      else if (dx < 0 && dy > 0) zone = 'st_sw';
-      else zone = 'st_se';
-      addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, zone);
+// Thin 1-tile-wide curved circular ring + guaranteed 4-way corner stepping
+const _ringPts = new Set();
+const _ringR = 12.5;
+for (let a = 0; a < 3600; a++) {
+  const rad = (a * Math.PI) / 1800;
+  _ringPts.add(`${Math.round(Math.cos(rad) * _ringR)},${Math.round(Math.sin(rad) * _ringR)}`);
+}
+const _ringSnap = Array.from(_ringPts, (k) => k.split(',').map(Number));
+for (const [rx, ry] of _ringSnap) {
+  for (const [dx, dy] of [[1, 1], [1, -1], [-1, 1], [-1, -1]]) {
+    if (_ringPts.has(`${rx + dx},${ry + dy}`) && !_ringPts.has(`${rx + dx},${ry}`) && !_ringPts.has(`${rx},${ry + dy}`)) {
+      const d1 = Math.abs(Math.hypot(rx + dx, ry) - _ringR);
+      const d2 = Math.abs(Math.hypot(rx, ry + dy) - _ringR);
+      _ringPts.add(d1 < d2 ? `${rx + dx},${ry}` : `${rx},${ry + dy}`);
     }
   }
 }
-
-// 3x5 cardinal bays where each axial spoke joins the outer ring
-for (let dx = -2; dx <= 2; dx++) {
-  for (let dy = -14; dy <= -12; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_north');
-  for (let dy =  12; dy <=  14; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_south');
+for (const k of _ringPts) {
+  const [dx, dy] = k.split(',').map(Number);
+  let zone = 'st_ring';
+  if (Math.abs(dy) >= Math.abs(dx) * 2.2) zone = dy < 0 ? 'st_north' : 'st_south';
+  else if (Math.abs(dx) >= Math.abs(dy) * 2.2) zone = dx < 0 ? 'st_west' : 'st_east';
+  else if (dx < 0 && dy < 0) zone = 'st_nw';
+  else if (dx > 0 && dy < 0) zone = 'st_ne';
+  else if (dx < 0 && dy > 0) zone = 'st_sw';
+  else zone = 'st_se';
+  addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, zone);
 }
-for (let dy = -2; dy <= 2; dy++) {
-  for (let dx = -14; dx <= -12; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_west');
-  for (let dx =  12; dx <=  14; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_east');
+
+// 2x3 (max 2 tiles deep!) cardinal docking bays at all 4 axes
+for (let dx = -1; dx <= 1; dx++) {
+  for (let dy = -13; dy <= -12; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_north');
+  for (let dy =  12; dy <=  13; dy++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_south');
+}
+for (let dy = -1; dy <= 1; dy++) {
+  for (let dx = -13; dx <= -12; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_west');
+  for (let dx =  12; dx <=  13; dx++) addOakhavenTile(OAKHAVEN_HUB_CENTER.c + dx, OAKHAVEN_HUB_CENTER.r + dy, 'st_east');
 }
 
 // Named zone rects for door rendering & room labels
 const OAKHAVEN_GRID = {
-  st_collar:  { c: 8,  r:  4, w: 1, h:  2, label: 'COLLAR' },
-  st_north:   { c: 6,  r:  6, w: 5, h:  3, label: 'NORTH BAY' },
-  st_hub:     { c: 7,  r: 19, w: 3, h:  3, label: 'CORE HUB' },
-  st_spoke_n: { c: 8,  r:  9, w: 1, h: 10, label: '' },
-  st_spoke_s: { c: 8,  r: 22, w: 1, h: 10, label: '' },
-  st_spoke_w: { c: -3, r: 20, w: 10, h: 1, label: '' },
-  st_spoke_e: { c: 10, r: 20, w: 10, h: 1, label: '' },
-  st_west:    { c: -6, r: 18, w: 3, h:  5, label: 'WEST BAY' },
-  st_east:    { c: 20, r: 18, w: 3, h:  5, label: 'EAST BAY' },
-  st_south:   { c: 6,  r: 32, w: 5, h:  3, label: 'SOUTH BAY' }
+  st_collar:  { c: 8,  r:  4, w: 1, h: 2, label: 'COLLAR' },
+  st_north:   { c: 7,  r:  6, w: 3, h: 2, label: 'NORTH DOCK' },
+  st_hub:     { c: 6,  r: 17, w: 5, h: 5, label: 'CORE HUB' },
+  st_spoke_n: { c: 8,  r:  8, w: 1, h: 9, label: '' },
+  st_spoke_s: { c: 8,  r: 22, w: 1, h: 9, label: '' },
+  st_spoke_w: { c: -3, r: 19, w: 9, h: 1, label: '' },
+  st_spoke_e: { c: 11, r: 19, w: 9, h: 1, label: '' },
+  st_west:    { c: -5, r: 18, w: 2, h: 3, label: 'WEST DOCK' },
+  st_east:    { c: 20, r: 18, w: 2, h: 3, label: 'EAST DOCK' },
+  st_south:   { c: 7,  r: 31, w: 3, h: 2, label: 'SOUTH DOCK' }
 };
 const OAKHAVEN_ATRIUMS = [];
 const OAKHAVEN_NORM_BOUNDS = Object.fromEntries(
@@ -347,12 +355,42 @@ const OAKHAVEN_DOORS = [
   { id: 'shields_airlock', a: 'shields',    b: 'airlock',    dir: 'v', tx: 8,    ty: 2.5 },
   { id: 'nav_airlock',     a: 'nav',        b: 'airlock',    dir: 'h', tx: 8.5,  ty: 2 },
   { id: 'airlock_collar',  a: 'airlock',    b: 'st_collar',  dir: 'h', tx: 8.5,  ty: 4, isAirlock: true },
-  { id: 'collar_ring',     a: 'st_collar',  b: 'st_north',   dir: 'h', tx: 8.5,  ty: 6 },
-  { id: 'hub_north',       a: 'st_spoke_n', b: 'st_hub',     dir: 'h', tx: 8.5,  ty: 19 },
+  { id: 'collar_ring',     a: 'st_collar',  b: 'st_north',   dir: 'h', tx: 8.5,  ty: 6, isCollarInner: true },
+  { id: 'hub_north',       a: 'st_spoke_n', b: 'st_hub',     dir: 'h', tx: 8.5,  ty: 17 },
   { id: 'hub_south',       a: 'st_hub',     b: 'st_spoke_s', dir: 'h', tx: 8.5,  ty: 22 },
-  { id: 'hub_west',        a: 'st_spoke_w', b: 'st_hub',     dir: 'v', tx: 7,    ty: 20.5 },
-  { id: 'hub_east',        a: 'st_hub',     b: 'st_spoke_e', dir: 'v', tx: 10,   ty: 20.5 }
+  { id: 'hub_west',        a: 'st_spoke_w', b: 'st_hub',     dir: 'v', tx: 6,    ty: 19.5 },
+  { id: 'hub_east',        a: 'st_hub',     b: 'st_spoke_e', dir: 'v', tx: 11,   ty: 19.5 }
 ];
+
+// Exact world-space coordinates for ALL 4 symmetric docking ports (north/east/south/west)
+const _airLocalX = (SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW) - 0.50;
+const _airLocalY = ((SHIP_GRID.originY + 4.0 * SHIP_GRID.tileH) - 0.52) * SHIP_ASPECT;
+const _portDistFromHub = 15.5 * SHIP_GRID.tileW;
+const OAKHAVEN_WORLD_CENTER = {
+  x: _airLocalX,
+  y: _airLocalY + _portDistFromHub
+};
+const OAKHAVEN_DOCK_PORTS = [
+  { id: 'north', heading: 0 },
+  { id: 'east',  heading: Math.PI * 0.5 },
+  { id: 'south', heading: Math.PI },
+  { id: 'west',  heading: -Math.PI * 0.5 }
+].map(({ id, heading }) => {
+  const cH = Math.cos(heading);
+  const sH = Math.sin(heading);
+  const portX = OAKHAVEN_WORLD_CENTER.x + sH * _portDistFromHub;
+  const portY = OAKHAVEN_WORLD_CENTER.y - cH * _portDistFromHub;
+  const rAx = _airLocalX * cH - _airLocalY * sH;
+  const rAy = _airLocalX * sH + _airLocalY * cH;
+  return {
+    id,
+    heading,
+    portX,
+    portY,
+    shipX: portX - rAx,
+    shipY: portY - rAy
+  };
+});
 
 // 9 bulkhead doors each centered within a single shared tile edge (non-integer .5 along the wall)
 const DOOR_GRID_DEFS = [
@@ -514,6 +552,8 @@ export {
   OAKHAVEN_TILES,
   OAKHAVEN_TILE_MAP,
   OAKHAVEN_TILE_SET,
+  OAKHAVEN_WORLD_CENTER,
+  OAKHAVEN_DOCK_PORTS,
   OAKHAVEN_GRID,
   OAKHAVEN_ATRIUMS,
   OAKHAVEN_NORM_BOUNDS,

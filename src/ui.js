@@ -914,26 +914,27 @@ function syncUI() {
         navDockBtnEl.disabled = !ds.canDock;
         if (ds.canDock) navDockBtnEl.classList.add('ready');
         navDockBtnEl.title = ds.canDock
-          ? 'Engage Docking Autopilot with Oakhaven Station (U)'
-          : `Need dist ≤ ${ds.maxD.toFixed(1)} (${ds.dist.toFixed(1)}), spd ≤ ${ds.maxS.toFixed(2)} (${ds.speed.toFixed(2)}), hdg ±${ds.maxA}° (${ds.angErrDeg.toFixed(0)}°)`;
+          ? `Engage Docking Autopilot with Oakhaven ${ds.port.id.toUpperCase()} port (U)`
+          : `${ds.port.id.toUpperCase()} port: need dist ≤ ${ds.maxD.toFixed(1)} (${ds.dist.toFixed(1)}), spd ≤ ${ds.maxS.toFixed(2)} (${ds.speed.toFixed(2)}), hdg ±${ds.maxA}° (${ds.angErrDeg.toFixed(0)}°)`;
       }
     }
     if (navDockPillEl) {
       const palD = getStatusPalette();
+      const actPortLabel = (state.dockPort || 'north').toUpperCase();
       if (dp === 'docked') {
-        navDockPillEl.textContent = 'DOCKED';
+        navDockPillEl.textContent = `DOCKED · ${actPortLabel}`;
         navDockPillEl.style.color = palD.warn;
       } else if (dp === 'undocking') {
-        navDockPillEl.textContent = 'UNDOCKING';
+        navDockPillEl.textContent = `UNDOCK · ${actPortLabel}`;
         navDockPillEl.style.color = palD.warn;
       } else if (dp === 'docking') {
-        navDockPillEl.textContent = 'AUTOPILOT';
+        navDockPillEl.textContent = `AUTO · ${actPortLabel}`;
         navDockPillEl.style.color = palD.good;
       } else if (ds.canDock) {
-        navDockPillEl.textContent = 'DOCK READY';
+        navDockPillEl.textContent = `READY · ${ds.port.id.toUpperCase()}`;
         navDockPillEl.style.color = palD.good;
       } else {
-        navDockPillEl.textContent = ds.dist <= ds.maxD ? 'ALIGN/SLOW' : 'IN FLIGHT';
+        navDockPillEl.textContent = ds.dist <= ds.maxD ? `ALIGN · ${ds.port.id.toUpperCase()}` : 'IN FLIGHT';
         navDockPillEl.style.color = '';
       }
     }

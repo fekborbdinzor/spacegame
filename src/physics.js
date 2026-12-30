@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, sysKeys, MAX_PARTICLES, 
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, getCrewRace, getCrewMaxHp, isBoltPassableNorm, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1239,15 +1239,16 @@ function update(dt) {
       checkGameOver();
     }
 
-    // True 2D position integration OR Docking / Undocking state machine
+    // True 2D position integration OR 4-port Docking / Undocking state machine
     const collarRate = 1 / Math.max(0.2, Number(CONFIG.collarAnimSec) || 0.9);
+    const activePort = getActiveDockPort();
     if (state.dockPhase === 'docked') {
-      state.shipX = 0;
-      state.shipY = 0;
+      state.shipX = activePort.shipX;
+      state.shipY = activePort.shipY;
       state.vx = 0;
       state.vy = 0;
       state.velocity = 0;
-      state.heading = 0;
+      state.heading = activePort.heading;
       state.throttle = 0;
       state.throttleFloat = 0;
       state.helmSteer = 0;
@@ -1264,16 +1265,16 @@ function update(dt) {
       if (state.collarExtend <= 0.001) {
         state.collarExtend = 0;
         state.dockPhase = 'free';
-        addLog(`Undocked from ${CONFIG.originStation} — helm unlocked!`, 'ok');
+        addLog(`Undocked from ${CONFIG.originStation} (${activePort.id.toUpperCase()}) — helm unlocked!`, 'ok');
         AudioEngine.playChime([392, 523.25], 0.11, 0.06);
         syncUI();
       }
     } else if (state.dockPhase === 'docking') {
       // Thruster-driven Docking Autopilot: real angular RCS turning + real linear thruster approach & braking!
-      const dx = -(Number(state.shipX) || 0);
-      const dy = -(Number(state.shipY) || 0);
+      const dx = activePort.shipX - (Number(state.shipX) || 0);
+      const dy = activePort.shipY - (Number(state.shipY) || 0);
       const dist = Math.hypot(dx, dy);
-      const hDiff = shortestAngleDiff(Number(state.heading) || 0, 0);
+      const hDiff = shortestAngleDiff(Number(state.heading) || 0, activePort.heading);
 
       // Physical rotational thrusters (fires real RCS puffs automatically via turnRateDegPerSec!)
       const maxTurnDeg = 26;
@@ -1281,7 +1282,7 @@ function update(dt) {
       state.turnRateDegPerSec = Math.abs(hDiff) > 0.015 ? desTurnDeg : 0;
       state.heading = normalizeAngleRad((Number(state.heading) || 0) + (state.turnRateDegPerSec * Math.PI / 180) * dt);
 
-      // Physical linear maneuvering thrusters toward (0,0) with smooth braking deceleration curve
+      // Physical linear maneuvering thrusters toward activePort with smooth braking deceleration curve
       const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
       const curVx = Number(state.vx) || 0;
       const curVy = Number(state.vy) || 0;
@@ -1309,19 +1310,19 @@ function update(dt) {
       // Soft physical latch only once genuinely parked & aligned
       const aligned = dist < 0.03 && state.velocity < 0.05 && Math.abs(hDiff) < 0.028;
       if (aligned) {
-        state.shipX = 0;
-        state.shipY = 0;
+        state.shipX = activePort.shipX;
+        state.shipY = activePort.shipY;
         state.vx = 0;
         state.vy = 0;
         state.velocity = 0;
-        state.heading = 0;
+        state.heading = activePort.heading;
         state.throttle = 0;
         state.turnRateDegPerSec = 0;
         state.collarExtend = Math.min(1, (Number(state.collarExtend) || 0) + collarRate * dt);
         if (state.collarExtend >= 0.999) {
           state.collarExtend = 1;
           state.dockPhase = 'docked';
-          addLog(`Docked at ${CONFIG.originStation} — airlock unsealed.`, 'ok');
+          addLog(`Docked at ${CONFIG.originStation} (${activePort.id.toUpperCase()}) — airlock unsealed.`, 'ok');
           AudioEngine.playChime([330, 440, 523.25], 0.12, 0.07);
           syncUI();
         }
