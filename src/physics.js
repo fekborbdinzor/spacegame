@@ -2073,9 +2073,15 @@ function update(dt) {
       if (target) {
         bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
         if (hostileAll && !isGuest()) {
-          // Dense ray-step LOS check (~every 4px): stops at closed station doors/walls, OR marks a ship door to BREACH!
+          // 1) Update BFS path first so we always know the EXACT doorway on our route!
+          bt.pathTimer = (Number(bt.pathTimer) || 0) - dt;
+          if (bt.pathTimer <= 0 || !bt.nextWp) {
+            bt.pathTimer = 0.35;
+            bt.nextWp = findBotNextWaypoint(bt.x, bt.y, target.x, target.y);
+          }
+
+          // 2) Dense ray-step LOS check (~every 4px) to the actual target (player or Clone Bay)
           let hasLOS = true;
-          let blockingShipDoor = null;
           const distPxLOS = Math.hypot((target.x - bt.x) * swB, (target.y - bt.y) * shB);
           const losSteps = Math.max(16, Math.ceil(distPxLOS / 4));
           let lx = bt.x;
@@ -2085,39 +2091,60 @@ function update(dt) {
             const tx = bt.x + (target.x - bt.x) * f;
             const ty = bt.y + (target.y - bt.y) * f;
             const cd = findClosedDoorAtNorm(tx, ty);
-            if (cd) {
-              hasLOS = false;
-              if (cd.faction !== 'station') blockingShipDoor = cd;
-              break;
-            }
+            if (cd) { hasLOS = false; break; }
             const ob = checkBoltStepObstacle(lx, ly, tx, ty);
             if (ob.hit) {
-              if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') break; // clear shot on Clone Bay!
+              if (targetIsCloneBay && ob.prop && ob.prop.id === 'medbay') break;
               hasLOS = false;
-              if (ob.door && ob.door.faction !== 'station') blockingShipDoor = ob.door;
               break;
             }
             lx = tx;
             ly = ty;
           }
+
+          // 3) If no LOS, check if the NEXT doorway along our BFS route is a closed SHIP door we can breach!
+          let blockingShipDoor = null;
+          if (!hasLOS && bt.nextWp) {
+            const dSteps = 12;
+            for (let ds = 1; ds <= dSteps; ds++) {
+              const f = ds / dSteps;
+              const px = bt.x + (bt.nextWp.x - bt.x) * f;
+              const py = bt.y + (bt.nextWp.y - bt.y) * f;
+              const cd = findClosedDoorAtNorm(px, py);
+              if (cd && cd.faction !== 'station') {
+                blockingShipDoor = cd;
+                break;
+              }
+            }
+          }
+          // Fallback: check any closed ship door right beside the bot facing toward the target
+          if (!hasLOS && !blockingShipDoor) {
+            let bestDd = 1.65;
+            for (let di = 0; di < shipDoors.length; di++) {
+              const dd = shipDoors[di];
+              if (dd.faction === 'station' || dd.broken || dd.open >= 0.35) continue;
+              const dToBot = Math.hypot((dd.nx - bt.x) / SHIP_GRID.tileW, (dd.ny - bt.y) / SHIP_GRID.tileH);
+              const dBotToT = Math.hypot((target.x - bt.x) / SHIP_GRID.tileW, (target.y - bt.y) / SHIP_GRID.tileH);
+              const dDoorToT = Math.hypot((target.x - dd.nx) / SHIP_GRID.tileW, (target.y - dd.ny) / SHIP_GRID.tileH);
+              if (dToBot < bestDd && dDoorToT < dBotToT) {
+                bestDd = dToBot;
+                blockingShipDoor = dd;
+              }
+            }
+          }
+
           const isLowHp = bt.hp <= (bt.maxHp || 85) * 0.5;
           let moveAng = null;
           let mvSpd = 0.0;
           const doorDistTiles = blockingShipDoor
             ? Math.hypot((blockingShipDoor.nx - bt.x) / SHIP_GRID.tileW, (blockingShipDoor.ny - bt.y) / SHIP_GRID.tileH)
             : Infinity;
-          const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 2.35);
+          const shootingDoor = !!(blockingShipDoor && doorDistTiles <= 1.85);
           if (isLowHp && hasLOS && !targetIsCloneBay && bestDistT <= 6.5) {
             // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
             moveAng = bt.facingRad + Math.PI + Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
             mvSpd = 0.09;
           } else if (!shootingDoor && (!hasLOS || bestDistT > (targetIsCloneBay ? 1.8 : 3.6))) {
-            // Recompute real tile-grid BFS path every 0.35s so bots smoothly navigate corridors, doors & collar!
-            bt.pathTimer = (Number(bt.pathTimer) || 0) - dt;
-            if (bt.pathTimer <= 0 || !bt.nextWp) {
-              bt.pathTimer = 0.35;
-              bt.nextWp = findBotNextWaypoint(bt.x, bt.y, target.x, target.y);
-            }
             if (bt.nextWp) {
               moveAng = Math.atan2((bt.nextWp.y - bt.y) * shB, (bt.nextWp.x - bt.x) * swB);
               mvSpd = 0.13;
@@ -2136,8 +2163,12 @@ function update(dt) {
               else if (isWalkableCrewNorm(tryX, bt.y, true)) bt.x = tryX;
               else if (isWalkableCrewNorm(bt.x, tryY, true)) bt.y = tryY;
             } else {
-              bt.x = tryX;
-              bt.y = tryY;
+              // Prevent walking straight through a CLOSED ship door!
+              const blockedDoorNow = findClosedDoorAtNorm(tryX, tryY);
+              if (!blockedDoorNow || blockedDoorNow.faction === 'station') {
+                bt.x = tryX;
+                bt.y = tryY;
+              }
             }
             bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
           } else {
@@ -2153,20 +2184,53 @@ function update(dt) {
             bt.facingRad = aimAng;
             const cA = Math.cos(aimAng);
             const sA = Math.sin(aimAng);
-            const botBolt = {
-              nx: bt.x + (cA * 18) / swB,
-              ny: bt.y + (sA * 18) / shB,
-              vx: cA,
-              vy: sA,
-              ang: aimAng,
-              life: 0.9,
-              maxLife: 0.9,
-              bot: true
-            };
-            if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
-            state.blasterBolts.push(botBolt);
-            broadcastBlasterBolt(botBolt);
-            AudioEngine.playBlaster();
+            // Match exact right-hand blaster muzzle offset in drawCrewmateSprite (scale 1.22, tip 17.0, 8.9)
+            const scB = 1.22;
+            const mOffX = 17.0 * scB;
+            const mOffY = 8.9 * scB;
+            const rawMx = bt.x + (cA * mOffX - sA * mOffY) / swB;
+            const rawMy = bt.y + (sA * mOffX + cA * mOffY) / shB;
+            // Muzzle-poke guard: never spawn a bot bolt on the FAR side of a closed ship door!
+            let muzzleDoor = null;
+            for (let rs = 1; rs <= 6; rs++) {
+              const t = rs / 6;
+              const rx = bt.x + (rawMx - bt.x) * t;
+              const ry = bt.y + (rawMy - bt.y) * t;
+              const cd = findClosedDoorAtNorm(rx, ry);
+              if (cd && cd.faction !== 'station') { muzzleDoor = cd; break; }
+            }
+            if (muzzleDoor) {
+              muzzleDoor.hp = Math.max(0, muzzleDoor.hp - 18);
+              const hxM = lastShipGeom.sx + muzzleDoor.nx * swB;
+              const hyM = lastShipGeom.sy + muzzleDoor.ny * shB;
+              for (let k = 0; k < 6; k++) {
+                const aSp = Math.atan2(-sA, -cA) + (Math.random() - 0.5) * 1.8;
+                spawnParticle(hxM, hyM, Math.cos(aSp) * 85, Math.sin(aSp) * 85, 0.2, 2.0, k % 2 === 0 ? '#ff8b73' : '#f2b45a');
+              }
+              if (muzzleDoor.hp <= 0 && !muzzleDoor.broken) {
+                muzzleDoor.broken = true;
+                muzzleDoor.open = 1;
+                AudioEngine.playAsteroidCrack();
+                addLog('Security Bot breached a ship door — jammed open!', 'warn');
+              } else {
+                AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
+              }
+            } else {
+              const botBolt = {
+                nx: rawMx,
+                ny: rawMy,
+                vx: cA,
+                vy: sA,
+                ang: aimAng,
+                life: 0.9,
+                maxLife: 0.9,
+                bot: true
+              };
+              if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
+              state.blasterBolts.push(botBolt);
+              broadcastBlasterBolt(botBolt);
+              AudioEngine.playBlaster();
+            }
           }
         }
       } else {
