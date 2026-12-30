@@ -1661,7 +1661,27 @@ function update(dt) {
     }
   }
 
-  // Decay Pulse Blaster recoil/flash/cooldown
+  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw animation (~0.26s; can't fire while drawing!)
+  const blasterDrawDur = 0.26;
+  const blasterEqNow = isBlasterActiveOnDeck();
+  if (blasterEqNow && !state.wasBlasterEquipped) {
+    state.blasterDrawTimer = blasterDrawDur;
+    state.blasterDrawProg = 0;
+    AudioEngine.playTone(320, 0.045, 'triangle', 0.038, 490);
+  }
+  state.wasBlasterEquipped = blasterEqNow;
+  if (blasterEqNow) {
+    if ((Number(state.blasterDrawTimer) || 0) > 0) {
+      state.blasterDrawTimer = Math.max(0, state.blasterDrawTimer - dt);
+      state.blasterDrawProg = 1 - (state.blasterDrawTimer / blasterDrawDur);
+    } else {
+      state.blasterDrawTimer = 0;
+      state.blasterDrawProg = 1;
+    }
+  } else {
+    state.blasterDrawTimer = 0;
+    state.blasterDrawProg = 0;
+  }
   if (state.blasterCooldown > 0) state.blasterCooldown = Math.max(0, state.blasterCooldown - dt);
   if (state.blasterRecoil > 0) state.blasterRecoil = Math.max(0, state.blasterRecoil - dt * 9.5);
   if (state.blasterFlash > 0) state.blasterFlash = Math.max(0, state.blasterFlash - dt * 14.0);
@@ -1678,8 +1698,8 @@ function update(dt) {
       c.facingRad = (c.facingRad || 0) + diff * Math.min(1, dt * 14);
     }
     c.walkCycle = 0;
-  } else if (isBlasterActiveOnDeck() && c.aimClientX !== null && c.aimClientY !== null) {
-    // When holding Pulse Blaster On Deck, aim directly toward the mouse cursor
+  } else if ((blasterEqNow || (!hasManualInput && !movedThisFrame)) && !state.mapMode && c.aimClientX !== null && c.aimClientY !== null) {
+    // Face the mouse cursor whenever holding the blaster OR standing still (smoothly avoids snapping on draw/holster!)
     const pt = screenToWorld(c.aimClientX, c.aimClientY);
     const crewPx = lastShipGeom.sx + lastShipGeom.shipW * c.x;
     const crewPy = lastShipGeom.sy + lastShipGeom.shipH * c.y;
@@ -1701,8 +1721,8 @@ function update(dt) {
     c.walkCycle = 0;
   }
 
-  // Rapid fire while holding left-click with Pulse Blaster equipped On Deck
-  if (isBlasterActiveOnDeck() && state.blasterFireHeld && state.blasterCooldown <= 0) {
+  // Rapid fire while holding left-click with Pulse Blaster equipped On Deck (once drawn!)
+  if (blasterEqNow && (Number(state.blasterDrawTimer) || 0) <= 0 && state.blasterFireHeld && state.blasterCooldown <= 0) {
     fireBlasterBolt();
   }
 
@@ -2096,6 +2116,25 @@ function update(dt) {
         }
       }
       bt.alert = hostileAll || warnedAll || !!armedWatchTarget;
+      // Snappy human-like reaction delay (~0.34–0.46s staggered) + smooth 0.26s draw animation!
+      const baseBotDelay = 0.34 + ((i * 0.037) % 0.14);
+      if (bt.alert) {
+        if (bt.drawDelay === undefined || (!bt._wasAlert && (Number(bt.drawProg) || 0) <= 0.05)) {
+          bt.drawDelay = baseBotDelay;
+        }
+        if (bt.drawDelay > 0) {
+          bt.drawDelay = Math.max(0, bt.drawDelay - dt);
+        } else {
+          if ((Number(bt.drawProg) || 0) < 0.02) {
+            AudioEngine.playTone(285, 0.04, 'triangle', 0.028, 430);
+          }
+          bt.drawProg = Math.min(1, (Number(bt.drawProg) || 0) + dt / 0.26);
+        }
+      } else {
+        bt.drawDelay = baseBotDelay;
+        bt.drawProg = Math.max(0, (Number(bt.drawProg) || 0) - dt / 0.22);
+      }
+      bt._wasAlert = bt.alert;
       // When hostile, rally from anywhere on the station OR chase players aboard SS Marigold!
       let target = null;
       let bestDistT = hostileAll ? 80 : 6.5;
@@ -2275,7 +2314,7 @@ function update(dt) {
             bt.walkCycle = 0;
           }
           bt.fireCd = (Number(bt.fireCd) || 0) - dt;
-          const wantsBotFire = (hasLOS && bestDistT <= 6.5) || shootingDoor;
+          const wantsBotFire = ((hasLOS && bestDistT <= 6.5) || shootingDoor) && (Number(bt.drawProg) || 0) >= 0.98;
           if (wantsBotFire && bt.fireCd <= 0) {
             bt.fireCd = 0.62;
             const aimPointX = shootingDoor ? blockingShipDoor.nx : target.x;
@@ -2791,6 +2830,7 @@ function performCrewMelee() {
 
 function fireBlasterBolt() {
   if (!state || !isBlasterActiveOnDeck()) return false;
+  if ((Number(state.blasterDrawTimer) || 0) > 0) return false;
   if (state.blasterCooldown > 0) return false;
   const c = state.crew;
   const sw = Math.max(1, lastShipGeom.shipW || 780);

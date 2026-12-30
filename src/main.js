@@ -1121,9 +1121,11 @@ canvas.addEventListener('pointerdown', (e) => {
 });
 
 canvas.addEventListener('pointermove', (e) => {
-  if (isBlasterActiveOnDeck() && e.pointerType !== 'touch') {
+  if (state && state.crew && state.mode === 'playing' && !state.stationed && !state.mapMode && e.pointerType !== 'touch') {
     state.crew.aimClientX = e.clientX;
     state.crew.aimClientY = e.clientY;
+  }
+  if (isBlasterActiveOnDeck() && e.pointerType !== 'touch') {
     if (state.blasterFireHeld) return;
   }
   if (isWeaponsStationed() && !state.mapMode && e.pointerType !== 'touch') {

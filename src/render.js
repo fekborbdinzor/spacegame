@@ -2479,7 +2479,8 @@ function render() {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
       if (extCover && isCrewInOakhaven(bt.x, bt.y)) continue;
-      const drawn = hostileBots || warnedBots || !!bt.alert;
+      const bDraw = Math.max(0, Math.min(1, bt.drawProg === undefined ? (bt.alert ? 1 : 0) : Number(bt.drawProg)));
+      const drawn = bDraw > 0.02;
       drawCrewmateSprite({
         x: bt.x,
         y: bt.y,
@@ -2490,13 +2491,14 @@ function render() {
         crewState: 'idle',
         raceId: 'android',
         equippedId: drawn ? 'blaster' : null,
+        drawProg: bDraw,
         recoil: 0,
         flash: 0,
         hp: bt.hp,
         maxHp: bt.maxHp,
         hurtFlash: Number(bt.hurtFlash) || 0,
         down: false,
-        label: hostileBots ? 'SEC-BOT' : (warnedBots ? 'SEC-BOT !' : (drawn ? 'SEC-BOT' : 'UNIT')),
+        label: hostileBots ? 'SEC-BOT' : (warnedBots ? 'SEC-BOT !' : (bt.alert && bDraw > 0.25 ? 'SEC-BOT' : 'UNIT')),
         textCounterRot: shipTextCounterRot
       }, sx, sy, shipW, shipH);
       if (warnedBots) {
@@ -3788,6 +3790,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     raceId: getCrewRace().id,
     skin: getRaceSkinIdx(getCrewRace().id),
     equippedId: eq ? eq.id : null,
+    drawProg: (eq && eq.id === 'blaster') ? Math.max(0, Math.min(1, Number(state.blasterDrawProg) ?? 1)) : 1,
     recoil: Math.max(0, Number(state.blasterRecoil) || 0),
     flash: Math.max(0, Number(state.blasterFlash) || 0),
     wrenchActive: !!state.wrenchActive,
@@ -3851,9 +3854,12 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
 
   const equippedItem = actor.equippedId ? { id: actor.equippedId } : null;
   const holdingProp = !isOperating && (actor.crewState === 'repair' || actor.crewState === 'sip' || !!equippedItem);
+  const rawDraw = actor.drawProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.drawProg) || 0));
+  const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
+  const drawPull = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? (1 - eDraw) * 4.2 : 0;
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
-  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
+  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack - drawPull) : (isWalkingAnim ? (stride * 2.6) : 0));
 
   if (raceId === 'ooze') {
     // Translucent bioluminescent gelatinous Ooze (skin-colored neon contour + nucleus + pseudopods)
@@ -4520,6 +4526,15 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       prevRy = ry;
     }
     const bxOff = -kickBack - Math.min(8.2, wallTuck);
+    const showDrawAnim = rawDraw < 0.999;
+    ctx.save();
+    if (showDrawAnim) {
+      // Smooth quick-draw sweep from holstered hip/side forward into firing stance!
+      ctx.translate(6.2, 8.9);
+      ctx.rotate((1 - eDraw) * 1.18);
+      ctx.translate(-6.2 - (1 - eDraw) * 5.2, -8.9);
+      ctx.globalAlpha = Math.max(0.25, eDraw);
+    }
     ctx.fillStyle = '#d49b54';
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.0;
@@ -4542,6 +4557,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.arc(17.6 + bxOff, 8.85, 1.5 + flash * 1.4, 0, Math.PI * 2);
       ctx.fill();
     }
+    ctx.restore();
   } else if (!isOperating && equippedItem && equippedItem.id === 'injector') {
     // Emerald & cream Med Injector / Stimpack held forward (+X)
     ctx.fillStyle = '#e8edf5';
