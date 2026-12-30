@@ -4,7 +4,7 @@ import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
-import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
+import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse, sensorsCanLead, lockAsteroidAtClientPoint } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
@@ -486,7 +486,13 @@ function triggerDeckPingAt(clientX = null, clientY = null) {
 }
 
 canvas.addEventListener('contextmenu', (e) => {
-  if (!state || state.mode !== 'playing' || state.mapMode || isExteriorView()) return;
+  if (!state || state.mode !== 'playing' || state.mapMode) return;
+  if (isWeaponsStationed()) {
+    e.preventDefault(); // never show browser Copy Image / Inspect menu in turret!
+    if (sensorsCanLead()) lockAsteroidAtClientPoint(e.clientX, e.clientY);
+    return;
+  }
+  if (isExteriorView()) return;
   e.preventDefault();
   triggerDeckPingAt(e.clientX, e.clientY);
 });
@@ -983,6 +989,8 @@ canvas.addEventListener('pointermove', (e) => {
     if (state.blasterFireHeld) return;
   }
   if (isWeaponsStationed() && !state.mapMode && e.pointerType !== 'touch') {
+    state.lastAimClientX = e.clientX;
+    state.lastAimClientY = e.clientY;
     const distMoved = (lastAimClientX === null || lastAimClientY === null)
       ? Infinity
       : Math.hypot(e.clientX - lastAimClientX, e.clientY - lastAimClientY);

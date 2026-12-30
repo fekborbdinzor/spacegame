@@ -871,6 +871,9 @@ function makeInitialState(keepStats = false) {
     weaponFireHeld: false,   // Space or Fire button hold
     weaponPulses: [],        // World-space active energy pulses
     softLockedAsteroid: null, // V86 sticky soft-lock target while stationed at Weapons
+    manualLockAsteroid: null, // Right-click hard-locked target (Sensors >= 2 pips)
+    turretCamX: 0,            // Cursor-biased camera balance offset while in Weapons turret
+    turretCamY: 0,
     blasterBolts: [],        // Ship-local Pulse Blaster bolts fired On Deck
     blasterFireHeld: false,
     blasterCooldown: 0,
@@ -1518,8 +1521,8 @@ function screenToWorld(clientX, clientY) {
   const y = clientY - rect.top;
   const W = rect.width;
   const H = rect.height;
-  const vx = (x - (W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom)) / state.zoom;
-  const vy = (y - (H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom)) / state.zoom;
+  const vx = (x - (W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom + (Number(state.turretCamX) || 0))) / state.zoom;
+  const vy = (y - (H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom + (Number(state.turretCamY) || 0))) / state.zoom;
   // Inverse-rotate by camera rotation around viewport center
   const camRot = getCameraRotation();
   const cr = Math.cos(-camRot);

@@ -182,7 +182,21 @@ function updateSoftLockTarget(aimOpt) {
   const hasPtr = lastAimClientX !== null && lastAimClientY !== null;
   const ptrW = hasPtr ? clientToWorldCoords(lastAimClientX, lastAimClientY) : null;
 
-  // 1. Validate existing sticky soft-lock
+  // 1. Check explicit right-click manual lock first (stays locked until destroyed, out of range, or unlocked)
+  if (state.manualLockAsteroid) {
+    if (!asteroidField.includes(state.manualLockAsteroid)) {
+      state.manualLockAsteroid = null;
+    } else {
+      const mLead = computeLeadForRock(state.manualLockAsteroid, geom, spd, maxT, sVel);
+      if (mLead) {
+        state.softLockedAsteroid = state.manualLockAsteroid;
+        return mLead;
+      }
+      state.manualLockAsteroid = null;
+    }
+  }
+
+  // 2. Validate existing sticky soft-lock
   let locked = state.softLockedAsteroid;
   let lockedLead = null;
   if (locked) {
@@ -542,9 +556,42 @@ function updateWeaponsAndPulses(dt) {
 }
 
 
+function lockAsteroidAtClientPoint(clientX, clientY) {
+  if (!state || !sensorsCanLead()) return null;
+  const geom = getTurretGeomWorld(0);
+  const spd = CONFIG.weaponPulseSpeedWorld || 14.5;
+  const maxT = CONFIG.weaponPulseLifetime || 1.75;
+  const sVel = getShipWorldVelocity();
+  const shipWRef = geom.shipWRef;
+  const zoomNow = Math.max(0.08, Number(state.zoom) || 1);
+  const pxToWorld = 1 / (shipWRef * zoomNow);
+  const ptrW = clientToWorldCoords(clientX, clientY);
+  let best = null;
+  let bestD = Infinity;
+  const padW = 28 * pxToWorld;
+  for (let j = 0; j < asteroidField.length; j++) {
+    const rock = asteroidField[j];
+    if (!rock) continue;
+    const rockR = Math.max(0.028, (rock.r || 12) / shipWRef);
+    const d = Math.hypot(rock.wx - ptrW.wx, rock.wy - ptrW.wy);
+    if (d <= rockR * 1.8 + padW && d < bestD) {
+      if (computeLeadForRock(rock, geom, spd, maxT, sVel)) {
+        bestD = d;
+        best = rock;
+      }
+    }
+  }
+  state.manualLockAsteroid = best;
+  state.softLockedAsteroid = best;
+  if (best) AudioEngine.playTone(540, 0.08, 'triangle', 0.06, 720);
+  else AudioEngine.playTone(260, 0.06, 'sine', 0.04, 190);
+  return best;
+}
+
 export {
   getTurretGeomWorld,
   sensorsCanLead,
+  lockAsteroidAtClientPoint,
   computeTurretAimTarget,
   getShipWorldVelocity,
   solveInterceptTime,

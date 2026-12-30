@@ -1893,6 +1893,21 @@ function update(dt) {
     state.deckFollowY = (Number(state.deckFollowY) || 0) + (tgtFy - (Number(state.deckFollowY) || 0)) * alpha;
     if (Math.abs(state.deckFollowX) < 0.25 && tgtFx === 0) state.deckFollowX = 0;
     if (Math.abs(state.deckFollowY) < 0.25 && tgtFy === 0) state.deckFollowY = 0;
+
+    // Dynamic cursor-biased camera while in Weapons turret (balances smoothly between ship & cursor!)
+    let tgtTx = 0;
+    let tgtTy = 0;
+    if (state.mode === 'playing' && !state.mapMode && state.stationed && state.stationPropId === 'weapons' && state.lastAimClientX !== undefined) {
+      const dx = (Number(state.lastAimClientX) || W * 0.5) - W * 0.5;
+      const dy = (Number(state.lastAimClientY) || H * 0.5) - H * 0.5;
+      tgtTx = Math.max(-W * 0.20, Math.min(W * 0.20, -dx * 0.28));
+      tgtTy = Math.max(-H * 0.20, Math.min(H * 0.20, -dy * 0.28));
+    }
+    const tAlpha = Math.min(1, dt * 6.5);
+    state.turretCamX = (Number(state.turretCamX) || 0) + (tgtTx - (Number(state.turretCamX) || 0)) * tAlpha;
+    state.turretCamY = (Number(state.turretCamY) || 0) + (tgtTy - (Number(state.turretCamY) || 0)) * tAlpha;
+    if (Math.abs(state.turretCamX) < 0.25 && tgtTx === 0) state.turretCamX = 0;
+    if (Math.abs(state.turretCamY) < 0.25 && tgtTy === 0) state.turretCamY = 0;
   }
 
   // Crew combat timers, respawn, and Ooze passive acid contact damage

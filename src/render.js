@@ -1899,8 +1899,8 @@ function render() {
   // Zoom, pan, zoom-independent On-Deck Oakhaven camera follow & camera-rotation transform
   ctx.save();
   ctx.translate(
-    W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom,
-    H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom
+    W / 2 + state.panX + (Number(state.deckFollowX) || 0) * state.zoom + (Number(state.turretCamX) || 0),
+    H / 2 + state.panY + (Number(state.deckFollowY) || 0) * state.zoom + (Number(state.turretCamY) || 0)
   );
   ctx.scale(state.zoom, state.zoom);
   if (camRot !== 0) ctx.rotate(camRot);
@@ -2504,31 +2504,15 @@ function render() {
 
       ctx.save();
       if (aim.hitRock) {
-        ctx.strokeStyle = lineCol;
-      } else {
-        const grad = ctx.createLinearGradient(mux, muy, endX, endY);
-        grad.addColorStop(0, lineCol);
-        grad.addColorStop(0.65, lineCol);
-        grad.addColorStop(1, 'rgba(0, 0, 0, 0)');
-        ctx.strokeStyle = grad;
-      }
-      ctx.lineWidth = Math.max(0.9, 1.0 / Math.max(0.35, Math.min(1, state.zoom)));
-      ctx.setLineDash([8, 8]);
-      ctx.beginPath();
-      ctx.moveTo(mux, muy);
-      ctx.lineTo(endX, endY);
-      ctx.stroke();
-      ctx.setLineDash([]);
-
-      if (aim.hitRock) {
         const rk = aim.hitRock;
         const rx = aShipCx + (rk.wx - state.shipX) * aScale;
         const ry = aShipCy + (rk.wy - state.shipY) * aScale;
         const rr = (rk.r || 12);
+        const invZHit = 1 / Math.max(0.14, Math.min(1, state.zoom));
         // Predicted impact dot
         ctx.fillStyle = accentHex;
         ctx.beginPath();
-        ctx.arc(endX, endY, Math.max(3, 4.2 / Math.max(0.3, Math.min(1, state.zoom))), 0, Math.PI * 2);
+        ctx.arc(endX, endY, Math.max(3.5, 4.8 * invZHit), 0, Math.PI * 2);
         ctx.fill();
         // Rim highlight glow tracing target asteroid perimeter
         ctx.save();
@@ -2577,7 +2561,7 @@ function render() {
         const ly = aShipCy + (lead.leadWy - state.shipY) * aScale;
         const ax = aShipCx + (lead.aimPtWx - state.shipX) * aScale;
         const ay = aShipCy + (lead.aimPtWy - state.shipY) * aScale;
-        const zClamped = Math.max(0.35, Math.min(1, state.zoom));
+        const zClamped = Math.max(0.14, Math.min(1, state.zoom)); // stays big & crisp even at far turret zoom!
         const invZ = 1 / zClamped;
         const aligned = !!lead.aligned;
 
@@ -2617,8 +2601,17 @@ function render() {
           ctx.restore();
         }
 
-        // Subtle hairline tether from asteroid center to predicted lead point
+        // Predicted firing trajectory line from turret muzzle straight to the intercept point (Sensors >= 2 pips!)
         ctx.save();
+        ctx.strokeStyle = aligned ? 'rgba(255, 228, 132, 0.72)' : 'rgba(126, 232, 214, 0.48)';
+        ctx.lineWidth = Math.max(1.2, 1.6 * invZ);
+        ctx.setLineDash([10 * invZ * 0.45, 7 * invZ * 0.45]);
+        ctx.beginPath();
+        ctx.moveTo(mux, muy);
+        ctx.lineTo(lx, ly);
+        ctx.stroke();
+        ctx.setLineDash([]);
+        // Subtle tether from asteroid center to predicted lead point
         ctx.strokeStyle = aligned ? 'rgba(255, 228, 132, 0.58)' : 'rgba(126, 232, 214, 0.36)';
         ctx.lineWidth = Math.max(0.9, 1.0 * invZ);
         ctx.setLineDash([4, 4]);
@@ -2629,10 +2622,10 @@ function render() {
         ctx.setLineDash([]);
         ctx.restore();
 
-        // Keep crosshairs visually upright on screen at any camera/ship rotation
+        // Keep crosshairs visually upright & comfortably sized on screen at any zoom!
         const counterRot = -(getCameraRotation() + (Number(state.heading) || 0));
-        const innerGap = Math.max(3.5, 4.5 * invZ);
-        const tickLen = Math.max(7, 8.8 * invZ);
+        const innerGap = Math.max(5.0, 6.2 * invZ);
+        const tickLen = Math.max(10, 13.5 * invZ);
         const outerR = innerGap + tickLen;
         const diag = 0.70710678;
 
