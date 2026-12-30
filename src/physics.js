@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, O
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipDoors, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, registerHarmlessShotWarning, findBotNextWaypoint, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, applyCrewDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -2026,6 +2026,10 @@ function update(dt) {
             const col = evaHitColor || (damagedSomething ? (k % 2 === 0 ? '#ff8b73' : '#f2b45a') : (k % 2 === 0 ? '#9ef0e4' : '#f2b45a'));
             spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
           }
+          if (!b.remote && !b.bot && !b.eva && !damagedSomething && !state.oakhavenHostile) {
+            if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: hitNormX, y: hitNormY });
+            else registerHarmlessShotWarning(hitNormX, hitNormY);
+          }
           hit = true;
           break;
         }
@@ -2043,12 +2047,39 @@ function update(dt) {
     const peersB = getRemoteCrewList();
     const dockedBots = isDockedAtOakhaven();
     const hostileAll = !!state.oakhavenHostile;
+    if (!hostileAll && !isGuest() && (Number(state.oakhavenWarnLevel) || 0) >= 1) {
+      state.oakhavenWarnTimer = Math.max(0, (Number(state.oakhavenWarnTimer) || 0) - dt);
+      if (state.oakhavenWarnTimer <= 0) {
+        state.oakhavenWarnLevel = 0;
+        addLog(`${CONFIG.originStation} Security lowered weapons — stay sharp.`, 'cozy');
+        syncUI();
+      }
+    }
+    const warnedAll = !hostileAll && (Number(state.oakhavenWarnLevel) || 0) >= 1;
+    const localBlasterDrawn = isBlasterActiveOnDeck();
     for (let i = 0; i < state.stationBots.length; i++) {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
       const botOnStation = isCrewInOakhaven(bt.x, bt.y);
       if (botOnStation && !dockedBots) continue; // stays hidden inside closed station when undocked
       if (bt.hurtFlash > 0) bt.hurtFlash = Math.max(0, bt.hurtFlash - dt * 3.0);
+      // Track nearby crew who have a blaster drawn (mirror their draw right on the ship or station!)
+      let armedWatchTarget = null;
+      let armedBestDist = 5.5;
+      if (!hostileAll) {
+        const candDraw = [{ x: c.x, y: c.y, eva: !!c.eva, down: (Number(c.respawnTimer) || 0) > 0, armed: localBlasterDrawn }]
+          .concat(peersB.map((p) => ({
+            x: p.x, y: p.y, eva: !!p.eva, down: !!p.down,
+            armed: p.equippedId === 'blaster' && !p.stationed && !p.down
+          })));
+        for (const p of candDraw) {
+          if (!p || p.down || p.eva || !p.armed) continue;
+          if (!dockedBots && isCrewInOakhaven(p.x, p.y)) continue;
+          const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
+          if (dT < armedBestDist) { armedBestDist = dT; armedWatchTarget = p; }
+        }
+      }
+      bt.alert = hostileAll || warnedAll || !!armedWatchTarget;
       // When hostile, rally from anywhere on the station OR chase players aboard SS Marigold!
       let target = null;
       let bestDistT = hostileAll ? 80 : 6.5;
@@ -2056,10 +2087,11 @@ function update(dt) {
       for (const p of cand) {
         if (!p || p.down || p.eva) continue;
         if (!dockedBots && isCrewInOakhaven(p.x, p.y)) continue;
-        if (!hostileAll && !isCrewInOakhaven(p.x, p.y)) continue;
+        if (!hostileAll && !isCrewInOakhaven(p.x, p.y) && !armedWatchTarget && !warnedAll) continue;
         const dT = Math.hypot((p.x - bt.x) / SHIP_GRID.tileW, (p.y - bt.y) / SHIP_GRID.tileH);
         if (dT < bestDistT) { bestDistT = dT; target = p; }
       }
+      if (!hostileAll && armedWatchTarget) target = armedWatchTarget;
       // If hostile and ALL live players are dead (down), bots switch target straight to the Clone Bay!
       let targetIsCloneBay = false;
       if (!target && hostileAll && !state.cloneBayDisabled) {
@@ -2744,6 +2776,10 @@ function fireBlasterBolt() {
     state.blasterRecoil = 1.0;
     state.blasterFlash = 1.0;
     AudioEngine.playBlaster();
+    if (!damagedSomething && !state.oakhavenHostile) {
+      if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: spawnX, y: spawnY });
+      else registerHarmlessShotWarning(spawnX, spawnY);
+    }
     return true;
   }
   const bolt = {

@@ -3,7 +3,7 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isNearOakhavenKiosk, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isNearOakhavenKiosk, registerHarmlessShotWarning, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse, sensorsCanLead, lockAsteroidAtClientPoint } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments, spawnScrapDrop } from './physics.js';
 import { resizeCanvas, render } from './render.js';
@@ -420,6 +420,12 @@ registerNetCallbacks({
           const dmg = Math.max(0, Math.min(20, Number(payload.dmg) || 4));
           const res = applySystemBlasterDamage(payload.id, dmg);
           if (res.destroyed) spawnRoomBurst(payload.id, 16, '#ff8b73');
+        } else if (payload.kind === 'warn_shot') {
+          const wx = Number(payload.x);
+          const wy = Number(payload.y);
+          if (Number.isFinite(wx) && Number.isFinite(wy)) {
+            registerHarmlessShotWarning(wx, wy, senderName);
+          }
         }
         break;
       }

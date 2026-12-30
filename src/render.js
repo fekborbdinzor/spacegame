@@ -2395,11 +2395,13 @@ function render() {
   // Draw Oakhaven Station Security Bots (visible on open station OR whenever boarding SS Marigold!)
   if (Array.isArray(state.stationBots)) {
     const hostileBots = !!state.oakhavenHostile;
+    const warnedBots = !hostileBots && (Number(state.oakhavenWarnLevel) || 0) >= 1;
     const extCover = !oakhavenRects;
     for (let i = 0; i < state.stationBots.length; i++) {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
       if (extCover && isCrewInOakhaven(bt.x, bt.y)) continue;
+      const drawn = hostileBots || warnedBots || !!bt.alert;
       drawCrewmateSprite({
         x: bt.x,
         y: bt.y,
@@ -2409,16 +2411,38 @@ function render() {
         stationPropId: null,
         crewState: 'idle',
         raceId: 'android',
-        equippedId: hostileBots ? 'blaster' : null,
+        equippedId: drawn ? 'blaster' : null,
         recoil: 0,
         flash: 0,
         hp: bt.hp,
         maxHp: bt.maxHp,
         hurtFlash: Number(bt.hurtFlash) || 0,
         down: false,
-        label: hostileBots ? 'SEC-BOT' : 'UNIT',
+        label: hostileBots ? 'SEC-BOT' : (warnedBots ? 'SEC-BOT !' : (drawn ? 'SEC-BOT' : 'UNIT')),
         textCounterRot: shipTextCounterRot
       }, sx, sy, shipW, shipH);
+      if (warnedBots) {
+        const bxW = sx + bt.x * shipW;
+        const byW = sy + bt.y * shipH;
+        const pulse = 0.72 + Math.sin(performance.now() * 0.012 + i) * 0.28;
+        ctx.save();
+        ctx.translate(bxW, byW);
+        if (shipTextCounterRot) ctx.rotate(shipTextCounterRot);
+        ctx.globalAlpha = pulse;
+        ctx.fillStyle = '#f2b45a';
+        ctx.strokeStyle = '#151a24';
+        ctx.lineWidth = 1.6;
+        ctx.beginPath();
+        ctx.arc(0, -35, 6.5, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.stroke();
+        ctx.fillStyle = '#151a24';
+        ctx.font = '800 9.5px system-ui, -apple-system, sans-serif';
+        ctx.textAlign = 'center';
+        ctx.textBaseline = 'middle';
+        ctx.fillText('!', 0, -34.5);
+        ctx.restore();
+      }
     }
   }
 

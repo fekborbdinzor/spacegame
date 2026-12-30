@@ -773,12 +773,13 @@ function buildShipSnapshot() {
     osf: Math.round((Number(state.oakhavenShieldFlash) || 0) * 100) / 100,
     osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     ohs: state.oakhavenHostile ? 1 : 0,
+    owl: Number(state.oakhavenWarnLevel) || 0,
     oth: Math.round((Number(state.oakhavenTurretHp) ?? 18) * 10) / 10,
     ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
     scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
     scd: Array.isArray(state.scrapDrops) ? state.scrapDrops.slice(0, 24).map((s) => [Math.round(s.wx * 100) / 100, Math.round(s.wy * 100) / 100, s.amt || 1]) : [],
     stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
-    bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.x * 10000) / 10000, Math.round(bt.y * 10000) / 10000, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0]) : [],
+    bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.x * 10000) / 10000, Math.round(bt.y * 10000) / 10000, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0, bt.alert ? 1 : 0]) : [],
     dec: Array.isArray(state.decals) ? state.decals.slice(-24).map((dc) => [Math.round(dc.x * 1000) / 1000, Math.round(dc.y * 1000) / 1000, dc.race, Math.round((dc.seed || 0) * 100) / 100]) : [],
     cbh: Math.round(Number(state.cloneBayHp) ?? 100),
     cbd: state.cloneBayDisabled ? 1 : 0,
@@ -869,6 +870,7 @@ function applyShipSnapshot(d) {
   if (Number.isFinite(d.osf)) state.oakhavenShieldFlash = d.osf;
   if (Number.isFinite(d.osa)) state.oakhavenShieldHitAngle = d.osa;
   if (d.ohs !== undefined) state.oakhavenHostile = !!d.ohs;
+  if (d.owl !== undefined) state.oakhavenWarnLevel = Number(d.owl) || 0;
   if (Number.isFinite(d.oth)) state.oakhavenTurretHp = d.oth;
   if (Number.isFinite(d.ota)) state.oakhavenTurretAngle = d.ota;
   if (Number.isFinite(d.scr)) state.scrap = d.scr;
@@ -889,6 +891,7 @@ function applyShipSnapshot(d) {
       const bt = state.stationBots.find((b) => b.id === row[0]);
       if (bt) {
         bt.x = row[1]; bt.y = row[2]; bt.facingRad = row[3]; bt.hp = row[4]; bt.dead = !!row[5];
+        if (row[6] !== undefined) bt.alert = !!row[6];
       }
     }
   }

@@ -376,6 +376,43 @@ function toggleCargoCrate(forceState) {
   return true;
 }
 
+function registerHarmlessShotWarning(normX, normY, shooterName = '') {
+  if (!state || state.oakhavenHostile) return false;
+  const docked = isDockedAtOakhaven();
+  const inStation = docked && isCrewInOakhaven(normX, normY);
+  let nearBot = false;
+  if (Array.isArray(state.stationBots)) {
+    for (let i = 0; i < state.stationBots.length; i++) {
+      const bt = state.stationBots[i];
+      if (!bt || bt.dead) continue;
+      if (isCrewInOakhaven(bt.x, bt.y) && !docked) continue;
+      const dTiles = Math.hypot((normX - bt.x) / SHIP_GRID.tileW, (normY - bt.y) / SHIP_GRID.tileH);
+      if (dTiles <= 7.5) { nearBot = true; break; }
+    }
+  }
+  if (!inStation && !nearBot) return false;
+  if ((Number(state.oakhavenWarnLevel) || 0) < 1) {
+    state.oakhavenWarnLevel = 1;
+    state.oakhavenWarnTimer = 20.0;
+    AudioEngine.playTone(320, 0.08, 'sawtooth', 0.055, 220);
+    setTimeout(() => AudioEngine.playTone(270, 0.11, 'sawtooth', 0.055, 190), 95);
+    addLog(
+      shooterName
+        ? `${CONFIG.originStation} Security annoyed by ${shooterName}'s stray shot — one more and they open fire!`
+        : `${CONFIG.originStation} Security: "Watch your fire! One more shot and we open fire!"`,
+      'warn'
+    );
+  } else {
+    state.oakhavenWarnLevel = 2;
+    state.oakhavenWarnTimer = 0;
+    state.oakhavenHostile = true;
+    AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+    addLog(`${CONFIG.originStation} Security had enough — HOSTILE! Station bulkheads locked!`, 'warn');
+  }
+  syncUI();
+  return true;
+}
+
 function isNearOakhavenKiosk(nx, ny) {
   if (!state || !isDockedAtOakhaven()) return false;
   const kx = SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW;
@@ -975,6 +1012,8 @@ function makeInitialState(keepStats = false) {
     oakhavenShieldFlash: 0,
     oakhavenShieldHitAngle: 0,
     oakhavenHostile: false,
+    oakhavenWarnLevel: 0,    // 0 = calm, 1 = annoyed / final warning, 2 = hostile
+    oakhavenWarnTimer: 0,    // seconds before warning decays back to 0 if crew stops shooting
     oakhavenTurretHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
     oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
     oakhavenTurretAngle: 0,
@@ -1734,6 +1773,7 @@ export {
   toggleCargoCrate,
   isNearOakhavenKiosk,
   toggleKiosk,
+  registerHarmlessShotWarning,
   findBotNextWaypoint,
   applySystemBlasterDamage,
   isAirlockDoorLockedByAtmo,
