@@ -378,19 +378,100 @@ const AudioEngine = {
   playLaser(pips = 1, heatFrac = 0) {
     if (!this.ctx || !this.enabled) return;
     const now = this.ctx.currentTime;
+    const pScale = 0.85 + Math.max(1, Math.min(3, pips)) * 0.14;
+    // 1) Crisp filtered plasma crack (sawtooth sweep through resonant lowpass)
     const osc = this.ctx.createOscillator();
+    const lp = this.ctx.createBiquadFilter();
     const gain = this.ctx.createGain();
-    osc.type = pips >= 3 ? 'sawtooth' : 'triangle';
-    const baseF = (pips === 1 ? 620 : pips === 2 ? 740 : 860) + heatFrac * 180;
+    osc.type = 'sawtooth';
+    const baseF = (pips === 1 ? 520 : pips === 2 ? 610 : 720) + heatFrac * 150;
     osc.frequency.setValueAtTime(baseF, now);
-    osc.frequency.exponentialRampToValueAtTime(160 + heatFrac * 60, now + 0.095);
+    osc.frequency.exponentialRampToValueAtTime(92 + heatFrac * 35, now + 0.15);
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(2600 + pips * 600, now);
+    lp.frequency.exponentialRampToValueAtTime(420, now + 0.16);
+    lp.Q.setValueAtTime(1.8, now);
     gain.gain.setValueAtTime(0.001, now);
-    gain.gain.linearRampToValueAtTime(0.085, now + 0.006);
-    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.105);
-    osc.connect(gain);
-    gain.connect(this.master);
-    osc.start(now);
-    osc.stop(now + 0.11);
+    gain.gain.linearRampToValueAtTime(0.115 * pScale, now + 0.005);
+    gain.gain.exponentialRampToValueAtTime(0.001, now + 0.17);
+    osc.connect(lp); lp.connect(gain); gain.connect(this.master);
+    osc.start(now); osc.stop(now + 0.18);
+    // 2) Punchy sub-bass thump for real cannon weight
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'triangle';
+    sub.frequency.setValueAtTime(140 + pips * 16, now);
+    sub.frequency.exponentialRampToValueAtTime(38, now + 0.14);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.15 * pScale, now + 0.004);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.15);
+    sub.connect(sg); sg.connect(this.master);
+    sub.start(now); sub.stop(now + 0.16);
+    // 3) Tight muzzle-crack noise burst
+    const nLen = Math.floor(this.ctx.sampleRate * 0.075);
+    const buf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nLen, 2.2);
+    const ns = this.ctx.createBufferSource();
+    ns.buffer = buf;
+    const bp = this.ctx.createBiquadFilter();
+    bp.type = 'bandpass';
+    bp.frequency.setValueAtTime(1600, now);
+    bp.Q.setValueAtTime(0.9, now);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.095 * pScale, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + 0.075);
+    ns.connect(bp); bp.connect(ng); ng.connect(this.master);
+    ns.start(now); ns.stop(now + 0.08);
+  },
+
+  // Heavy deep-bass rail cannon boom for Oakhaven's armored dome defense turret!
+  playStationCannon() {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    // Deep sub-kick
+    const sub = this.ctx.createOscillator();
+    const sg = this.ctx.createGain();
+    sub.type = 'sine';
+    sub.frequency.setValueAtTime(98, now);
+    sub.frequency.exponentialRampToValueAtTime(26, now + 0.28);
+    sg.gain.setValueAtTime(0.001, now);
+    sg.gain.linearRampToValueAtTime(0.24, now + 0.008);
+    sg.gain.exponentialRampToValueAtTime(0.001, now + 0.30);
+    sub.connect(sg); sg.connect(this.master);
+    sub.start(now); sub.stop(now + 0.32);
+    // Gritty metallic cannon bark
+    const bark = this.ctx.createOscillator();
+    const blp = this.ctx.createBiquadFilter();
+    const bg = this.ctx.createGain();
+    bark.type = 'sawtooth';
+    bark.frequency.setValueAtTime(230, now);
+    bark.frequency.exponentialRampToValueAtTime(52, now + 0.24);
+    blp.type = 'lowpass';
+    blp.frequency.setValueAtTime(1500, now);
+    blp.frequency.exponentialRampToValueAtTime(240, now + 0.26);
+    bg.gain.setValueAtTime(0.001, now);
+    bg.gain.linearRampToValueAtTime(0.14, now + 0.006);
+    bg.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+    bark.connect(blp); blp.connect(bg); bg.connect(this.master);
+    bark.start(now); bark.stop(now + 0.27);
+    // Filtered blast noise punch
+    const dur = 0.22;
+    const nLen = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, nLen, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < nLen; i++) data[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / nLen, 1.8);
+    const ns = this.ctx.createBufferSource();
+    ns.buffer = buf;
+    const lp = this.ctx.createBiquadFilter();
+    lp.type = 'lowpass';
+    lp.frequency.setValueAtTime(1350, now);
+    lp.frequency.exponentialRampToValueAtTime(280, now + dur);
+    const ng = this.ctx.createGain();
+    ng.gain.setValueAtTime(0.13, now);
+    ng.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    ns.connect(lp); lp.connect(ng); ng.connect(this.master);
+    ns.start(now); ns.stop(now + dur);
   },
 
   playOverheat() {

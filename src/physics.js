@@ -1391,11 +1391,16 @@ function update(dt) {
         const dyS = (Number(state.shipY) || 0) - OAKHAVEN_WORLD_CENTER.y;
         const distS = Math.hypot(dxS, dyS);
         const aimAng = Math.atan2(dyS, dxS);
-        state.oakhavenTurretAngle = aimAng;
+        const curTAng = Number(state.oakhavenTurretAngle) || 0;
+        const maxTStep = ((Number(CONFIG.oakhavenTurretTurnDegPerSec) || 42) * Math.PI / 180) * dt;
+        const tDiff = shortestAngleDiff(curTAng, aimAng);
+        state.oakhavenTurretAngle = Math.abs(tDiff) <= maxTStep ? aimAng : (curTAng + Math.sign(tDiff) * maxTStep);
+        const alignedToShip = Math.abs(shortestAngleDiff(state.oakhavenTurretAngle, aimAng)) <= 0.30; // ~±17°
         if (distS <= 16.0) {
           state.oakhavenTurretFireCd = (Number(state.oakhavenTurretFireCd) || 0) - dt;
-          if (state.oakhavenTurretFireCd <= 0) {
+          if (alignedToShip && state.oakhavenTurretFireCd <= 0) {
             state.oakhavenTurretFireCd = Number(CONFIG.oakhavenTurretFireInterval) || 1.65;
+            const fireAng = state.oakhavenTurretAngle;
             const sideIdx = state.oakhavenTurretBarrelSide ? 1 : 0;
             state.oakhavenTurretBarrelSide = sideIdx ? 0 : 1;
             if (sideIdx === 0) {
@@ -1408,17 +1413,17 @@ function update(dt) {
             const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
             const startR = 1.65 * SHIP_GRID.tileW;
             const latOff = (sideIdx === 0 ? -0.19 : 0.19) * SHIP_GRID.tileW;
-            const perpAng = aimAng + Math.PI * 0.5;
+            const perpAng = fireAng + Math.PI * 0.5;
             if (!Array.isArray(state.stationBolts)) state.stationBolts = [];
             state.stationBolts.push({
-              wx: OAKHAVEN_WORLD_CENTER.x + Math.cos(aimAng) * startR + Math.cos(perpAng) * latOff,
-              wy: OAKHAVEN_WORLD_CENTER.y + Math.sin(aimAng) * startR + Math.sin(perpAng) * latOff,
-              vx: Math.cos(aimAng) * bSpd,
-              vy: Math.sin(aimAng) * bSpd,
-              ang: aimAng,
+              wx: OAKHAVEN_WORLD_CENTER.x + Math.cos(fireAng) * startR + Math.cos(perpAng) * latOff,
+              wy: OAKHAVEN_WORLD_CENTER.y + Math.sin(fireAng) * startR + Math.sin(perpAng) * latOff,
+              vx: Math.cos(fireAng) * bSpd,
+              vy: Math.sin(fireAng) * bSpd,
+              ang: fireAng,
               life: 3.0
             });
-            AudioEngine.playTone(240, 0.09, 'sawtooth', 0.045, 130);
+            AudioEngine.playStationCannon();
           }
         }
       }

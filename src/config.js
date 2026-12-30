@@ -39,6 +39,7 @@ const CONFIG = {
   oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
   oakhavenTurretBoltDmg: 42,              // Damage per defense bolt (doubled from 21; absorbed by ship shields first)
   oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)
+  oakhavenTurretTurnDegPerSec: 42,        // Choked turret slew speed (deg/s) so close orbiting buys breathing room!
   scrapDropChance: 0.72,                  // Probability a shattered asteroid drops floating Salvage Scrap
   scrapPickupRadiusWorld: 1.05,           // Ship magnet-scoop radius for Scrap (EVA uses 0.6)
   waypointArrivalRadiusWorld: 2.0,        // Soft arrival chime/label radius around custom waypoint
