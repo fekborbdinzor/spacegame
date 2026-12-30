@@ -464,6 +464,7 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
       continue;
     }
     const isStationDoor = d.faction === 'station';
+    const isLockedHostile = isStationDoor && !!(state && state.oakhavenHostile) && !d.broken && d.open < 0.35;
 
     ctx.save();
     if (d.dir === 'v') {
@@ -499,15 +500,15 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
           : `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - gapW * 0.35, my - doorH * 0.46, gapW * 0.7, doorH * 0.92);
       }
-      // Frame rails (station doors use cool cyan-steel trim to signal separate faction!)
-      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
-      ctx.lineWidth = d.broken ? 1.5 : 1.25;
+      // Frame rails (station doors use cool cyan-steel trim; coral-red when locked down hostile!)
+      ctx.strokeStyle = d.broken ? pal.bad : isLockedHostile ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
+      ctx.lineWidth = d.broken || isLockedHostile ? 1.6 : 1.25;
       ctx.strokeRect(mx - gapW * 0.5, my - doorH * 0.5, gapW, doorH);
       // Sliding door leaves (top & bottom retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
+      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
       ctx.fillRect(mx - gapW * 0.42, my - doorH * 0.5, gapW * 0.84, leafH);
       ctx.fillRect(mx - gapW * 0.42, my + doorH * 0.5 - leafH, gapW * 0.84, leafH);
-      ctx.strokeStyle = d.broken ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
+      ctx.strokeStyle = d.broken || isLockedHostile ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - gapW * 0.42, my - doorH * 0.5 + leafH);
@@ -561,15 +562,15 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
           : `rgba(242, 180, 90, ${(0.18 * d.open).toFixed(3)})`;
         ctx.fillRect(mx - doorW * 0.46, my - gapH * 0.35, doorW * 0.92, gapH * 0.7);
       }
-      // Frame rails (station doors use cool cyan-steel trim to signal separate faction!)
-      ctx.strokeStyle = d.broken ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
-      ctx.lineWidth = d.broken ? 1.5 : 1.25;
+      // Frame rails (station doors use cool cyan-steel trim; coral-red when locked down hostile!)
+      ctx.strokeStyle = d.broken ? pal.bad : isLockedHostile ? pal.bad : isDamaged ? pal.warn : (isStationDoor ? 'rgba(116, 206, 232, 0.72)' : 'rgba(212, 155, 84, 0.55)');
+      ctx.lineWidth = d.broken || isLockedHostile ? 1.6 : 1.25;
       ctx.strokeRect(mx - doorW * 0.5, my - gapH * 0.5, doorW, gapH);
       // Sliding door leaves (left & right retract symmetrically; scorched stubs if jammed open)
-      ctx.fillStyle = d.broken ? '#6b3332' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
+      ctx.fillStyle = d.broken ? '#6b3332' : isLockedHostile ? '#5a2b30' : isDamaged ? '#695348' : (isStationDoor ? '#465e70' : '#4b566b');
       ctx.fillRect(mx - doorW * 0.5, my - gapH * 0.42, leafW, gapH * 0.84);
       ctx.fillRect(mx + doorW * 0.5 - leafW, my - gapH * 0.42, leafW, gapH * 0.84);
-      ctx.strokeStyle = d.broken ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
+      ctx.strokeStyle = d.broken || isLockedHostile ? pal.bad : (isStationDoor ? '#74cee8' : '#d49b54');
       ctx.lineWidth = 1;
       ctx.beginPath();
       ctx.moveTo(mx - doorW * 0.5 + leafW, my - gapH * 0.42);
@@ -2158,8 +2159,8 @@ function render() {
   // Draw Galley (empty open deck bay; clearly lighter than exterior hull #252b38)
   const g = roomRects.galley;
   ctx.fillStyle = '#453f3c';
-  ctx.strokeStyle = '#6f5c44';
-  ctx.lineWidth = 1.6;
+  ctx.strokeStyle = '#151a24';
+  ctx.lineWidth = 2.2;
   roundedRect(g.x, g.y, g.w, g.h, 4);
   ctx.fill();
   ctx.stroke();
@@ -2170,8 +2171,8 @@ function render() {
   // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
   ctx.fillStyle = '#384356';
-  ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#6c624e';
-  ctx.lineWidth = state.stationPropId === 'nav' ? 2.1 : 1.6;
+  ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#151a24';
+  ctx.lineWidth = state.stationPropId === 'nav' ? 2.4 : 2.2;
   roundedRect(n.x, n.y, n.w, n.h, 4);
   ctx.fill();
   ctx.stroke();
@@ -2182,8 +2183,8 @@ function render() {
   const al = roomRects.airlock;
   if (al) {
     ctx.fillStyle = '#394458';
-    ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#6c624e';
-    ctx.lineWidth = 1.6;
+    ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#151a24';
+    ctx.lineWidth = 2.2;
     roundedRect(al.x, al.y, al.w, al.h, 3);
     ctx.fill();
     ctx.stroke();
@@ -2923,8 +2924,8 @@ function drawRoom(key, r) {
   const isWorn = !hasFault && sys.maint <= CONFIG.acuteFailureThreshold;
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
-    : isStationedHere ? '#f2b45a' : isWorn ? 'rgba(242, 180, 90, 0.55)' : '#404a60';
-  ctx.lineWidth = hasFault || isStationedHere ? 2.0 : 1.5;
+    : isStationedHere ? '#f2b45a' : isWorn ? 'rgba(242, 180, 90, 0.65)' : '#151a24';
+  ctx.lineWidth = hasFault || isStationedHere ? 2.4 : 2.2;
   roundedRect(r.x, r.y, r.w, r.h, 4);
   ctx.fill();
   ctx.stroke();

@@ -4,6 +4,7 @@ import fs from 'node:fs';
 import path from 'node:path';
 import os from 'node:os';
 import crypto from 'node:crypto';
+import zlib from 'node:zlib';
 import { fileURLToPath } from 'node:url';
 import { spawn } from 'node:child_process';
 import { PROTOCOL_VERSION } from './src/config.js';
@@ -32,6 +33,8 @@ const MIME_TYPES = {
   '.wav': 'audio/wav',
   '.mp3': 'audio/mpeg'
 };
+const COMPRESSIBLE_EXTS = new Set(['.html', '.css', '.js', '.mjs', '.json', '.svg']);
+const gzipCache = new Map(); // fullPath -> { mtimeMs, gz }
 
 /* ---------- MINIMAL RFC 6455 WEBSOCKET HELPERS ---------- */
 function encodeWsFrame(opcode, payloadBuf) {
@@ -439,8 +442,28 @@ const server = http.createServer((req, res) => {
       cancelAutoExit();
     }
     const ext = path.extname(fullPath).toLowerCase();
+    const contentType = MIME_TYPES[ext] || 'application/octet-stream';
+    const acceptEnc = String(req.headers['accept-encoding'] || '');
+    if (COMPRESSIBLE_EXTS.has(ext) && acceptEnc.includes('gzip') && data.length >= 512) {
+      fs.stat(fullPath, (statErr, st) => {
+        const mtimeMs = statErr ? 0 : st.mtimeMs;
+        let cached = gzipCache.get(fullPath);
+        if (!cached || cached.mtimeMs !== mtimeMs) {
+          cached = { mtimeMs, gz: zlib.gzipSync(data, { level: 6 }) };
+          gzipCache.set(fullPath, cached);
+        }
+        res.writeHead(200, {
+          'Content-Type': contentType,
+          'Content-Encoding': 'gzip',
+          'Vary': 'Accept-Encoding',
+          'Cache-Control': 'no-store'
+        });
+        res.end(cached.gz);
+      });
+      return;
+    }
     res.writeHead(200, {
-      'Content-Type': MIME_TYPES[ext] || 'application/octet-stream',
+      'Content-Type': contentType,
       'Cache-Control': 'no-store'
     });
     res.end(data);
