@@ -1391,11 +1391,11 @@ function drawVoyageLandmarks(W, H, camRot = 0) {
 
 function traceShipHullPath(sx, sy, shipW, shipH) {
   ctx.beginPath();
-  ctx.moveTo(sx + shipW * 0.08, sy + shipH * 0.16);
-  ctx.lineTo(sx + shipW * 0.76, sy + shipH * 0.12);
-  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.24, sx + shipW * 1.0, sy + shipH * 0.52);
-  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.80, sx + shipW * 0.76, sy + shipH * 0.92);
-  ctx.lineTo(sx + shipW * 0.08, sy + shipH * 0.88);
+  ctx.moveTo(sx + shipW * 0.08, sy + shipH * 0.14);
+  ctx.lineTo(sx + shipW * 0.80, sy + shipH * 0.14);
+  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.25, sx + shipW * 1.0, sy + shipH * 0.52);
+  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.79, sx + shipW * 0.80, sy + shipH * 0.90);
+  ctx.lineTo(sx + shipW * 0.08, sy + shipH * 0.90);
   ctx.lineTo(sx, sy + shipH * 0.76);
   ctx.lineTo(sx, sy + shipH * 0.28);
   ctx.closePath();
@@ -2301,15 +2301,7 @@ function render() {
   ctx.fillStyle = '#252b38';
   ctx.strokeStyle = state.alarmLevel > 0.05 && Math.sin(state.alarmBlink) > 0 ? '#ee6f57' : '#a87d4b';
   ctx.lineWidth = 3;
-  ctx.beginPath();
-  ctx.moveTo(sx + shipW * 0.08, sy + shipH * 0.16);
-  ctx.lineTo(sx + shipW * 0.76, sy + shipH * 0.12);
-  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.24, sx + shipW * 1.0, sy + shipH * 0.52);
-  ctx.quadraticCurveTo(sx + shipW * 0.99, sy + shipH * 0.80, sx + shipW * 0.76, sy + shipH * 0.92);
-  ctx.lineTo(sx + shipW * 0.08, sy + shipH * 0.88);
-  ctx.lineTo(sx, sy + shipH * 0.76);
-  ctx.lineTo(sx, sy + shipH * 0.28);
-  ctx.closePath();
+  traceShipHullPath(sx, sy, shipW, shipH);
   ctx.fill();
   ctx.stroke();
 
@@ -3856,10 +3848,16 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const holdingProp = !isOperating && (actor.crewState === 'repair' || actor.crewState === 'sip' || !!equippedItem);
   const rawDraw = actor.drawProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.drawProg) || 0));
   const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
-  const drawPull = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? (1 - eDraw) * 4.2 : 0;
+  const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
+  const crossInv = isBlasterDraw ? (1 - eDraw) : 0;
+  const crossArcX = isBlasterDraw ? Math.sin(eDraw * Math.PI) * 2.4 : 0;
+  // Blaster grip sweeps cleanly in front of torso from left chest holster (5.4, -4.6) -> right firing stance (8.4, 8.9)
+  const drawGripX = 8.4 - crossInv * 3.0 + crossArcX;
+  const drawGripY = 8.9 - crossInv * 13.5;
+  const drawRot = crossInv * -1.05;
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
-  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack - drawPull) : (isWalkingAnim ? (stride * 2.6) : 0));
+  const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
 
   if (raceId === 'ooze') {
     // Translucent bioluminescent gelatinous Ooze (skin-colored neon contour + nucleus + pseudopods)
@@ -3895,8 +3893,10 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
         roundedRect(1.5 + reachLeft * 0.45, -10.2, 6.2 + Math.max(0, reachLeft * 0.5), 3.6, 1.8);
         ctx.fill(); ctx.stroke();
       }
-      roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
-      ctx.fill(); ctx.stroke();
+      if (!isBlasterDraw) {
+        roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
+        ctx.fill(); ctx.stroke();
+      }
     }
 
     // Inner glowing nucleus + floating micro-bubbles + glossy surface highlight
@@ -3970,13 +3970,17 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = 1.25;
     roundedRect(-0.5 + reachLeft * 0.45, -10.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.6, 1.1);
     ctx.fill(); ctx.stroke();
-    roundedRect(-0.5 + reachRight * 0.45, 7.2, 7.2 + Math.max(0, reachRight * 0.55), 3.6, 1.1);
-    ctx.fill(); ctx.stroke();
+    if (!isBlasterDraw) {
+      roundedRect(-0.5 + reachRight * 0.45, 7.2, 7.2 + Math.max(0, reachRight * 0.55), 3.6, 1.1);
+      ctx.fill(); ctx.stroke();
+    }
     ctx.fillStyle = '#d49b54';
     roundedRect(5.8 + reachLeft, -10.4, 2.6, 2.8, 0.8);
     ctx.fill(); ctx.stroke();
-    roundedRect(5.8 + reachRight, 7.6, 2.6, 2.8, 0.8);
-    ctx.fill(); ctx.stroke();
+    if (!isBlasterDraw) {
+      roundedRect(5.8 + reachRight, 7.6, 2.6, 2.8, 0.8);
+      ctx.fill(); ctx.stroke();
+    }
 
     if (isOperating) {
       ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
@@ -4044,15 +4048,19 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = 1.35;
     roundedRect(-0.5 + reachLeft * 0.4, -12.0, 7.6 + Math.max(0, reachLeft * 0.5), 4.6, 1.4);
     ctx.fill(); ctx.stroke();
-    roundedRect(-0.5 + reachRight * 0.4, 7.4, 7.6 + Math.max(0, reachRight * 0.5), 4.6, 1.4);
-    ctx.fill(); ctx.stroke();
+    if (!isBlasterDraw) {
+      roundedRect(-0.5 + reachRight * 0.4, 7.4, 7.6 + Math.max(0, reachRight * 0.5), 4.6, 1.4);
+      ctx.fill(); ctx.stroke();
+    }
     ctx.fillStyle = '#3b363c';
     ctx.beginPath();
     ctx.arc(7.0 + reachLeft, -9.7, 2.6, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
-    ctx.beginPath();
-    ctx.arc(7.0 + reachRight, 9.7, 2.6, 0, Math.PI * 2);
-    ctx.fill(); ctx.stroke();
+    if (!isBlasterDraw) {
+      ctx.beginPath();
+      ctx.arc(7.0 + reachRight, 9.7, 2.6, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
 
     if (isOperating) {
       ctx.fillStyle = 'rgba(126, 232, 214, 0.55)';
@@ -4284,6 +4292,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     }
     // Braided vine arms reaching forward
     for (const [side, rch] of [[-1, reachLeft], [1, reachRight]]) {
+      if (side === 1 && isBlasterDraw) continue;
       ctx.strokeStyle = fOut;
       ctx.lineWidth = 5.2;
       ctx.beginPath();
@@ -4388,10 +4397,12 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   roundedRect(-0.5 + reachLeft * 0.45, -10.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.8, 1.9);
   ctx.fill();
   ctx.stroke();
-  // Right arm & glove
-  roundedRect(-0.5 + reachRight * 0.45, 7.0, 7.2 + Math.max(0, reachRight * 0.55), 3.8, 1.9);
-  ctx.fill();
-  ctx.stroke();
+  // Right arm & glove (hidden during cross-draw — drawn reaching across front of chest below!)
+  if (!isBlasterDraw) {
+    roundedRect(-0.5 + reachRight * 0.45, 7.0, 7.2 + Math.max(0, reachRight * 0.55), 3.8, 1.9);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Dark-slate gloves
   ctx.fillStyle = '#2d3748';
@@ -4399,10 +4410,12 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.arc(6.8 + reachLeft, -8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  ctx.beginPath();
-  ctx.arc(6.8 + reachRight, 8.9, 2.1, 0, Math.PI * 2);
-  ctx.fill();
-  ctx.stroke();
+  if (!isBlasterDraw) {
+    ctx.beginPath();
+    ctx.arc(6.8 + reachRight, 8.9, 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
 
   // Subtle glowing console interaction indicator between hands while operating a station
   if (isOperating) {
@@ -4526,42 +4539,86 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       prevRy = ry;
     }
     const bxOff = -kickBack - Math.min(8.2, wallTuck);
-    const showDrawAnim = rawDraw < 0.999;
-    ctx.save();
-    if (showDrawAnim) {
-      // Cross-draw sweep: reaches across to left chest/coat holster (-Y), then pulls cleanly out forward (+X, +Y)!
-      const inv = 1 - eDraw;
-      const sxCross = inv * -6.4;
-      const syCross = inv * -12.6;
-      const rotCross = inv * -1.02;
-      ctx.translate(8.4 + sxCross, 8.9 + syCross);
-      ctx.rotate(rotCross);
-      ctx.translate(-8.4, -8.9);
-      ctx.globalAlpha = Math.max(0.32, Math.min(1, 0.25 + eDraw * 0.95));
-    }
-    ctx.fillStyle = '#d49b54';
-    ctx.strokeStyle = outline;
-    ctx.lineWidth = 1.0;
-    roundedRect(8.4 + bxOff, 7.1, 7.8, 3.5, 1.1);
-    ctx.fill();
-    ctx.stroke();
-    ctx.fillStyle = '#58c0ae';
-    ctx.fillRect(14.0 + bxOff, 7.7, 2.5, 2.3);
-    ctx.fillStyle = '#9ef0e4';
-    ctx.beginPath();
-    ctx.arc(16.8 + bxOff, 8.85, 1.1, 0, Math.PI * 2);
-    ctx.fill();
-    if (flash > 0.04) {
-      ctx.fillStyle = `rgba(158, 240, 228, ${(0.85 * flash).toFixed(3)})`;
+    if (isBlasterDraw) {
+      // Reaching right forearm & hand physically sweeps across the chest, gripping & pulling the blaster out!
+      const armCol = raceId === 'android' ? '#6b7a90'
+        : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.86)')
+        : raceId === 'basalt' ? (skin.arm || '#534d52')
+        : raceId === 'chitin' ? (skin.leg || '#7a3e26')
+        : raceId === 'flora' ? (skin.body || '#4fa346')
+        : (skin.arm || '#e3a246');
+      const handCol = raceId === 'android' ? '#d49b54'
+        : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
+        : raceId === 'basalt' ? '#3b363c'
+        : raceId === 'flora' ? (skin.leaf || '#7fd65c')
+        : '#2d3748';
+      const armW = raceId === 'chitin' ? 2.1 : raceId === 'basalt' ? 4.4 : 3.6;
+      const shX = 0.6;
+      const shY = 8.4;
+      const ctrlX = (shX + drawGripX) * 0.5 + 3.2;
+      const ctrlY = (shY + drawGripY) * 0.5 + 1.4;
+      ctx.save();
+      ctx.lineCap = 'round';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = armW + 2.4;
       ctx.beginPath();
-      ctx.arc(17.8 + bxOff, 8.85, 2.8 + flash * 3.8, 0, Math.PI * 2);
+      ctx.moveTo(shX, shY);
+      ctx.quadraticCurveTo(ctrlX, ctrlY, drawGripX, drawGripY);
+      ctx.stroke();
+      ctx.strokeStyle = armCol;
+      ctx.lineWidth = armW;
+      ctx.stroke();
+      ctx.restore();
+
+      ctx.save();
+      ctx.translate(drawGripX, drawGripY);
+      ctx.rotate(drawRot);
+      ctx.globalAlpha = Math.max(0.45, Math.min(1, 0.4 + eDraw * 0.75));
+      ctx.fillStyle = '#d49b54';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.0;
+      roundedRect(0.4, -1.8, 7.8, 3.5, 1.1);
       ctx.fill();
-      ctx.fillStyle = `rgba(255, 252, 232, ${flash.toFixed(3)})`;
+      ctx.stroke();
+      ctx.fillStyle = '#58c0ae';
+      ctx.fillRect(6.0, -1.2, 2.5, 2.3);
+      ctx.fillStyle = '#9ef0e4';
       ctx.beginPath();
-      ctx.arc(17.6 + bxOff, 8.85, 1.5 + flash * 1.4, 0, Math.PI * 2);
+      ctx.arc(8.8, -0.05, 1.1, 0, Math.PI * 2);
       ctx.fill();
+      ctx.restore();
+
+      ctx.fillStyle = handCol;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.arc(drawGripX, drawGripY, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+    } else {
+      ctx.fillStyle = '#d49b54';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.0;
+      roundedRect(8.4 + bxOff, 7.1, 7.8, 3.5, 1.1);
+      ctx.fill();
+      ctx.stroke();
+      ctx.fillStyle = '#58c0ae';
+      ctx.fillRect(14.0 + bxOff, 7.7, 2.5, 2.3);
+      ctx.fillStyle = '#9ef0e4';
+      ctx.beginPath();
+      ctx.arc(16.8 + bxOff, 8.85, 1.1, 0, Math.PI * 2);
+      ctx.fill();
+      if (flash > 0.04) {
+        ctx.fillStyle = `rgba(158, 240, 228, ${(0.85 * flash).toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(17.8 + bxOff, 8.85, 2.8 + flash * 3.8, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.fillStyle = `rgba(255, 252, 232, ${flash.toFixed(3)})`;
+        ctx.beginPath();
+        ctx.arc(17.6 + bxOff, 8.85, 1.5 + flash * 1.4, 0, Math.PI * 2);
+        ctx.fill();
+      }
     }
-    ctx.restore();
   } else if (!isOperating && equippedItem && equippedItem.id === 'injector') {
     // Emerald & cream Med Injector / Stimpack held forward (+X)
     ctx.fillStyle = '#e8edf5';
