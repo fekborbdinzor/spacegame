@@ -521,7 +521,7 @@ function updateWeaponsAndPulses(dt) {
         pulses.splice(i, 1);
         continue;
       }
-      if (!aimingAtTurret && prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
+      if (!aimingAtTurret && !state.oakhavenRingDestroyed && prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
         hit = true;
         if (!state.oakhavenHostile) {
           state.oakhavenHostile = true;
@@ -532,8 +532,46 @@ function updateWeaponsAndPulses(dt) {
         state.oakhavenShieldHitAngle = Math.atan2(p.wy - oakCy, p.wx - oakCx);
         const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;
         const syPos = (lastShipGeom.sy + lastShipGeom.shipH * 0.52) + (p.wy - state.shipY) * shipWRef;
-        spawnParticles(sxPos, syPos, 9, '#ffb37a');
-        AudioEngine.playAsteroidCrack();
+        if (CONFIG.oakhavenOuterRingDestructible) {
+          const rDmg = (Number(p.pwr) || 1) >= 3 ? (Number(CONFIG.oakhavenMaxPowerCannonDmg) || 2) : 1;
+          const rMax = Math.max(1, Number(state.oakhavenRingMaxHp) || Number(CONFIG.oakhavenOuterRingMaxHp) || 60);
+          const curR = Number.isFinite(Number(state.oakhavenRingHp)) ? Number(state.oakhavenRingHp) : rMax;
+          state.oakhavenRingHp = Math.max(0, curR - rDmg);
+          state.oakhavenRingDamageFlash = 1.0;
+          if (state.oakhavenRingHp <= 0) {
+            state.oakhavenRingDestroyed = true;
+            state.oakhavenShieldHp = 0;
+            state.oakhavenShieldDownTimer = 9999;
+            state.shake = Math.max(Number(state.shake) || 0, 14);
+            for (let bi = 0; bi < 8; bi++) {
+              const ba = (bi * Math.PI * 2) / 8;
+              const bx = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + ((oakCx + Math.cos(ba) * oakHullR * 0.92) - state.shipX) * shipWRef;
+              const by = (lastShipGeom.sy + lastShipGeom.shipH * 0.52) + ((oakCy + Math.sin(ba) * oakHullR * 0.92) - state.shipY) * shipWRef;
+              spawnParticles(bx, by, 14, bi % 2 === 0 ? '#ff8b73' : '#f2b45a');
+            }
+            if (!Array.isArray(state.scrapDrops)) state.scrapDrops = [];
+            for (let si = 0; si < 6; si++) {
+              const sa = (si * Math.PI * 2) / 6 + Math.random() * 0.4;
+              const sr = oakHullR * (0.86 + Math.random() * 0.22);
+              state.scrapDrops.push({
+                wx: oakCx + Math.cos(sa) * sr,
+                wy: oakCy + Math.sin(sa) * sr,
+                vx: Math.cos(sa) * 0.14,
+                vy: Math.sin(sa) * 0.14,
+                amt: 2,
+                life: 90
+              });
+            }
+            AudioEngine.playAsteroidCrack();
+            addLog(`${CONFIG.originStation} outer ring SHATTERED — shields permanently offline, salvage drifting!`, 'bad');
+          } else {
+            spawnParticles(sxPos, syPos, 10, '#ffb37a');
+            AudioEngine.playAsteroidCrack();
+          }
+        } else {
+          spawnParticles(sxPos, syPos, 9, '#ffb37a');
+          AudioEngine.playAsteroidCrack();
+        }
         pulses.splice(i, 1);
         continue;
       }

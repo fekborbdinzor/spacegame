@@ -28,6 +28,8 @@ const CONFIG = {
   oakhavenShieldDownSec: 8.0,             // Reboot cooldown (s) after max-power fire shatters shield
   oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
   oakhavenTurretMaxHp: 18,                // Destroyable hub dome defense turret HP
+  oakhavenOuterRingDestructible: true,    // Experimental: allow shattering the outer ring after dropping shield
+  oakhavenOuterRingMaxHp: 60,             // Outer ring armor HP (~30 max-power hits once shield is down)
   oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
   oakhavenTurretBoltDmg: 21,              // Damage per defense bolt (1.5x from 14; absorbed by ship shields first)
   oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)

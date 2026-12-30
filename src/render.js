@@ -190,98 +190,173 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.save();
     ctx.translate(ringCx, ringCy);
 
-    // 4 heavy armored axial spoke corridors
+    // 4 heavy armored axial spoke corridors (sheared stubs if outer ring is destroyed!)
+    const ringDestroyed = !!(state && state.oakhavenRingDestroyed);
+    const ringMaxHp = Math.max(1, Number(state && state.oakhavenRingMaxHp) || Number(CONFIG.oakhavenOuterRingMaxHp) || 60);
+    const ringHp = Math.max(0, Number.isFinite(Number(state && state.oakhavenRingHp)) ? Number(state.oakhavenRingHp) : ringMaxHp);
+    const ringDmgFrac = 1 - (ringHp / ringMaxHp);
+    const ringFlash = Math.max(0, Math.min(1, Number(state && state.oakhavenRingDamageFlash) || 0));
     ctx.fillStyle = '#2a3345';
-    ctx.strokeStyle = '#c29255';
+    ctx.strokeStyle = ringDestroyed ? '#6b4238' : '#c29255';
     ctx.lineWidth = 2.2;
     const spW = tileW * 1.45;
-    const spLen = innerR + tileW * 0.5;
+    const spLen = ringDestroyed ? (innerR * 0.62) : (innerR + tileW * 0.5);
     for (let i = 0; i < 4; i++) {
       ctx.save();
       ctx.rotate(i * Math.PI * 0.5);
       ctx.fillRect(-spW * 0.5, -spLen, spW, spLen);
       ctx.strokeRect(-spW * 0.5, -spLen, spW, spLen);
-      // Warm corridor hull seam strip
-      ctx.strokeStyle = 'rgba(218, 170, 96, 0.25)';
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.moveTo(0, -spLen + 8);
-      ctx.lineTo(0, -tileW * 3.4);
-      ctx.stroke();
-      ctx.strokeStyle = '#c29255';
-      ctx.lineWidth = 2.2;
+      if (ringDestroyed) {
+        ctx.fillStyle = '#ff8b73';
+        ctx.globalAlpha = 0.35 + 0.35 * pulse;
+        ctx.fillRect(-spW * 0.35, -spLen - 2, spW * 0.7, 4);
+        ctx.globalAlpha = 1;
+        ctx.fillStyle = '#2a3345';
+      } else {
+        // Warm corridor hull seam strip
+        ctx.strokeStyle = 'rgba(218, 170, 96, 0.25)';
+        ctx.lineWidth = 1.2;
+        ctx.beginPath();
+        ctx.moveTo(0, -spLen + 8);
+        ctx.lineTo(0, -tileW * 3.4);
+        ctx.stroke();
+        ctx.strokeStyle = '#c29255';
+        ctx.lineWidth = 2.2;
+      }
       ctx.restore();
     }
 
-    // Closed armored outer ring plating
-    ctx.beginPath();
-    ctx.arc(0, 0, outerR, 0, Math.PI * 2, false);
-    ctx.arc(0, 0, innerR, 0, Math.PI * 2, true);
-    const rGrad = ctx.createRadialGradient(-outerR * 0.18, -outerR * 0.18, innerR * 0.8, 0, 0, outerR);
-    rGrad.addColorStop(0, '#364156');
-    rGrad.addColorStop(0.55, '#252d3c');
-    rGrad.addColorStop(1, '#1c2230');
-    ctx.fillStyle = rGrad;
-    ctx.fill('evenodd');
-
-    // Outer & inner brass armor rims
-    ctx.strokeStyle = '#c29255';
-    ctx.lineWidth = 3.6;
-    ctx.beginPath(); ctx.arc(0, 0, outerR, 0, Math.PI * 2); ctx.stroke();
-    ctx.lineWidth = 2.4;
-    ctx.beginPath(); ctx.arc(0, 0, innerR, 0, Math.PI * 2); ctx.stroke();
-
-    // Radial armor panel seam lines around the covered ring
-    ctx.strokeStyle = 'rgba(18, 22, 32, 0.72)';
-    ctx.lineWidth = 2.0;
-    for (let i = 0; i < 24; i++) {
-      const a = (i * Math.PI * 2) / 24;
+    if (ringDestroyed) {
+      // Shattered outer ring debris arcs (charred hull chunks drifting along the old orbit!)
+      const segs = [
+        [0.14, 0.62, 1.03], [0.85, 1.18, 0.96], [1.46, 1.98, 1.06],
+        [2.28, 2.75, 0.98], [3.08, 3.46, 1.05], [3.82, 4.30, 0.95],
+        [4.62, 5.05, 1.04], [5.42, 5.95, 0.99]
+      ];
+      for (let si = 0; si < segs.length; si++) {
+        const [a0, a1, rMul] = segs[si];
+        const rIn = innerR * rMul;
+        const rOut = outerR * rMul;
+        ctx.beginPath();
+        ctx.arc(0, 0, rOut, a0, a1, false);
+        ctx.arc(0, 0, rIn, a1, a0, true);
+        ctx.closePath();
+        ctx.fillStyle = si % 2 === 0 ? '#241c1d' : '#1f2530';
+        ctx.fill();
+        ctx.strokeStyle = si % 3 === 0 ? '#8c4b3f' : '#694e3f';
+        ctx.lineWidth = 2.2;
+        ctx.stroke();
+        // Faint flickering ember glow on sheared segment ends
+        ctx.fillStyle = `rgba(255, 138, 92, ${(0.28 + 0.35 * pulse).toFixed(3)})`;
+        ctx.beginPath(); ctx.arc(Math.cos(a0) * midR * rMul, Math.sin(a0) * midR * rMul, 3.4, 0, Math.PI * 2); ctx.fill();
+        ctx.beginPath(); ctx.arc(Math.cos(a1) * midR * rMul, Math.sin(a1) * midR * rMul, 3.4, 0, Math.PI * 2); ctx.fill();
+      }
+    } else {
+      // Closed armored outer ring plating
       ctx.beginPath();
-      ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
-      ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
-      ctx.stroke();
-    }
+      ctx.arc(0, 0, outerR, 0, Math.PI * 2, false);
+      ctx.arc(0, 0, innerR, 0, Math.PI * 2, true);
+      const rGrad = ctx.createRadialGradient(-outerR * 0.18, -outerR * 0.18, innerR * 0.8, 0, 0, outerR);
+      rGrad.addColorStop(0, '#364156');
+      rGrad.addColorStop(0.55, '#252d3c');
+      rGrad.addColorStop(1, '#1c2230');
+      ctx.fillStyle = rGrad;
+      ctx.fill('evenodd');
 
-    // Warm glowing viewport window strips around the inhabited ring cover
-    ctx.fillStyle = 'rgba(255, 222, 158, 0.65)';
-    for (let i = 0; i < 24; i++) {
-      if (i % 3 === 0) continue;
-      const a = ((i + 0.5) * Math.PI * 2) / 24;
-      ctx.save();
-      ctx.rotate(a);
-      ctx.fillRect(midR - 3, -5, 6, 10);
-      ctx.restore();
-    }
+      // Subtle red-orange impact flash when ring armor takes cannon hits
+      if (ringFlash > 0.03) {
+        ctx.fillStyle = `rgba(255, 130, 90, ${(ringFlash * 0.28).toFixed(3)})`;
+        ctx.fill('evenodd');
+      }
 
-    // 4 symmetric cardinal docking bay housings + recessed airlock doors (so collars emerge cleanly from walls!)
-    for (let i = 0; i < OAKHAVEN_DOCK_PORTS.length; i++) {
-      const p = OAKHAVEN_DOCK_PORTS[i];
-      const isAct = p.id === activePort.id;
-      ctx.save();
-      ctx.rotate(p.heading);
-      const bayW = tileW * 5.1;
-      const bayTop = -outerR - tileW * 0.12;
-      const bayH = outerR - innerR + tileW * 0.24;
-      ctx.fillStyle = '#242c3b';
-      ctx.strokeStyle = '#c29255';
-      ctx.lineWidth = 2.2;
-      ctx.fillRect(-bayW * 0.5, bayTop, bayW, bayH);
-      ctx.strokeRect(-bayW * 0.5, bayTop, bayW, bayH);
-      // Recessed sealed collar hatch inside the housing face
-      ctx.fillStyle = '#141922';
-      ctx.fillRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
-      ctx.strokeStyle = isAct && cExt > 0.02 ? pal.good : 'rgba(218, 170, 96, 0.72)';
-      ctx.lineWidth = 1.6;
-      ctx.strokeRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
-      // Flanking docking guide beacons on each cardinal bay
-      ctx.fillStyle = isAct && docked ? pal.good : pal.warn;
-      ctx.globalAlpha = pulse;
-      ctx.beginPath();
-      ctx.arc(-bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
-      ctx.arc( bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.globalAlpha = 1;
-      ctx.restore();
+      // Outer & inner brass armor rims
+      ctx.strokeStyle = ringDmgFrac > 0.5 ? '#c47858' : '#c29255';
+      ctx.lineWidth = 3.6;
+      ctx.beginPath(); ctx.arc(0, 0, outerR, 0, Math.PI * 2); ctx.stroke();
+      ctx.lineWidth = 2.4;
+      ctx.beginPath(); ctx.arc(0, 0, innerR, 0, Math.PI * 2); ctx.stroke();
+
+      // Radial armor panel seam lines around the covered ring
+      ctx.strokeStyle = 'rgba(18, 22, 32, 0.72)';
+      ctx.lineWidth = 2.0;
+      for (let i = 0; i < 24; i++) {
+        const a = (i * Math.PI * 2) / 24;
+        ctx.beginPath();
+        ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+        ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+        ctx.stroke();
+      }
+
+      // Progressive orange hull fracture cracks as ring armor drops below 85%
+      if (ringDmgFrac > 0.15) {
+        const cracks = Math.ceil(ringDmgFrac * 14);
+        ctx.strokeStyle = `rgba(255, 138, 92, ${(0.35 + ringDmgFrac * 0.55).toFixed(3)})`;
+        ctx.lineWidth = 2.2;
+        for (let ci = 0; ci < cracks; ci++) {
+          const ca = ((ci * 2.399) + 0.4) % (Math.PI * 2);
+          ctx.beginPath();
+          ctx.moveTo(Math.cos(ca) * (innerR + 4), Math.sin(ca) * (innerR + 4));
+          ctx.lineTo(Math.cos(ca + 0.04) * midR, Math.sin(ca + 0.04) * midR);
+          ctx.lineTo(Math.cos(ca - 0.03) * (outerR - 4), Math.sin(ca - 0.03) * (outerR - 4));
+          ctx.stroke();
+        }
+      }
+
+      // Warm glowing viewport window strips around the inhabited ring cover
+      ctx.fillStyle = ringDmgFrac > 0.65 ? 'rgba(255, 140, 100, 0.45)' : 'rgba(255, 222, 158, 0.65)';
+      for (let i = 0; i < 24; i++) {
+        if (i % 3 === 0) continue;
+        const a = ((i + 0.5) * Math.PI * 2) / 24;
+        ctx.save();
+        ctx.rotate(a);
+        ctx.fillRect(midR - 3, -5, 6, 10);
+        ctx.restore();
+      }
+
+      // 4 symmetric cardinal docking bay housings + recessed airlock doors (so collars emerge cleanly from walls!)
+      for (let i = 0; i < OAKHAVEN_DOCK_PORTS.length; i++) {
+        const p = OAKHAVEN_DOCK_PORTS[i];
+        const isAct = p.id === activePort.id;
+        ctx.save();
+        ctx.rotate(p.heading);
+        const bayW = tileW * 5.1;
+        const bayTop = -outerR - tileW * 0.12;
+        const bayH = outerR - innerR + tileW * 0.24;
+        ctx.fillStyle = '#242c3b';
+        ctx.strokeStyle = '#c29255';
+        ctx.lineWidth = 2.2;
+        ctx.fillRect(-bayW * 0.5, bayTop, bayW, bayH);
+        ctx.strokeRect(-bayW * 0.5, bayTop, bayW, bayH);
+        // Recessed sealed collar hatch inside the housing face
+        ctx.fillStyle = '#141922';
+        ctx.fillRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
+        ctx.strokeStyle = isAct && cExt > 0.02 ? pal.good : 'rgba(218, 170, 96, 0.72)';
+        ctx.lineWidth = 1.6;
+        ctx.strokeRect(-tileW * 0.56, bayTop - 1, tileW * 1.12, tileW * 0.26);
+        // Flanking docking guide beacons on each cardinal bay
+        ctx.fillStyle = isAct && docked ? pal.good : pal.warn;
+        ctx.globalAlpha = pulse;
+        ctx.beginPath();
+        ctx.arc(-bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
+        ctx.arc( bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
+        ctx.fill();
+        ctx.globalAlpha = 1;
+        ctx.restore();
+      }
+
+      // Live outer ring HP bar above the hub dome once damaged
+      if (ringDmgFrac > 0.01) {
+        const bw = tileW * 4.2;
+        const bh = 7;
+        const by = -outerR - 22;
+        ctx.fillStyle = 'rgba(10, 14, 22, 0.9)';
+        ctx.fillRect(-bw * 0.5, by, bw, bh);
+        ctx.fillStyle = ringDmgFrac > 0.6 ? '#ff6f57' : '#f2b45a';
+        ctx.fillRect(-bw * 0.5, by, bw * (ringHp / ringMaxHp), bh);
+        ctx.strokeStyle = 'rgba(218, 170, 96, 0.65)';
+        ctx.lineWidth = 1.2;
+        ctx.strokeRect(-bw * 0.5, by, bw, bh);
+      }
     }
 
     // Armored circular command hub dome roof (covers full 5x5 CORE HUB!)

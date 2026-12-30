@@ -1270,10 +1270,14 @@ function update(dt) {
       }
     }
 
-    // Oakhaven Station regenerating defense shield tick
+    // Oakhaven Station regenerating defense shield tick (permanently offline if outer ring is destroyed!)
     if (state.oakhavenShieldFlash > 0) state.oakhavenShieldFlash = Math.max(0, state.oakhavenShieldFlash - dt * 3.2);
+    if (state.oakhavenRingDamageFlash > 0) state.oakhavenRingDamageFlash = Math.max(0, state.oakhavenRingDamageFlash - dt * 3.8);
     const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
-    if ((Number(state.oakhavenShieldDownTimer) || 0) > 0) {
+    if (state.oakhavenRingDestroyed) {
+      state.oakhavenShieldHp = 0;
+      state.oakhavenShieldDownTimer = 9999;
+    } else if ((Number(state.oakhavenShieldDownTimer) || 0) > 0) {
       state.oakhavenShieldDownTimer = Math.max(0, state.oakhavenShieldDownTimer - dt);
       if (state.oakhavenShieldDownTimer <= 0) {
         state.oakhavenShieldHp = Math.min(oakShMax, Math.max(4, oakShMax * 0.25));

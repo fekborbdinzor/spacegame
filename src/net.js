@@ -776,6 +776,9 @@ function buildShipSnapshot() {
     owl: Number(state.oakhavenWarnLevel) || 0,
     oth: Math.round((Number(state.oakhavenTurretHp) ?? 18) * 10) / 10,
     ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
+    orh: Math.round((Number(state.oakhavenRingHp) ?? 60) * 10) / 10,
+    ord: state.oakhavenRingDestroyed ? 1 : 0,
+    orf: Math.round((Number(state.oakhavenRingDamageFlash) || 0) * 100) / 100,
     scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
     scd: Array.isArray(state.scrapDrops) ? state.scrapDrops.slice(0, 24).map((s) => [Math.round(s.wx * 100) / 100, Math.round(s.wy * 100) / 100, s.amt || 1]) : [],
     stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
@@ -873,6 +876,9 @@ function applyShipSnapshot(d) {
   if (d.owl !== undefined) state.oakhavenWarnLevel = Number(d.owl) || 0;
   if (Number.isFinite(d.oth)) state.oakhavenTurretHp = d.oth;
   if (Number.isFinite(d.ota)) state.oakhavenTurretAngle = d.ota;
+  if (Number.isFinite(d.orh)) state.oakhavenRingHp = d.orh;
+  if (d.ord !== undefined) state.oakhavenRingDestroyed = !!d.ord;
+  if (Number.isFinite(d.orf)) state.oakhavenRingDamageFlash = d.orf;
   if (Number.isFinite(d.scr)) state.scrap = d.scr;
   if (Array.isArray(d.scd)) {
     state.scrapDrops = d.scd.map((a) => ({ wx: a[0], wy: a[1], vx: 0, vy: 0, amt: a[2] || 1, life: 45 }));

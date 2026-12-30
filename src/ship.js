@@ -50,7 +50,8 @@ function getOakhavenDockStatus() {
   const speedOk = speed <= maxS;
   const angOk = angErrDeg <= maxA;
   const hostile = !!(state && state.oakhavenHostile);
-  return { port: best, dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, hostile, canDock: !hostile && distOk && speedOk && angOk };
+  const ringDestroyed = !!(state && state.oakhavenRingDestroyed);
+  return { port: best, dist, speed, angErrDeg, maxD, maxS, maxA, distOk, speedOk, angOk, hostile, ringDestroyed, canDock: !hostile && !ringDestroyed && distOk && speedOk && angOk };
 }
 
 function toggleDock(fromRemote = false) {
@@ -75,6 +76,12 @@ function toggleDock(fromRemote = false) {
   }
   if (state.dockPhase === 'free') {
     const st = getOakhavenDockStatus();
+    if (st.ringDestroyed) {
+      AudioEngine.playTone(150, 0.12, 'sawtooth', 0.08, 100);
+      addLog(`Cannot dock — ${CONFIG.originStation} outer ring is destroyed!`, 'warn');
+      syncUI();
+      return false;
+    }
     if (st.hostile) {
       AudioEngine.playTone(150, 0.12, 'sawtooth', 0.08, 100);
       addLog(`Docking refused — ${CONFIG.originStation} is HOSTILE!`, 'warn');
@@ -1016,6 +1023,10 @@ function makeInitialState(keepStats = false) {
     oakhavenWarnTimer: 0,    // seconds before warning decays back to 0 if crew stops shooting
     oakhavenTurretHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
     oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
+    oakhavenRingHp: Number(CONFIG.oakhavenOuterRingMaxHp) || 60,
+    oakhavenRingMaxHp: Number(CONFIG.oakhavenOuterRingMaxHp) || 60,
+    oakhavenRingDestroyed: false,
+    oakhavenRingDamageFlash: 0,
     oakhavenTurretAngle: 0,
     oakhavenTurretFireCd: 1.2,
     oakhavenTurretRecoil: 0,
