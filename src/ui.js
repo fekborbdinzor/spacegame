@@ -538,6 +538,23 @@ function showGameOverModal() {
 
 
 /* ---------- UI SYNC ---------- */
+function syncKioskUI() {
+  const panel = document.getElementById('kioskPanel');
+  const scrapEl = document.getElementById('kioskScrapVal');
+  if (!panel || !state) return;
+  const open = !!(state.kioskOpen && state.mode === 'playing' && !state.stationed && !state.oakhavenHostile);
+  panel.style.display = open ? '' : 'none';
+  if (!open) return;
+  const sc = Math.max(0, Math.floor(Number(state.scrap) || 0));
+  if (scrapEl) scrapEl.textContent = `${sc} Scrap`;
+  const bh = document.getElementById('kioskBuyHull');
+  const bp = document.getElementById('kioskBuyParts');
+  const bm = document.getElementById('kioskBuyMed');
+  if (bh) bh.disabled = sc < 4 || state.hull >= 99.9;
+  if (bp) bp.disabled = sc < 3;
+  if (bm) bm.disabled = sc < 2;
+}
+
 function syncCargoCrateUI() {
   const panel = document.getElementById('cargoCratePanel');
   const rowsEl = document.getElementById('cargoRows');
@@ -659,6 +676,7 @@ window.addEventListener('resize', syncStationBarOffset);
 function syncUI() {
   syncStationBarOffset();
   syncCargoCrateUI();
+  syncKioskUI();
   const beltProxUI = getKestrelBeltProximity(Number(state.shipX) || 0, Number(state.shipY) || 0);
 
   const pal = getStatusPalette();

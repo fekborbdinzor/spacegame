@@ -27,6 +27,12 @@ const CONFIG = {
   oakhavenShieldRegen: 3.4,               // Continuous shield regen (HP/s); shrugs off 1-2 pip fire
   oakhavenShieldDownSec: 8.0,             // Reboot cooldown (s) after max-power fire shatters shield
   oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
+  oakhavenTurretMaxHp: 18,                // Destroyable hub dome defense turret HP
+  oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
+  oakhavenTurretBoltDmg: 7,               // Damage per defense bolt (absorbed by ship shields first)
+  oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)
+  scrapDropChance: 0.72,                  // Probability a shattered asteroid drops floating Salvage Scrap
+  scrapPickupRadiusWorld: 1.05,           // Ship magnet-scoop radius for Scrap (EVA uses 0.6)
   waypointArrivalRadiusWorld: 2.0,        // Soft arrival chime/label radius around custom waypoint
   mapStationSnapPx: 20,                   // Forgiving snap radius when clicking stations on Voyage Map
   asteroidFieldHalfHeightWorld: 16.0,     // 2D vertical asteroid corridor spread (±shipW units)
@@ -55,7 +61,7 @@ const CONFIG = {
   weaponPulseSpeedWorld: 14.5,            // Energy pulse speed in shipW/sec units
   weaponPulseLifetime: 1.75,              // Seconds before pulse dissipates
   weaponTurretTurnDegPerSec: 135,         // Turret rotation speed when holding A/D or ArrowLeft/Right
-  weaponsZoom: 0.16,                      // Exterior camera zoom when stationed at Weapons turret
+  weaponsZoom: 0.28,                      // Exterior camera zoom when stationed at Weapons turret (crisp & readable!)
   sensorProximityRadiusRatio: 2.3,        // 1-pip Proximity radius around ship (in shipW units)
   sensorPredictiveRangeRatio: 3.8,        // 2-pip Predictive forward scan range (in shipW units)
 
@@ -164,7 +170,7 @@ const CONFIG = {
   zoomMax: 2.0,                           // Maximum zoom in
   zoomStep: 0.15,                         // Zoom step per button click / hotkey
   onDeckZoom: 2.0,                        // Standard On Deck zoomed-in nose-right view (200%)
-  helmZoom: 0.1,                          // Stationed Helm max zoomed-out nose-up view (10%)
+  helmZoom: 0.24,                         // Stationed Helm exterior view (clear ship & asteroid readability!)
   cameraSlerpRate: 10.0,                  // Smooth camera rotation slerp speed (rad factor/s)
   crewWalkSpeed: 0.22,                    // Constant crew walk speed (uniform shipW-units/s; no distance scaling)
   shipAspectRatio: 355 / 780,             // Locked uniform shipH/shipW aspect ratio across desktop & mobile

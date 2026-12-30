@@ -374,6 +374,28 @@ function toggleCargoCrate(forceState) {
   return true;
 }
 
+function isNearOakhavenKiosk(nx, ny) {
+  if (!state || !isDockedAtOakhaven()) return false;
+  const kx = SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW;
+  const ky = SHIP_GRID.originY + 19.5 * SHIP_GRID.tileH;
+  return Math.hypot((nx - kx) / SHIP_GRID.tileW, (ny - ky) / SHIP_GRID.tileH) <= 1.65;
+}
+
+function toggleKiosk(forceState) {
+  if (!state || state.mode !== 'playing') return false;
+  if (state.oakhavenHostile && forceState !== false) {
+    AudioEngine.playTone(150, 0.10, 'sawtooth', 0.07, 100);
+    addLog(`${CONFIG.originStation} kiosk locked — station is HOSTILE!`, 'warn');
+    syncUI();
+    return false;
+  }
+  const next = typeof forceState === 'boolean' ? forceState : !state.kioskOpen;
+  state.kioskOpen = next;
+  AudioEngine.playClick();
+  syncUI();
+  return true;
+}
+
 function getCrewRace(raceId) {
   const id = raceId || (state && state.crew && state.crew.race) || (gameSettings && gameSettings.race) || 'human';
   return RACES[id] || RACES.human;
@@ -846,6 +868,14 @@ function makeInitialState(keepStats = false) {
     oakhavenShieldFlash: 0,
     oakhavenShieldHitAngle: 0,
     oakhavenHostile: false,
+    oakhavenTurretHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
+    oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 18,
+    oakhavenTurretAngle: 0,
+    oakhavenTurretFireCd: 1.2,
+    stationBolts: [],        // world-space hostile Oakhaven defense bolts
+    scrap: 0,                // shared salvage Scrap collected from asteroids
+    scrapDrops: [],          // world-space floating Scrap chunks [{ wx, wy, vx, vy, amt, life }]
+    kioskOpen: false,
     airlockAtmo: 1.0,        // 1.0 = pressurized (ATMO), 0.0 = vacuum (VAC)
     airlockTargetAtmo: 1,    // 1 = pressurize, 0 = vent/depressurize
     cargoCrate: { injector: 3, parts: 0 }, // shared ship storage crate
@@ -1017,6 +1047,10 @@ function setStationed(nextStationed) {
   if (!state) return;
   if (nextStationed) {
     if (state.mode !== 'playing' || state.crew.state === 'walk') return;
+    if (isNearOakhavenKiosk(state.crew.x, state.crew.y)) {
+      toggleKiosk();
+      return;
+    }
     const prop = getPropById(state.nearbyPropId) || getNearbyInteractable(state.crew.x, state.crew.y);
     if (!prop) return; // strictly require standing near an interactable console/object
     if (prop.id === 'airlock_ctrl' || prop.id === 'airlock_ctrl_ext') {
@@ -1583,6 +1617,8 @@ export {
   toggleDock,
   toggleAirlockAtmo,
   toggleCargoCrate,
+  isNearOakhavenKiosk,
+  toggleKiosk,
   applySystemBlasterDamage,
   isAirlockDoorLockedByAtmo,
   isCrewInOakhaven,

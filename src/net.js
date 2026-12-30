@@ -772,6 +772,11 @@ function buildShipSnapshot() {
     osf: Math.round((Number(state.oakhavenShieldFlash) || 0) * 100) / 100,
     osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     ohs: state.oakhavenHostile ? 1 : 0,
+    oth: Math.round((Number(state.oakhavenTurretHp) ?? 18) * 10) / 10,
+    ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
+    scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
+    scd: Array.isArray(state.scrapDrops) ? state.scrapDrops.slice(0, 24).map((s) => [Math.round(s.wx * 100) / 100, Math.round(s.wy * 100) / 100, s.amt || 1]) : [],
+    stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
     aa: Math.round((Number(state.airlockAtmo) ?? 1) * 100) / 100,
     at: Number.isFinite(Number(state.airlockTargetAtmo)) ? Number(state.airlockTargetAtmo) : 1,
     cc: state.cargoCrate ? { i: Math.max(0, Math.floor(state.cargoCrate.injector || 0)), p: Math.max(0, Math.floor(state.cargoCrate.parts || 0)) } : { i: 0, p: 0 },
@@ -858,6 +863,15 @@ function applyShipSnapshot(d) {
   if (Number.isFinite(d.osf)) state.oakhavenShieldFlash = d.osf;
   if (Number.isFinite(d.osa)) state.oakhavenShieldHitAngle = d.osa;
   if (d.ohs !== undefined) state.oakhavenHostile = !!d.ohs;
+  if (Number.isFinite(d.oth)) state.oakhavenTurretHp = d.oth;
+  if (Number.isFinite(d.ota)) state.oakhavenTurretAngle = d.ota;
+  if (Number.isFinite(d.scr)) state.scrap = d.scr;
+  if (Array.isArray(d.scd)) {
+    state.scrapDrops = d.scd.map((a) => ({ wx: a[0], wy: a[1], vx: 0, vy: 0, amt: a[2] || 1, life: 45 }));
+  }
+  if (Array.isArray(d.stb)) {
+    state.stationBolts = d.stb.map((a) => ({ wx: a[0], wy: a[1], vx: 0, vy: 0, ang: a[2] || 0, life: 3 }));
+  }
   if (Number.isFinite(d.aa)) state.airlockAtmo = d.aa;
   if (Number.isFinite(d.at)) state.airlockTargetAtmo = d.at;
   if (d.cc && typeof d.cc === 'object') {

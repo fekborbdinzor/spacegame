@@ -3,9 +3,9 @@ import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_STAR
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
 import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
-import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
+import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, toggleCargoCrate, toggleKiosk, applySystemBlasterDamage, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse, sensorsCanLead, lockAsteroidAtClientPoint } from './weapons.js';
-import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments } from './physics.js';
+import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst, spawnAsteroidFragments, spawnScrapDrop } from './physics.js';
 import { resizeCanvas, render } from './render.js';
 import { toggleLogExpanded, addLog, startNewGame, continueNextSector, togglePause, showGameOverModal, syncSettingsUI, syncCoopUI, adjustPower, setPowerExact, sendCrewTo, startRepair, repairMostUrgent, updateShieldLiveUI, syncUI } from './ui.js';
 import { toggleInventoryOpen, selectHotbarSlot, quickSwapHolster, addItemToInventory, removeItemFromInventory, countItemInInventory, isInjectorActiveOnDeck, useEquippedInjector } from './inventory.js';
@@ -377,6 +377,7 @@ registerNetCallbacks({
                   if (sz === 2) spawnAsteroidFragments(rock, [1, 1], fnx, fny);
                   else if (sz === 3) spawnAsteroidFragments(rock, [2, 1], fnx, fny);
                   else if (sz >= 4) spawnAsteroidFragments(rock, [2, 2], fnx, fny);
+                  spawnScrapDrop(rock.wx, rock.wy, sz);
                 }
                 break;
               }
@@ -397,6 +398,27 @@ registerNetCallbacks({
           syncUI();
         } else if (payload.dir === 'store') {
           state.cargoCrate[id] = (state.cargoCrate[id] || 0) + 1;
+          syncUI();
+        }
+        break;
+      }
+      case 'kiosk_buy': {
+        if (state.oakhavenHostile) break;
+        const item = payload.item;
+        const curScrap = Math.max(0, Number(state.scrap) || 0);
+        if (item === 'hull' && curScrap >= 4) {
+          state.scrap = curScrap - 4;
+          state.hull = Math.min(100, (Number(state.hull) || 0) + 25);
+          addLog(`${senderName} bought Hull Repair (+25%) at Oakhaven Kiosk.`, 'ok');
+          syncUI();
+        } else if (item === 'parts' && curScrap >= 3) {
+          state.scrap = curScrap - 3;
+          state.components = (Number(state.components) || 0) + 2;
+          addLog(`${senderName} bought Repair Parts (×2) at Oakhaven Kiosk.`, 'ok');
+          syncUI();
+        } else if (item === 'med' && curScrap >= 2) {
+          state.scrap = curScrap - 2;
+          addLog(`${senderName} bought a Med Injector at Oakhaven Kiosk.`, 'ok');
           syncUI();
         }
         break;
@@ -572,6 +594,37 @@ if (cargoRowsEl) {
     }
   });
 }
+
+const kioskCloseBtn = document.getElementById('kioskCloseBtn');
+if (kioskCloseBtn) kioskCloseBtn.addEventListener('click', () => toggleKiosk(false));
+const buyKiosk = (item, cost) => {
+  if (!state || state.oakhavenHostile) return;
+  if ((Number(state.scrap) || 0) < cost) return;
+  if (item === 'med') addItemToInventory('injector', 1);
+  if (isGuest()) {
+    sendShipCmd('kiosk_buy', { item });
+    AudioEngine.playChime([440, 554.37], 0.08, 0.06);
+  } else {
+    state.scrap -= cost;
+    if (item === 'hull') {
+      state.hull = Math.min(100, (Number(state.hull) || 0) + 25);
+      addLog('Bought Hull Repair (+25% HULL).', 'ok');
+    } else if (item === 'parts') {
+      state.components = (Number(state.components) || 0) + 2;
+      addLog('Bought Repair Parts (×2).', 'ok');
+    } else if (item === 'med') {
+      addLog('Bought Med Injector (×1).', 'ok');
+    }
+    AudioEngine.playChime([440, 554.37], 0.08, 0.06);
+    syncUI();
+  }
+};
+const kbHull = document.getElementById('kioskBuyHull');
+const kbParts = document.getElementById('kioskBuyParts');
+const kbMed = document.getElementById('kioskBuyMed');
+if (kbHull) kbHull.addEventListener('click', () => buyKiosk('hull', 4));
+if (kbParts) kbParts.addEventListener('click', () => buyKiosk('parts', 3));
+if (kbMed) kbMed.addEventListener('click', () => buyKiosk('med', 2));
 
 const shipNameInput = document.getElementById('shipNameInput');
 if (shipNameInput) {

@@ -3,7 +3,7 @@ import { CONFIG, SHIP_GRID, OAKHAVEN_WORLD_CENTER, OAKHAVEN_RING_OUTER_TILES, TU
 import { AudioEngine } from './audio.js';
 import { state, asteroidField, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, weaponKeys } from './state.js';
 import { clientToWorldCoords, sensorsOnline, normalizeAngleRad, isWeaponsStationed, screenToWorld } from './ship.js';
-import { spawnParticles, spawnAsteroidFragments } from './physics.js';
+import { spawnParticles, spawnAsteroidFragments, spawnScrapDrop } from './physics.js';
 import { addLog } from './ui.js';
 import { isGuest, sendShipCmd } from './net.js';
 
@@ -489,7 +489,26 @@ function updateWeaponsAndPulses(dt) {
       pulses.splice(i, 1);
       continue;
     } else if (oakShDown && movingInward) {
+      const oakTurretR = 3.95 * SHIP_GRID.tileW;
       const oakHullR = OAKHAVEN_RING_OUTER_TILES * SHIP_GRID.tileW;
+      // Snipe the hub dome defense turret directly once the station shield is down!
+      if (prevOakDist > oakTurretR * 0.92 && curOakDist <= oakTurretR && (Number(state.oakhavenTurretHp) || 0) > 0) {
+        hit = true;
+        const tDmg = (Number(p.pwr) || 1) >= 3 ? (Number(CONFIG.oakhavenMaxPowerCannonDmg) || 2) : 1;
+        state.oakhavenTurretHp = Math.max(0, (Number(state.oakhavenTurretHp) || 0) - tDmg);
+        const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;
+        const syPos = (lastShipGeom.sy + lastShipGeom.shipH * 0.52) + (p.wy - state.shipY) * shipWRef;
+        if (state.oakhavenTurretHp <= 0) {
+          spawnParticles(sxPos, syPos, 24, '#ff8b73');
+          AudioEngine.playAsteroidCrack();
+          addLog(`${CONFIG.originStation} defense turret DISABLED!`, 'ok');
+        } else {
+          spawnParticles(sxPos, syPos, 8, '#ffb37a');
+          AudioEngine.playTone(190, 0.08, 'sawtooth', 0.06, 110);
+        }
+        pulses.splice(i, 1);
+        continue;
+      }
       if (prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
         hit = true;
         if (!state.oakhavenHostile) {
@@ -545,6 +564,7 @@ function updateWeaponsAndPulses(dt) {
             asteroidField.splice(j, 1);
             spawnAsteroidFragments(rock, [2, 2], nx, ny);
           }
+          spawnScrapDrop(rock.wx, rock.wy, sz);
         }
         break;
       }

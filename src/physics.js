@@ -3,7 +3,7 @@ import { CONFIG, CRUISE_LINES, RELIEF_LINES, SHIP_GRID, OAKHAVEN_WORLD_CENTER, O
 import { AudioEngine } from './audio.js';
 import { viewportWrap } from './dom.js';
 import { state, stars, setStars, particles, asteroids, setAsteroids, asteroidField, setAsteroidField, shockwaves, fireballs, debris, roomRects, shipWalkAspect, wasManualWalking, setWasManualWalking, lastShipGeom, keysHeld, walkKeys, gameSettings } from './state.js';
-import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
+import { isWalkableCrewNorm, isDockedAtOakhaven, isShipMotionLocked, isNearOakhavenKiosk, getActiveDockPort, isCrewInOakhaven, applySystemBlasterDamage, getCrewRace, getCrewMaxHp, isBoltPassableNorm, checkBoltStepObstacle, findClosedDoorAtNorm, getNearbyDamagedDoor, isWrenchActiveOnDeck, isBlasterActiveOnDeck, findRoomContainingNorm, findPropAtNorm, getPropById, getPropNormRect, getNearbyInteractable, updateShipDoors, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, getEngineThrottleDecayMult, isCrewInNav, isBrakeActive, normalizeAngleRad, getDistAndBearingToDest, setHelmSteer, setThrottle, enforcePowerBudget, activeFaultCount, hasVisibleIncomingAsteroid, getMaxShieldHp, getShieldRegenRate, getShieldDecayInfo, getRawAsteroidDamage, getImpactAngle, getShieldDrainMultAtAngle, shortestAngleDiff, formatBiasDeg, clearAlertState, clampPan, getCameraTargetRotation, screenToWorld, clearHelmKeysOnly } from './ship.js';
 import { updateWeaponsAndPulses } from './weapons.js';
 import { addLog, showModal, flashNoComponents, showGameOverModal, updateShieldLiveUI, syncUI } from './ui.js';
 import { broadcastBlasterBolt, getRemoteCrewList, isGuest, sendShipCmd, sendCrewDamage } from './net.js';
@@ -1284,6 +1284,100 @@ function update(dt) {
       state.oakhavenShieldHp = Math.min(oakShMax, (Number(state.oakhavenShieldHp) ?? oakShMax) + (Number(CONFIG.oakhavenShieldRegen) || 3.4) * dt);
     }
 
+    // Hostile Oakhaven Dome Defense Turret & world-space defense bolts (host-authoritative)
+    if (!isGuest()) {
+      const tHp = Number(state.oakhavenTurretHp) || 0;
+      if (state.oakhavenHostile && tHp > 0 && !isDockedAtOakhaven()) {
+        const dxS = (Number(state.shipX) || 0) - OAKHAVEN_WORLD_CENTER.x;
+        const dyS = (Number(state.shipY) || 0) - OAKHAVEN_WORLD_CENTER.y;
+        const distS = Math.hypot(dxS, dyS);
+        const aimAng = Math.atan2(dyS, dxS);
+        state.oakhavenTurretAngle = aimAng;
+        if (distS <= 16.0) {
+          state.oakhavenTurretFireCd = (Number(state.oakhavenTurretFireCd) || 0) - dt;
+          if (state.oakhavenTurretFireCd <= 0) {
+            state.oakhavenTurretFireCd = Number(CONFIG.oakhavenTurretFireInterval) || 1.65;
+            const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
+            const startR = 1.6 * SHIP_GRID.tileW;
+            if (!Array.isArray(state.stationBolts)) state.stationBolts = [];
+            state.stationBolts.push({
+              wx: OAKHAVEN_WORLD_CENTER.x + Math.cos(aimAng) * startR,
+              wy: OAKHAVEN_WORLD_CENTER.y + Math.sin(aimAng) * startR,
+              vx: Math.cos(aimAng) * bSpd,
+              vy: Math.sin(aimAng) * bSpd,
+              ang: aimAng,
+              life: 3.0
+            });
+            AudioEngine.playTone(240, 0.09, 'sawtooth', 0.045, 130);
+          }
+        }
+      }
+      if (Array.isArray(state.stationBolts) && state.stationBolts.length > 0) {
+        const sxN = Number(state.shipX) || 0;
+        const syN = Number(state.shipY) || 0;
+        for (let i = state.stationBolts.length - 1; i >= 0; i--) {
+          const b = state.stationBolts[i];
+          b.wx += b.vx * dt;
+          b.wy += b.vy * dt;
+          b.life -= dt;
+          if (b.life <= 0) { state.stationBolts.splice(i, 1); continue; }
+          const dShip = Math.hypot(b.wx - sxN, b.wy - syN);
+          const shEff = getEffectiveShieldPower();
+          const hitR = shEff > 0 && state.shieldHp > 0 ? 0.56 : 0.42;
+          if (dShip <= hitR) {
+            const rawD = Number(CONFIG.oakhavenTurretBoltDmg) || 7;
+            if (shEff > 0 && state.shieldHp > 0) {
+              const abs = Math.min(state.shieldHp, rawD);
+              state.shieldHp = Math.max(0, state.shieldHp - abs);
+              const bleed = rawD - abs;
+              if (bleed > 0) state.hull = Math.max(0, state.hull - bleed);
+              state.shieldFlash = 0.85;
+              AudioEngine.playTone(260, 0.08, 'sine', 0.06, 150);
+            } else {
+              state.hull = Math.max(0, state.hull - rawD);
+              state.shake = Math.max(state.shake || 0, 6);
+              AudioEngine.playAsteroidCrack();
+            }
+            checkHullMilestones();
+            checkGameOver();
+            state.stationBolts.splice(i, 1);
+          }
+        }
+      }
+      // Floating Salvage Scrap drift & magnet-scoop pickup (ship OR EVA crewmate!)
+      if (Array.isArray(state.scrapDrops) && state.scrapDrops.length > 0) {
+        const shipPickR = Number(CONFIG.scrapPickupRadiusWorld) || 1.05;
+        const sxP = Number(state.shipX) || 0;
+        const syP = Number(state.shipY) || 0;
+        let evaWx = null;
+        let evaWy = null;
+        if (state.crew && state.crew.eva) {
+          const hA = Number(state.heading) || 0;
+          const lx = state.crew.x - 0.50;
+          const ly = (state.crew.y - 0.52) * (shipWalkAspect || (355 / 780));
+          evaWx = sxP + lx * Math.cos(hA) - ly * Math.sin(hA);
+          evaWy = syP + lx * Math.sin(hA) + ly * Math.cos(hA);
+        }
+        for (let i = state.scrapDrops.length - 1; i >= 0; i--) {
+          const sc = state.scrapDrops[i];
+          sc.wx += (sc.vx || 0) * dt;
+          sc.wy += (sc.vy || 0) * dt;
+          sc.vx = (sc.vx || 0) * Math.max(0, 1 - dt * 1.4);
+          sc.vy = (sc.vy || 0) * Math.max(0, 1 - dt * 1.4);
+          sc.life -= dt;
+          if (sc.life <= 0) { state.scrapDrops.splice(i, 1); continue; }
+          const dShip = Math.hypot(sc.wx - sxP, sc.wy - syP);
+          const dEva = evaWx !== null ? Math.hypot(sc.wx - evaWx, sc.wy - evaWy) : Infinity;
+          if (dShip <= shipPickR || dEva <= 0.65) {
+            state.scrap = (Number(state.scrap) || 0) + (sc.amt || 1);
+            AudioEngine.playChime([523.25, 659.25], 0.06, 0.05);
+            state.scrapDrops.splice(i, 1);
+            syncUI();
+          }
+        }
+      }
+    }
+
     const collarRate = 1 / Math.max(0.2, Number(CONFIG.collarAnimSec) || 0.9);
     const activePort = getActiveDockPort();
     if (state.dockPhase === 'docked') {
@@ -1754,6 +1848,7 @@ function update(dt) {
                       if (sz === 2) spawnAsteroidFragments(rock, [1, 1], fnx, fny);
                       else if (sz === 3) spawnAsteroidFragments(rock, [2, 1], fnx, fny);
                       else if (sz >= 4) spawnAsteroidFragments(rock, [2, 2], fnx, fny);
+                      spawnScrapDrop(rock.wx, rock.wy, sz);
                     }
                   }
                 }
@@ -1956,9 +2051,13 @@ function update(dt) {
         c.hp = Math.min(maxHpM, (Number(c.hp) ?? 0) + (Number(CONFIG.medbayHealPerSec) || 12) * dt);
       }
     }
-    // Auto-close Storage Crate UI if player walks away from it
+    // Auto-close Storage Crate / Kiosk UI if player walks away
     if (state.cargoOpen && state.nearbyPropId !== 'cargo_crate') {
       state.cargoOpen = false;
+      syncUI();
+    }
+    if (state.kioskOpen && !isNearOakhavenKiosk(c.x, c.y)) {
+      state.kioskOpen = false;
       syncUI();
     }
   }
@@ -2302,10 +2401,28 @@ function fireBlasterBolt() {
   return true;
 }
 
+function spawnScrapDrop(wx, wy, rockSize = 1) {
+  if (!state || isGuest()) return;
+  if (Math.random() > (Number(CONFIG.scrapDropChance) || 0.72)) return;
+  if (!Array.isArray(state.scrapDrops)) state.scrapDrops = [];
+  if (state.scrapDrops.length >= 48) state.scrapDrops.shift();
+  const amt = rockSize >= 4 ? 3 : rockSize === 3 ? 2 : 1;
+  const ang = Math.random() * Math.PI * 2;
+  const spd = 0.08 + Math.random() * 0.14;
+  state.scrapDrops.push({
+    wx, wy,
+    vx: Math.cos(ang) * spd,
+    vy: Math.sin(ang) * spd,
+    amt,
+    life: 60
+  });
+}
+
 export {
   fireBlasterBolt,
   performCrewMelee,
   applyAsteroidSync,
+  spawnScrapDrop,
   spawnParticles,
   initStars,
   computeAsteroidWorldPath,

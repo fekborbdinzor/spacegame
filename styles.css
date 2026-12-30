@@ -3078,6 +3078,18 @@ body.map-open .log-overlay {
   align-items: center;
   justify-content: center;
   gap: 8px;
+  white-space: nowrap;
+  flex-wrap: nowrap;
+  margin-top: 2px;
+}
+#navHeadingPill {
+  flex: 0 0 auto;
+  min-width: 66px;
+  text-align: center;
+}
+.helm-wheel-foot .helm-center-btn {
+  flex: 0 0 auto;
+  white-space: nowrap;
 }
 .helm-info-col {
   justify-content: center;

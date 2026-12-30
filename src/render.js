@@ -295,16 +295,37 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.lineWidth = 3.2;
     ctx.beginPath(); ctx.arc(0, 0, domeR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Glowing inner command skylight & beacon (shifts coral-red when hostile!)
+    // Glowing inner command skylight & Oakhaven Defense Turret (with its own HP bar!)
     const oakHostile = !!(state && state.oakhavenHostile);
+    const tMaxHp = Math.max(1, Number(state && state.oakhavenTurretMaxHp) || Number(CONFIG.oakhavenTurretMaxHp) || 18);
+    const tHp = Math.max(0, Number(state && state.oakhavenTurretHp) ?? tMaxHp);
+    const tDead = tHp <= 0;
     ctx.fillStyle = oakHostile ? 'rgba(238, 111, 87, 0.24)' : 'rgba(255, 224, 160, 0.22)';
     ctx.strokeStyle = oakHostile ? pal.bad : (docked ? pal.good : pal.warn);
     ctx.lineWidth = 2.0;
     ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = oakHostile ? pal.bad : (docked ? pal.good : pal.warn);
-    ctx.globalAlpha = pulse;
-    ctx.beginPath(); ctx.arc(0, 0, Math.max(5, tileW * 0.28), 0, Math.PI * 2); ctx.fill();
-    ctx.globalAlpha = 1;
+
+    // Rotating hub dome defense cannon
+    ctx.save();
+    ctx.rotate(Number(state && state.oakhavenTurretAngle) || 0);
+    ctx.fillStyle = tDead ? '#241a1a' : '#3a465c';
+    ctx.strokeStyle = tDead ? '#664040' : (oakHostile ? pal.bad : '#c29255');
+    ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(10, tileW * 0.55), 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = tDead ? '#2d2222' : '#1b2230';
+    ctx.fillRect(0, -tileW * 0.16, tileW * 1.35, tileW * 0.13);
+    ctx.fillRect(0,  tileW * 0.03, tileW * 1.35, tileW * 0.13);
+    ctx.restore();
+
+    // Turret HP bar (shown when hostile or damaged)
+    if (oakHostile || tHp < tMaxHp) {
+      const bw = tileW * 2.8;
+      const by = -domeR - 18;
+      ctx.fillStyle = 'rgba(10, 14, 22, 0.88)';
+      ctx.fillRect(-bw * 0.5, by, bw, 8);
+      ctx.fillStyle = tDead ? '#5a3838' : pal.bad;
+      ctx.fillRect(-bw * 0.5, by, bw * Math.max(0, Math.min(1, tHp / tMaxHp)), 8);
+    }
 
     // Stenciled "OHS" hull decal on the armored hub dome (matching SS Marigold's "SM" decal)
     ctx.save();
@@ -396,6 +417,28 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.textAlign = 'center';
       ctx.textBaseline = 'middle';
       ctx.fillText('OHS', 0, 0);
+      ctx.restore();
+
+      // Friendly Trade Kiosk terminal dead center in the 5x5 CORE HUB!
+      const kx = hubRct.x + hubRct.w * 0.5;
+      const ky = hubRct.y + hubRct.h * 0.5;
+      const khost = !!(state && state.oakhavenHostile);
+      ctx.save();
+      ctx.fillStyle = khost ? '#2e1d20' : '#1b2b38';
+      ctx.strokeStyle = khost ? pal.bad : '#f2b45a';
+      ctx.lineWidth = 1.8;
+      roundedRect(kx - 16, ky - 16, 32, 32, 6);
+      ctx.fill(); ctx.stroke();
+      ctx.fillStyle = khost ? pal.bad : '#58c0ae';
+      ctx.fillRect(kx - 9, ky - 8, 18, 9);
+      ctx.fillStyle = khost ? '#ff9aa3' : '#ffe2a3';
+      ctx.font = '700 8px ui-sans-serif, system-ui, sans-serif';
+      drawUprightText(khost ? 'LOCKED' : 'KIOSK', kx, ky + 9, textCounterRot, { color: khost ? '#ff9aa3' : '#ffe2a3' });
+      const nearK = state.crew && isDockedAtOakhaven() && Math.hypot((state.crew.x - (SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW)) / SHIP_GRID.tileW, (state.crew.y - (SHIP_GRID.originY + 19.5 * SHIP_GRID.tileH)) / SHIP_GRID.tileH) <= 1.65;
+      if (nearK) {
+        ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
+        drawUprightText(khost ? 'HOSTILE' : '[E] Kiosk', kx, ky - 26, textCounterRot, { color: khost ? pal.bad : '#f2b45a' });
+      }
       ctx.restore();
     }
   }
@@ -2358,26 +2401,43 @@ function render() {
       ctx.restore();
     }
 
-    // Organic seeded rocky body
+    // Organic seeded rocky body (sensor-gated readability rim + min size only when Sensors >= 1!)
     ctx.save();
     ctx.translate(ax, ay);
     ctx.rotate(r.rot);
+    const drawRadBase = sensTier >= 1 ? Math.max(r.r, 3.2 / Math.max(0.10, state.zoom)) : r.r;
     const baseR = Math.round(112 * r.shade);
     const baseG = Math.round(98 * r.shade);
     const baseB = Math.round(88 * r.shade);
     ctx.fillStyle = `rgb(${baseR}, ${baseG}, ${baseB})`;
-    ctx.strokeStyle = '#c4a68f';
-    ctx.lineWidth = Math.max(1.2, 2.0 / Math.max(0.5, Math.min(1, state.zoom * 1.4)));
+    ctx.strokeStyle = sensTier >= 1 ? '#e2cbb4' : '#7a695c';
+    ctx.lineWidth = Math.max(1.2, (sensTier >= 1 ? 2.4 : 1.5) / Math.max(0.35, Math.min(1, state.zoom * 1.4)));
     ctx.beginPath();
     for (let v = 0; v < 7; v++) {
       const ang = (v / 7) * Math.PI * 2;
-      const rad = r.r * r.shape[v];
+      const rad = drawRadBase * r.shape[v];
       if (v === 0) ctx.moveTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
       else ctx.lineTo(Math.cos(ang) * rad, Math.sin(ang) * rad);
     }
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    // Orange damage crack fissures when rock has taken hits!
+    const maxRockHp = r.size === 1 ? 1 : r.size === 2 ? 2 : r.size === 3 ? 3 : 5;
+    if (r.hp !== undefined && r.hp < maxRockHp) {
+      const dmgFrac = 1 - Math.max(0, r.hp) / maxRockHp;
+      ctx.strokeStyle = `rgba(255, 168, 92, ${(0.55 + dmgFrac * 0.45).toFixed(3)})`;
+      ctx.lineWidth = Math.max(1.2, 1.8 / Math.max(0.35, Math.min(1, state.zoom)));
+      ctx.beginPath();
+      ctx.moveTo(-drawRadBase * 0.45, -drawRadBase * 0.2);
+      ctx.lineTo(0, drawRadBase * 0.12);
+      ctx.lineTo(drawRadBase * 0.5, -drawRadBase * 0.35);
+      if (dmgFrac > 0.45) {
+        ctx.moveTo(0, drawRadBase * 0.12);
+        ctx.lineTo(drawRadBase * 0.22, drawRadBase * 0.52);
+      }
+      ctx.stroke();
+    }
     ctx.restore();
 
     // 1-pip PROXIMITY calm sky-blue/teal ring OR 2-pip PREDICTIVE urgent coral damage-threat reticle
@@ -2478,7 +2538,64 @@ function render() {
     ctx.restore();
   }
 
-  // Draw turret aim sightline + snapping target reticle & rim highlight (Weapons station, online only)
+  // Draw floating Salvage Scrap chunks & hostile Oakhaven defense bolts in world space
+  if (Array.isArray(state.scrapDrops) && state.scrapDrops.length > 0) {
+    const sPulse = 0.72 + 0.28 * Math.sin(performance.now() * 0.007);
+    ctx.save();
+    for (let i = 0; i < state.scrapDrops.length; i++) {
+      const sc = state.scrapDrops[i];
+      const sxD = fShipCx + (sc.wx - state.shipX) * shipW;
+      const syD = fShipCy + (sc.wy - state.shipY) * shipW;
+      const sr = Math.max(5, 6.5 / Math.max(0.18, Math.min(1, state.zoom)));
+      ctx.fillStyle = `rgba(242, 180, 90, ${sPulse.toFixed(3)})`;
+      ctx.strokeStyle = '#ffeec2';
+      ctx.lineWidth = 1.4;
+      ctx.beginPath();
+      ctx.arc(sxD, syD, sr, 0, Math.PI * 2);
+      ctx.fill(); ctx.stroke();
+    }
+    ctx.restore();
+  }
+  if (Array.isArray(state.stationBolts) && state.stationBolts.length > 0) {
+    ctx.save();
+    ctx.lineCap = 'round';
+    for (let i = 0; i < state.stationBolts.length; i++) {
+      const b = state.stationBolts[i];
+      const bx = fShipCx + (b.wx - state.shipX) * shipW;
+      const by = fShipCy + (b.wy - state.shipY) * shipW;
+      const len = Math.max(18, 22 / Math.max(0.22, Math.min(1, state.zoom)));
+      ctx.strokeStyle = 'rgba(255, 110, 90, 0.85)';
+      ctx.lineWidth = Math.max(3.5, 4.5 / Math.max(0.25, Math.min(1, state.zoom)));
+      ctx.beginPath();
+      ctx.moveTo(bx - Math.cos(b.ang) * len, by - Math.sin(b.ang) * len);
+      ctx.lineTo(bx, by);
+      ctx.stroke();
+    }
+    ctx.restore();
+  }
+  // Ship velocity vector arrow while flying in Helm view
+  if (state.stationed && state.stationPropId === 'nav' && !isDockedAtOakhaven() && (Number(state.velocity) || 0) > 0.04) {
+    const vAng = Math.atan2(Number(state.vy) || 0, Number(state.vx) || 0);
+    const vLen = Math.min(180, 38 + (Number(state.velocity) || 0) * 80) / Math.max(0.2, Math.min(1, state.zoom));
+    const vxE = fShipCx + Math.cos(vAng) * vLen;
+    const vyE = fShipCy + Math.sin(vAng) * vLen;
+    ctx.save();
+    ctx.strokeStyle = 'rgba(126, 232, 214, 0.65)';
+    ctx.lineWidth = Math.max(1.8, 2.2 / Math.max(0.25, Math.min(1, state.zoom)));
+    ctx.setLineDash([7, 6]);
+    ctx.beginPath();
+    ctx.moveTo(fShipCx, fShipCy);
+    ctx.lineTo(vxE, vyE);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    ctx.fillStyle = '#7ee8d6';
+    ctx.beginPath();
+    ctx.arc(vxE, vyE, Math.max(3.5, 4.5 / Math.max(0.25, Math.min(1, state.zoom))), 0, Math.PI * 2);
+    ctx.fill();
+    ctx.restore();
+  }
+
+  // Draw turret aim stub + snapping target reticle & rim highlight (Weapons station, online only)
   if (isWeaponsStationed() && !state.mapMode && getEffectiveWeaponPower() > 0) {
     const aim = computeTurretAimTarget();
     if (aim) {
@@ -2503,6 +2620,14 @@ function render() {
       const accentHex = state.weaponsOverheated ? '#ee6f57' : wPwr <= 0 ? '#9aa0ad' : wPwr >= 3 ? '#ff9d6b' : wPwr === 2 ? '#7ee8d6' : '#8ac6f5';
 
       ctx.save();
+      // Short subtle forward muzzle stub right off the turret barrels (grounding aim when Sensors < 2!)
+      const stubLen = 52 / Math.max(0.18, Math.min(1, state.zoom));
+      ctx.strokeStyle = lineCol;
+      ctx.lineWidth = Math.max(1.4, 1.8 / Math.max(0.25, Math.min(1, state.zoom)));
+      ctx.beginPath();
+      ctx.moveTo(mux, muy);
+      ctx.lineTo(mux + aim.dirX * stubLen, muy + aim.dirY * stubLen);
+      ctx.stroke();
       if (aim.hitRock) {
         const rk = aim.hitRock;
         const rx = aShipCx + (rk.wx - state.shipX) * aScale;
