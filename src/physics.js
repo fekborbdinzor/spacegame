@@ -1527,7 +1527,8 @@ function update(dt) {
   const ignoreCol = !!race.ignorePropCollisions;
   const walkAspect = shipWalkAspect || (355 / 780);
   const speedNorm = (CONFIG.crewWalkSpeed || 0.22) * (Number(race.speedMult) || 1.0) * (c.eva ? 1.15 : 1.0); // slight boost on EVA thrusters
-  const canManualWalk = state.mode === 'playing' && !state.stationed && !state.mapMode;
+  const isDown = (Number(c.respawnTimer) || 0) > 0;
+  const canManualWalk = state.mode === 'playing' && !isDown && !state.stationed && !state.mapMode;
   const mwX = canManualWalk ? ((walkKeys.d ? 1 : 0) - (walkKeys.a ? 1 : 0)) : 0;
   const mwY = canManualWalk ? ((walkKeys.s ? 1 : 0) - (walkKeys.w ? 1 : 0)) : 0;
   const hasManualInput = (mwX !== 0 || mwY !== 0);
@@ -1717,11 +1718,11 @@ function update(dt) {
         const prevY = b.ny;
         const nx = b.nx + b.vx * boltSpd * subDt;
         const ny = b.ny + (b.vy * boltSpd * subDt) / walkAspect;
-        // Bot security bolt vs local player!
-        if (b.bot && !c.down && (Number(c.respawnTimer) || 0) <= 0) {
+        // Bot security bolt vs local player! (18 dmg — real threat!)
+        if (b.bot && (Number(c.respawnTimer) || 0) <= 0) {
           const dMe = Math.hypot((nx - c.x) * sw, (ny - c.y) * sh);
           if (dMe <= 14.5) {
-            applyCrewDamage(10, 'blaster', 'Security Bot');
+            applyCrewDamage(18, 'blaster', 'Security Bot');
             hit = true;
             break;
           }
@@ -1916,7 +1917,7 @@ function update(dt) {
             ? state.systems[hitProp.station]
             : null;
           let damagedSomething = false;
-          const canDmgDoor = !!(hitDoor && (hitDoor.faction === 'station' || gameSettings.friendlyFire));
+          const canDmgDoor = !!(!b.bot && hitDoor && (hitDoor.faction === 'station' || gameSettings.friendlyFire));
           if (!b.remote && canDmgDoor) {
             damagedSomething = true;
             const dDmg = Number(CONFIG.blasterDoorDmg) || 25;
@@ -1939,7 +1940,7 @@ function update(dt) {
                 AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
               }
             }
-          } else if (!b.remote && hitSys) {
+          } else if (!b.remote && !b.bot && hitSys) {
             damagedSomething = true;
             const dmg = Number(CONFIG.blasterFriendlyFireMaintDmg) || 4.0;
             if (isGuest()) {
@@ -2003,9 +2004,38 @@ function update(dt) {
       if (target) {
         bt.facingRad = Math.atan2((target.y - bt.y) * shB, (target.x - bt.x) * swB);
         if (state.oakhavenHostile && !isGuest()) {
+          // Check clear line of sight (never shoot through/damage closed doors or walls!)
+          let hasLOS = true;
+          let lx = bt.x;
+          let ly = bt.y;
+          for (let rs = 1; rs <= 10; rs++) {
+            const f = rs / 10;
+            const tx = bt.x + (target.x - bt.x) * f;
+            const ty = bt.y + (target.y - bt.y) * f;
+            if (checkBoltStepObstacle(lx, ly, tx, ty).hit) { hasLOS = false; break; }
+            lx = tx;
+            ly = ty;
+          }
+          // Low-HP tactical retreat & gentle lateral weave (below 50% HP)
+          if (bt.hp <= (bt.maxHp || 45) * 0.5) {
+            const angAway = bt.facingRad + Math.PI;
+            const weave = Math.sin(performance.now() * 0.0028 + i * 2.1) * 0.72;
+            const mvSpd = 0.085;
+            const tryBx = bt.x + Math.cos(angAway + weave) * mvSpd * dt;
+            const tryBy = bt.y + (Math.sin(angAway + weave) * mvSpd * dt) / walkAspect;
+            if (isWalkableCrewNorm(tryBx, tryBy, true)) {
+              bt.x = tryBx;
+              bt.y = tryBy;
+              bt.walkCycle = (Number(bt.walkCycle) || 0) + dt * 11;
+            } else {
+              bt.walkCycle = 0;
+            }
+          } else {
+            bt.walkCycle = 0;
+          }
           bt.fireCd = (Number(bt.fireCd) || 0) - dt;
-          if (bt.fireCd <= 0) {
-            bt.fireCd = 1.1;
+          if (hasLOS && bt.fireCd <= 0) {
+            bt.fireCd = 0.62; // snappier, more dangerous fire rate!
             const cA = Math.cos(bt.facingRad);
             const sA = Math.sin(bt.facingRad);
             const botBolt = {
@@ -2024,6 +2054,8 @@ function update(dt) {
             AudioEngine.playBlaster();
           }
         }
+      } else {
+        bt.walkCycle = 0;
       }
     }
   }
@@ -2120,7 +2152,9 @@ function update(dt) {
   if (c.meleeCooldown > 0) c.meleeCooldown = Math.max(0, c.meleeCooldown - dt);
   if (c.acidLogCd > 0) c.acidLogCd = Math.max(0, c.acidLogCd - dt);
   if ((Number(c.respawnTimer) || 0) > 0) {
+    const prevSec = Math.ceil(c.respawnTimer);
     c.respawnTimer = Math.max(0, c.respawnTimer - dt);
+    if (Math.ceil(c.respawnTimer) !== prevSec) syncUI();
     if (c.respawnTimer <= 0) {
       c.maxHp = getCrewMaxHp(c.race);
       c.hp = c.maxHp;

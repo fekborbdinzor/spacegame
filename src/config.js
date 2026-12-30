@@ -127,7 +127,7 @@ const CONFIG = {
   crewBaseMaxHp: 100,                     // Base crew HP before race maxHpMult (Basalt=150, Chitin=85)
   blasterCrewDmg: 16,                     // Base blaster damage vs crew (x target race blasterDmgMult)
   crewMeleeDmg: 14,                       // Base melee strike / bite damage (x attacker race meleeDmgMult)
-  crewRespawnSec: 3.0,                    // Auto-respawn timer when a crewmate hits 0 HP
+  crewRespawnSec: 10.0,                   // Auto-respawn timer when a crewmate hits 0 HP
   ionCrewDmgMult: 1.5,                    // Bonus ion damage taken by ion-vulnerable races (Android)
   faultMaintBoost: 45,                    // Maintenance % restored when patching an acute fault
   asteroidMaintWear: 12,                  // Extra maintenance % lost on unblocked asteroid hit

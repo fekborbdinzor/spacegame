@@ -695,6 +695,10 @@ function syncUI() {
     const frac = downSec > 0 ? 0 : Math.max(0, Math.min(100, (hp / maxHp) * 100));
     crewHpFill.style.width = `${frac}%`;
     crewHpFill.style.backgroundColor = frac > 55 ? pal.hpGood : frac > 28 ? pal.warn : pal.bad;
+    const roEl = document.getElementById('respawnOverlay');
+    const rcEl = document.getElementById('respawnCountdown');
+    if (roEl) roEl.style.display = (downSec > 0 && state.mode === 'playing') ? '' : 'none';
+    if (rcEl && downSec > 0) rcEl.textContent = `Cloning at Clone Bay in ${Math.ceil(downSec)}s…`;
   }
 
   const jumpPct = Math.min(100, Math.max(0, Math.round(state.jump)));

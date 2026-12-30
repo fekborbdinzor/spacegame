@@ -2279,7 +2279,7 @@ function render() {
         x: bt.x,
         y: bt.y,
         facingRad: bt.facingRad,
-        walkCycle: 0,
+        walkCycle: Number(bt.walkCycle) || 0,
         stationed: false,
         stationPropId: null,
         crewState: 'idle',
@@ -3562,12 +3562,12 @@ function drawCrewmate(sx, sy, shipW, shipH) {
 }
 
 function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
+  if (actor.down) return; // dead players vanish immediately until Clone Bay finishes!
   const cx = sx + shipW * actor.x;
   const cy = sy + shipH * actor.y;
   ctx.save();
   ctx.translate(cx, cy);
-  if (actor.down) ctx.globalAlpha = 0.38;
-  else if (actor.invuln) ctx.globalAlpha = 0.62 + 0.32 * Math.sin(performance.now() * 0.018);
+  if (actor.invuln) ctx.globalAlpha = 0.62 + 0.32 * Math.sin(performance.now() * 0.018);
   ctx.scale(1.22, 1.22);
 
   const wc = Number(actor.walkCycle) || 0;

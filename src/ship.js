@@ -336,8 +336,9 @@ function isWrenchActiveOnDeck() {
 }
 
 function isBlasterActiveOnDeck() {
-  const inEva = !!(state && state.crew && state.crew.eva);
-  if (!state || state.mode !== 'playing' || state.stationed || state.mapMode || (!inEva && isExteriorView())) return false;
+  if (!state || !state.crew || (Number(state.crew.respawnTimer) || 0) > 0) return false;
+  const inEva = !!state.crew.eva;
+  if (state.mode !== 'playing' || state.stationed || state.mapMode || (!inEva && isExteriorView())) return false;
   const eq = getEquippedItem();
   return !!(eq && eq.id === 'blaster');
 }
@@ -442,7 +443,7 @@ function applyCrewDamage(rawAmount, kind = 'blaster', sourceName = '') {
     if (state.stationed) setStationed(false);
     state.blasterFireHeld = false;
     state.wrenchActive = false;
-    addLog(sourceName ? `Downed by ${sourceName}! Respawning at NAV…` : 'Downed! Respawning at NAV…', 'warn');
+    addLog(sourceName ? `Downed by ${sourceName}! Cloning at Clone Bay…` : 'Downed! Cloning at Clone Bay…', 'warn');
     AudioEngine.playAsteroidCrack();
   }
   syncUI();
