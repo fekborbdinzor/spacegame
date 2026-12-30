@@ -1013,8 +1013,8 @@ function makeInitialState(keepStats = false) {
     oakhavenHostile: false,
     oakhavenWarnLevel: 0,    // 0 = calm, 1 = annoyed / final warning, 2 = hostile
     oakhavenWarnTimer: 0,    // seconds before warning decays back to 0 if crew stops shooting
-    oakhavenTurretHp: Number(CONFIG.oakhavenTurretMaxHp) || 36,
-    oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 36,
+    oakhavenTurretHp: Number(CONFIG.oakhavenTurretMaxHp) || 72,
+    oakhavenTurretMaxHp: Number(CONFIG.oakhavenTurretMaxHp) || 72,
     turretCtrlHp: Number(CONFIG.turretCtrlMaxHp) || 12,
     turretCtrlMaxHp: Number(CONFIG.turretCtrlMaxHp) || 12,
     oakhavenRingHp: Number(CONFIG.oakhavenOuterRingMaxHp) || 600,

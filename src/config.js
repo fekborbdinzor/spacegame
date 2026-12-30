@@ -27,7 +27,7 @@ const CONFIG = {
   oakhavenShieldRegen: 3.4,               // Continuous shield regen (HP/s); shrugs off 1-2 pip fire
   oakhavenShieldDownSec: 8.0,             // Reboot cooldown (s) after max-power fire shatters shield
   oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
-  oakhavenTurretMaxHp: 36,                // Armored hub dome defense turret HP (doubled from 18!)
+  oakhavenTurretMaxHp: 72,                // Armored hub dome defense turret HP (doubled from 36!)
   turretCtrlMaxHp: 12,                    // Interior Core Hub Turret Control Core HP (much softer boarding target!)
   oakhavenOuterRingDestructible: false,   // Disabled for now (set true to test shattering the outer ring!)
   oakhavenOuterRingMaxHp: 600,            // Very tough outer ring armor HP (~300 max-power hits if enabled)

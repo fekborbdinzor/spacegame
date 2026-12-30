@@ -845,7 +845,7 @@ function buildShipSnapshot() {
     osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     ohs: state.oakhavenHostile ? 1 : 0,
     owl: Number(state.oakhavenWarnLevel) || 0,
-    oth: Math.round((Number(state.oakhavenTurretHp) ?? 36) * 10) / 10,
+    oth: Math.round((Number(state.oakhavenTurretHp) ?? 72) * 10) / 10,
     tch: Math.round((Number(state.turretCtrlHp) ?? 12) * 10) / 10,
     ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
     orh: Math.round((Number(state.oakhavenRingHp) ?? 600) * 10) / 10,
