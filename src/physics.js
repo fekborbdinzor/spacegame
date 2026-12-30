@@ -1269,22 +1269,54 @@ function update(dt) {
         syncUI();
       }
     } else if (state.dockPhase === 'docking') {
-      // Smooth Docking Autopilot: glide ship to (0,0), heading 0°, then extend collar!
-      const alignAlpha = Math.min(1, dt * 3.8);
-      state.shipX = (Number(state.shipX) || 0) * (1 - alignAlpha);
-      state.shipY = (Number(state.shipY) || 0) * (1 - alignAlpha);
+      // Thruster-driven Docking Autopilot: real angular RCS turning + real linear thruster approach & braking!
+      const dx = -(Number(state.shipX) || 0);
+      const dy = -(Number(state.shipY) || 0);
+      const dist = Math.hypot(dx, dy);
       const hDiff = shortestAngleDiff(Number(state.heading) || 0, 0);
-      state.heading = (Number(state.heading) || 0) + hDiff * Math.min(1, dt * 4.5);
-      state.vx = 0;
-      state.vy = 0;
-      state.velocity = 0;
-      state.throttle = 0;
-      state.helmSteer = 0;
-      const aligned = Math.hypot(state.shipX, state.shipY) < 0.03 && Math.abs(hDiff) < 0.02;
+
+      // Physical rotational thrusters (fires real RCS puffs automatically via turnRateDegPerSec!)
+      const maxTurnDeg = 26;
+      const desTurnDeg = Math.max(-maxTurnDeg, Math.min(maxTurnDeg, (hDiff * 180 / Math.PI) * 1.35));
+      state.turnRateDegPerSec = Math.abs(hDiff) > 0.015 ? desTurnDeg : 0;
+      state.heading = normalizeAngleRad((Number(state.heading) || 0) + (state.turnRateDegPerSec * Math.PI / 180) * dt);
+
+      // Physical linear maneuvering thrusters toward (0,0) with smooth braking deceleration curve
+      const unitsPerSec = CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise;
+      const curVx = Number(state.vx) || 0;
+      const curVy = Number(state.vy) || 0;
+      const maxApproach = 0.55;
+      const desSpeed = dist > 0.01 ? Math.min(maxApproach, dist * 0.72) : 0;
+      const desVx = dist > 0.001 ? (dx / dist) * desSpeed : 0;
+      const desVy = dist > 0.001 ? (dy / dist) * desSpeed : 0;
+      const dvx = desVx - curVx;
+      const dvy = desVy - curVy;
+      const dvMag = Math.hypot(dvx, dvy);
+      const maxAccel = 0.42 * dt; // deliberate, weighty thruster feel
+      if (dvMag <= maxAccel) {
+        state.vx = desVx;
+        state.vy = desVy;
+      } else {
+        state.vx = curVx + (dvx / dvMag) * maxAccel;
+        state.vy = curVy + (dvy / dvMag) * maxAccel;
+      }
+      state.velocity = Math.hypot(state.vx, state.vy);
+      // Slight visual thruster plume cue while actively maneuvering
+      state.throttle = dvMag > 0.02 ? Math.min(35, Math.round(dvMag * 90)) : 0;
+      state.shipX = (Number(state.shipX) || 0) + state.vx * unitsPerSec * dt;
+      state.shipY = (Number(state.shipY) || 0) + state.vy * unitsPerSec * dt;
+
+      // Soft physical latch only once genuinely parked & aligned
+      const aligned = dist < 0.03 && state.velocity < 0.05 && Math.abs(hDiff) < 0.028;
       if (aligned) {
         state.shipX = 0;
         state.shipY = 0;
+        state.vx = 0;
+        state.vy = 0;
+        state.velocity = 0;
         state.heading = 0;
+        state.throttle = 0;
+        state.turnRateDegPerSec = 0;
         state.collarExtend = Math.min(1, (Number(state.collarExtend) || 0) + collarRate * dt);
         if (state.collarExtend >= 0.999) {
           state.collarExtend = 1;

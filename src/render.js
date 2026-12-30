@@ -119,39 +119,39 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
 
   ctx.restore(); // end ringCx/ringCy
 
-  // 2) Tile-exact PURE SQUARE-GRID floor tiles (75 tiles: 3x3 CORE HUB, four 1x3 axial spokes, 2x3 cardinal bays, 1-wide arcs!)
-  // Retractable docking collar animates cleanly out of NORTH BAY (r=6) up to ship AIRLOCK (r=4) via state.collarExtend!
+  // Closed exterior armored cover when NOT docked OR zoomed out to exterior view (Helm/Weapons/far zoom)
+  const extBlend = getExteriorBlend();
+  const showCover = !docked || extBlend > 0.45;
   const cExt = docked ? 1 : Math.max(0, Math.min(1, Number(state && state.collarExtend) || 0));
-  for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
-    const t = OAKHAVEN_TILES[i];
-    if (t.zone === 'st_collar') continue; // drawn below as smooth animated collar
-    const tx = ox + t.c * tileW;
-    const ty = oy + t.r * tileH;
-    const isHub = t.zone === 'st_hub';
-    const isSpoke = t.zone.startsWith('st_spoke_');
-    ctx.fillStyle = isHub ? '#1d2634' : isSpoke ? '#202a39' : '#18202c';
-    ctx.fillRect(tx, ty, tileW + 0.5, tileH + 0.5);
-    ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
-    ctx.lineWidth = 1;
-    ctx.strokeRect(tx, ty, tileW, tileH);
-  }
 
-  // Animated retractable 1x2 docking collar (slides cleanly out of NORTH BAY up to ship AIRLOCK)
+  // 2) Animated retractable 1x2 docking collar (slides cleanly out of NORTH BAY up to ship AIRLOCK)
   if (cExt > 0.02) {
     const fullH = 2 * tileH;
     const curH = fullH * cExt;
     const colX = ox + 8 * tileW;
     const colBaseY = oy + 6 * tileH;
     const colTopY = colBaseY - curH;
-    ctx.fillStyle = '#202a39';
+    ctx.fillStyle = showCover ? '#2a3344' : '#202a39';
     ctx.fillRect(colX, colTopY, tileW, curH + 0.5);
-    ctx.strokeStyle = 'rgba(218, 170, 96, 0.18)';
-    ctx.lineWidth = 1;
-    if (curH > tileH) {
-      ctx.beginPath();
-      ctx.moveTo(colX, colBaseY - tileH);
-      ctx.lineTo(colX + tileW, colBaseY - tileH);
-      ctx.stroke();
+    if (!showCover) {
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.18)';
+      ctx.lineWidth = 1;
+      if (curH > tileH) {
+        ctx.beginPath();
+        ctx.moveTo(colX, colBaseY - tileH);
+        ctx.lineTo(colX + tileW, colBaseY - tileH);
+        ctx.stroke();
+      }
+    } else {
+      // Closed exterior collar rib lines
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.35)';
+      ctx.lineWidth = 1.6;
+      for (let ry = colBaseY - tileH * 0.45; ry > colTopY + 6; ry -= tileH * 0.45) {
+        ctx.beginPath();
+        ctx.moveTo(colX + 3, ry);
+        ctx.lineTo(colX + tileW - 3, ry);
+        ctx.stroke();
+      }
     }
     ctx.strokeStyle = '#c29255';
     ctx.lineWidth = 2.4;
@@ -160,7 +160,7 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.lineTo(colX, colTopY);
     ctx.moveTo(colX + tileW, colBaseY);
     ctx.lineTo(colX + tileW, colTopY);
-    if (cExt < 0.98) {
+    if (showCover || cExt < 0.98) {
       ctx.moveTo(colX, colTopY);
       ctx.lineTo(colX + tileW, colTopY);
     }
@@ -173,53 +173,160 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.globalAlpha = 1;
   }
 
-  // 3) Crisp warm brass perimeter bulkhead wall on every exposed tile edge (zero diagonal seams, zero curved walls!)
-  ctx.strokeStyle = '#c29255';
-  ctx.lineWidth = 2.4;
-  ctx.lineCap = 'square';
-  ctx.beginPath();
-  for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
-    const t = OAKHAVEN_TILES[i];
-    if (t.zone === 'st_collar') continue;
-    const tx = ox + t.c * tileW;
-    const ty = oy + t.r * tileH;
-    const has = (dc, dr) => {
-      const nc = t.c + dc;
-      const nr = t.r + dr;
-      if (nc === 8 && (nr === 4 || nr === 5)) return cExt >= 0.98;
-      return OAKHAVEN_TILE_SET.has(`${nc},${nr}`);
-    };
-    if (!has(0, -1)) { ctx.moveTo(tx, ty); ctx.lineTo(tx + tileW, ty); }
-    if (!has(0,  1)) { ctx.moveTo(tx, ty + tileH); ctx.lineTo(tx + tileW, ty + tileH); }
-    if (!has(-1, 0)) { ctx.moveTo(tx, ty); ctx.lineTo(tx, ty + tileH); }
-    if (!has(1,  0)) { ctx.moveTo(tx + tileW, ty); ctx.lineTo(tx + tileW, ty + tileH); }
-  }
-  ctx.stroke();
+  if (showCover) {
+    // Sleek closed metallic exterior cover over ring, 4 axial spokes, and central hub dome!
+    ctx.save();
+    ctx.translate(ringCx, ringCy);
 
-  // 4) Subtle room/hub corner labels
-  for (const [key, r] of Object.entries(rects)) {
-    if (key === 'st_collar' && cExt < 0.98) continue;
-    if (r.label) drawCornerRoomTag(r, r.label, textCounterRot);
-  }
+    // 4 heavy armored axial spoke corridors
+    ctx.fillStyle = '#2a3345';
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 2.2;
+    const spW = tileW * 1.45;
+    const spLen = innerR + tileW * 0.5;
+    for (let i = 0; i < 4; i++) {
+      ctx.save();
+      ctx.rotate(i * Math.PI * 0.5);
+      ctx.fillRect(-spW * 0.5, -spLen, spW, spLen);
+      ctx.strokeRect(-spW * 0.5, -spLen, spW, spLen);
+      // Warm corridor hull seam strip
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.25)';
+      ctx.lineWidth = 1.2;
+      ctx.beginPath();
+      ctx.moveTo(0, -spLen + 8);
+      ctx.lineTo(0, -tileW * 2.2);
+      ctx.stroke();
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 2.2;
+      ctx.restore();
+    }
 
-  // 5) Subtle seam outline around the 3x3 CORE HUB
-  const hubRct = rects.st_hub;
-  if (hubRct) {
-    ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
-    ctx.lineWidth = 1.6;
-    ctx.strokeRect(hubRct.x, hubRct.y, hubRct.w, hubRct.h);
+    // Closed armored outer ring plating
+    ctx.beginPath();
+    ctx.arc(0, 0, outerR, 0, Math.PI * 2, false);
+    ctx.arc(0, 0, innerR, 0, Math.PI * 2, true);
+    const rGrad = ctx.createRadialGradient(-outerR * 0.18, -outerR * 0.18, innerR * 0.8, 0, 0, outerR);
+    rGrad.addColorStop(0, '#364156');
+    rGrad.addColorStop(0.55, '#252d3c');
+    rGrad.addColorStop(1, '#1c2230');
+    ctx.fillStyle = rGrad;
+    ctx.fill('evenodd');
+
+    // Outer & inner brass armor rims
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 3.6;
+    ctx.beginPath(); ctx.arc(0, 0, outerR, 0, Math.PI * 2); ctx.stroke();
+    ctx.lineWidth = 2.4;
+    ctx.beginPath(); ctx.arc(0, 0, innerR, 0, Math.PI * 2); ctx.stroke();
+
+    // Radial armor panel seam lines around the covered ring
+    ctx.strokeStyle = 'rgba(18, 22, 32, 0.72)';
+    ctx.lineWidth = 2.0;
+    for (let i = 0; i < 24; i++) {
+      const a = (i * Math.PI * 2) / 24;
+      ctx.beginPath();
+      ctx.moveTo(Math.cos(a) * innerR, Math.sin(a) * innerR);
+      ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+      ctx.stroke();
+    }
+
+    // Warm glowing viewport window strips around the inhabited ring cover
+    ctx.fillStyle = 'rgba(255, 222, 158, 0.65)';
+    for (let i = 0; i < 24; i++) {
+      if (i % 3 === 0) continue;
+      const a = ((i + 0.5) * Math.PI * 2) / 24;
+      ctx.save();
+      ctx.rotate(a);
+      ctx.fillRect(midR - 3, -5, 6, 10);
+      ctx.restore();
+    }
+
+    // Armored circular command hub dome roof
+    const domeR = tileW * 2.55;
+    const dGrad = ctx.createRadialGradient(-domeR * 0.28, -domeR * 0.28, domeR * 0.1, 0, 0, domeR);
+    dGrad.addColorStop(0, '#4c5970');
+    dGrad.addColorStop(0.6, '#2d3749');
+    dGrad.addColorStop(1, '#1a202c');
+    ctx.fillStyle = dGrad;
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 3.2;
+    ctx.beginPath(); ctx.arc(0, 0, domeR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+
+    // Glowing inner command skylight & beacon
+    ctx.fillStyle = 'rgba(255, 224, 160, 0.22)';
+    ctx.strokeStyle = docked ? pal.good : pal.warn;
+    ctx.lineWidth = 2.0;
+    ctx.beginPath(); ctx.arc(0, 0, domeR * 0.48, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
+    ctx.fillStyle = docked ? pal.good : pal.warn;
+    ctx.globalAlpha = pulse;
+    ctx.beginPath(); ctx.arc(0, 0, Math.max(5, tileW * 0.26), 0, Math.PI * 2); ctx.fill();
+    ctx.globalAlpha = 1;
+
+    ctx.restore();
+  } else {
+    // Open walkable 195-tile PURE SQUARE-GRID interior (docked On Deck!)
+    for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
+      const t = OAKHAVEN_TILES[i];
+      if (t.zone === 'st_collar') continue; // drawn above as smooth animated collar
+      const tx = ox + t.c * tileW;
+      const ty = oy + t.r * tileH;
+      const isHub = t.zone === 'st_hub';
+      const isSpoke = t.zone.startsWith('st_spoke_');
+      ctx.fillStyle = isHub ? '#1d2634' : isSpoke ? '#202a39' : '#18202c';
+      ctx.fillRect(tx, ty, tileW + 0.5, tileH + 0.5);
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
+      ctx.lineWidth = 1;
+      ctx.strokeRect(tx, ty, tileW, tileH);
+    }
+
+    // 3) Crisp warm brass perimeter bulkhead wall on every exposed tile edge (zero diagonal seams, zero curved walls!)
+    ctx.strokeStyle = '#c29255';
+    ctx.lineWidth = 2.4;
+    ctx.lineCap = 'square';
+    ctx.beginPath();
+    for (let i = 0; i < OAKHAVEN_TILES.length; i++) {
+      const t = OAKHAVEN_TILES[i];
+      if (t.zone === 'st_collar') continue;
+      const tx = ox + t.c * tileW;
+      const ty = oy + t.r * tileH;
+      const has = (dc, dr) => {
+        const nc = t.c + dc;
+        const nr = t.r + dr;
+        if (nc === 8 && (nr === 4 || nr === 5)) return cExt >= 0.98;
+        return OAKHAVEN_TILE_SET.has(`${nc},${nr}`);
+      };
+      if (!has(0, -1)) { ctx.moveTo(tx, ty); ctx.lineTo(tx + tileW, ty); }
+      if (!has(0,  1)) { ctx.moveTo(tx, ty + tileH); ctx.lineTo(tx + tileW, ty + tileH); }
+      if (!has(-1, 0)) { ctx.moveTo(tx, ty); ctx.lineTo(tx, ty + tileH); }
+      if (!has(1,  0)) { ctx.moveTo(tx + tileW, ty); ctx.lineTo(tx + tileW, ty + tileH); }
+    }
+    ctx.stroke();
+
+    // 4) Subtle room/hub corner labels
+    for (const [key, r] of Object.entries(rects)) {
+      if (key === 'st_collar' && cExt < 0.98) continue;
+      if (r.label) drawCornerRoomTag(r, r.label, textCounterRot);
+    }
+
+    // 5) Subtle seam outline around the 3x3 CORE HUB
+    const hubRct = rects.st_hub;
+    if (hubRct) {
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
+      ctx.lineWidth = 1.6;
+      ctx.strokeRect(hubRct.x, hubRct.y, hubRct.w, hubRct.h);
+    }
   }
 
   // 6) Upright station nameplate below the southern outer ring
   ctx.save();
-  ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
-  drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 22, textCounterRot, {
+  ctx.font = `700 ${Math.max(14, Math.round(tileW * 0.42))}px ui-sans-serif, system-ui, sans-serif`;
+  drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 28, textCounterRot, {
     color: 'rgba(235, 224, 200, 0.90)'
   });
   ctx.restore();
 
   ctx.restore();
-  return rects;
+  return showCover ? null : rects;
 }
 
 function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
@@ -1957,9 +2064,11 @@ function render() {
     drawRoom(key, roomRects[key]);
   }
 
-  // Draw docked walkable square-grid Oakhaven Station (connected directly to Galley!)
+  // Draw docked walkable square-grid Oakhaven Station (closed exterior cover when undocked/far!)
   const dockedOak = isDockedAtOakhaven();
-  const oakhavenRects = dockedOak ? drawOakhavenStation(sx, sy, shipW, shipH, true, shipTextCounterRot) : null;
+  const oakhavenRects = (dockedOak && getExteriorBlend() <= 0.45)
+    ? drawOakhavenStation(sx, sy, shipW, shipH, true, shipTextCounterRot)
+    : null;
 
   // Draw automatic sliding bulkhead doors (ship + Oakhaven Station)
   drawShipDoors(sx, sy, shipW, shipH, oakhavenRects);
