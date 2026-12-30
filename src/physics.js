@@ -1390,7 +1390,40 @@ function update(dt) {
         const dxS = (Number(state.shipX) || 0) - OAKHAVEN_WORLD_CENTER.x;
         const dyS = (Number(state.shipY) || 0) - OAKHAVEN_WORLD_CENTER.y;
         const distS = Math.hypot(dxS, dyS);
-        const aimAng = Math.atan2(dyS, dxS);
+        const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
+        const startR = 1.65 * SHIP_GRID.tileW;
+        // Predictive intercept lead using the ship's real world-space velocity (shipW/s)
+        const unitsPerSec = getEffectiveSpeedMult() > 0
+          ? (CONFIG.stationTravelSpanRatio / CONFIG.totalJourneySecondsAtCruise)
+          : 0;
+        const svx = (Number(state.vx) || 0) * unitsPerSec;
+        const svy = (Number(state.vy) || 0) * unitsPerSec;
+        let tLead = 0;
+        if (distS > startR && bSpd > 0.01) {
+          const qa = svx * svx + svy * svy - bSpd * bSpd;
+          const qb = 2 * (dxS * svx + dyS * svy - startR * bSpd);
+          const qc = dxS * dxS + dyS * dyS - startR * startR;
+          if (Math.abs(qa) < 1e-5) {
+            if (Math.abs(qb) > 1e-5) {
+              const tLin = -qc / qb;
+              if (tLin > 0) tLead = tLin;
+            }
+          } else {
+            const disc = qb * qb - 4 * qa * qc;
+            if (disc >= 0) {
+              const sqrtD = Math.sqrt(disc);
+              const t1 = (-qb - sqrtD) / (2 * qa);
+              const t2 = (-qb + sqrtD) / (2 * qa);
+              if (t1 > 0 && t2 > 0) tLead = Math.min(t1, t2);
+              else if (t1 > 0) tLead = t1;
+              else if (t2 > 0) tLead = t2;
+            } else {
+              tLead = (distS - startR) / bSpd;
+            }
+          }
+          tLead = Math.max(0, Math.min(3.0, tLead));
+        }
+        const aimAng = Math.atan2(dyS + svy * tLead, dxS + svx * tLead);
         const curTAng = Number(state.oakhavenTurretAngle) || 0;
         const maxTStep = ((Number(CONFIG.oakhavenTurretTurnDegPerSec) || 42) * Math.PI / 180) * dt;
         const tDiff = shortestAngleDiff(curTAng, aimAng);
@@ -1410,8 +1443,6 @@ function update(dt) {
               state.oakhavenTurretRecoilR = 1.0;
               state.oakhavenTurretFlashR = 1.0;
             }
-            const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
-            const startR = 1.65 * SHIP_GRID.tileW;
             const latOff = (sideIdx === 0 ? -0.19 : 0.19) * SHIP_GRID.tileW;
             const perpAng = fireAng + Math.PI * 0.5;
             if (!Array.isArray(state.stationBolts)) state.stationBolts = [];
