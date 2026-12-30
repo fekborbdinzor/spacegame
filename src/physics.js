@@ -1670,12 +1670,12 @@ function update(dt) {
     const airTopY = SHIP_GRID.originY + 2 * SHIP_GRID.tileH;
     const airBotY = SHIP_GRID.originY + 4 * SHIP_GRID.tileH;
     const dockedNow = isDockedAtOakhaven();
-    if (!dockedNow && !c.eva && c.y > airBotY + 0.015 && c.x >= airX0 && c.x <= airX1) {
+    if (!dockedNow && !c.eva && c.y > airBotY && c.x >= airX0 && c.x <= airX1) {
       c.eva = true;
       addLog('Stepping out into open space — EVA thrusters active!', 'cozy');
       AudioEngine.playTone(180, 0.22, 'triangle', 0.07, 90);
       syncUI();
-    } else if (c.eva && c.x >= airX0 && c.x <= airX1 && c.y >= airTopY && c.y <= airBotY - 0.02) {
+    } else if (c.eva && c.x >= airX0 && c.x <= airX1 && c.y >= airTopY && c.y <= airBotY - 0.015) {
       c.eva = false;
       c.targetRoom = 'airlock';
       addLog('Back inside Airlock — mag-boots engaged.', 'ok');
