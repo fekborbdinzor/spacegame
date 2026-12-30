@@ -1247,19 +1247,8 @@ window.addEventListener('pagehide', () => {
   } catch {}
 });
 
-let _altUsedTurnCombo = false;
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
-  if (k === 'alt') {
-    // Tapping Alt by itself cleanly unlocks any active Alt+A / Alt+D turn-lock!
-    if (!_altUsedTurnCombo && state && state.turnLockDir && isCrewInNav()) {
-      state.turnLockDir = 0;
-      setHelmSteer(0, true);
-      addLog('Helm turn unlocked.', 'cozy');
-      syncUI();
-    }
-    _altUsedTurnCombo = false;
-  }
   if (k in walkKeys) {
     walkKeys[k] = false;
   }
@@ -1287,26 +1276,22 @@ window.addEventListener('keydown', (e) => {
   const kRaw = e.key.toLowerCase();
   if (kRaw === 'alt' && state && state.mode === 'playing') {
     e.preventDefault(); // Prevent Windows browser menu bar from stealing focus on Alt!
-    return;
-  }
-  if (e.altKey) {
-    if (isCrewInNav() && (kRaw === 'a' || kRaw === 'd')) {
-      e.preventDefault();
-      _altUsedTurnCombo = true;
-      if (!e.repeat) {
-        const lockDir = kRaw === 'd' ? 1 : -1;
-        state.turnLockDir = state.turnLockDir === lockDir ? 0 : lockDir;
-        if (state.turnLockDir !== 0) {
-          setHelmSteer(state.turnLockDir * 100, true);
-          addLog(`Helm turn locked ${state.turnLockDir > 0 ? 'STARBOARD' : 'PORT'} (C or A/D to unlock).`, 'cozy');
-        } else {
-          setHelmSteer(0, true);
-        }
+    if (!e.repeat && isCrewInNav()) {
+      if (state.turnLockDir) {
+        // Unlock steering wheel (auto-returns smoothly to 0°!)
+        state.turnLockDir = 0;
+        addLog('Steering wheel unlocked.', 'cozy');
+        syncUI();
+      } else if (Math.abs(Number(state.helmSteer) || 0) > 0) {
+        // Lock steering wheel at its EXACT current angle!
+        state.turnLockDir = state.helmSteer > 0 ? 1 : -1;
+        addLog(`Steering locked at ${Math.round(Math.abs(Number(state.turnRateDegPerSec) || 0))}°/s ${state.turnLockDir > 0 ? 'STBD' : 'PORT'} (Alt or A/D to unlock).`, 'cozy');
         syncUI();
       }
     }
     return;
   }
+  if (e.altKey) return;
   const ae = document.activeElement;
   if (ae && (ae.isContentEditable || ae.tagName === 'TEXTAREA' || ae.tagName === 'SELECT' || (ae.tagName === 'INPUT' && ae.type !== 'range' && ae.type !== 'button'))) {
     return;
@@ -1354,33 +1339,12 @@ window.addEventListener('keydown', (e) => {
     syncUI();
     return;
   }
-  if (k === 'c' && isCrewInNav() && !e.repeat) {
-    // Center helm lever (unlocks permanent turn too!)
-    state.turnLockDir = 0;
-    setHelmSteer(0, true);
-    syncUI();
-    return;
-  }
   if (k in keysHeld) {
     if (!isCrewInNav()) return;
     // Shift + W/A/S/D fires cardinal RCS nudge thrusters WITHOUT changing throttle or helm steering!
     if (e.shiftKey && k in rcsKeys) {
       rcsKeys[k] = true;
       keysHeld[k] = false;
-      return;
-    }
-    // Alt + A/D locks in a permanent turn sequence until C, X, or pressing A/D again!
-    if (e.altKey && (k === 'a' || k === 'd') && !e.repeat) {
-      e.preventDefault();
-      const lockDir = k === 'd' ? 1 : -1;
-      state.turnLockDir = state.turnLockDir === lockDir ? 0 : lockDir;
-      if (state.turnLockDir !== 0) {
-        setHelmSteer(state.turnLockDir * 100, true);
-        addLog(`Helm turn locked ${state.turnLockDir > 0 ? 'STARBOARD' : 'PORT'} (C or A/D to unlock).`, 'cozy');
-      } else {
-        setHelmSteer(0, true);
-      }
-      syncUI();
       return;
     }
     if (!e.repeat) {
