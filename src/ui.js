@@ -72,9 +72,36 @@ function syncCoopUI() {
 
   if (activeBox) activeBox.style.display = inRoom ? '' : 'none';
   if (roomCodeEl) roomCodeEl.textContent = netState.code || '----';
-  if (hostBtn) hostBtn.style.display = inRoom ? 'none' : '';
-  if (joinBtn) joinBtn.style.display = inRoom ? 'none' : '';
+  const typedCode = codeInput ? String(codeInput.value || '').trim().toUpperCase() : '';
+  const hasJoinCode = !inRoom && typedCode.length >= 4;
+  if (hostBtn) {
+    hostBtn.style.display = inRoom ? 'none' : '';
+    hostBtn.classList.toggle('primary', !hasJoinCode);
+  }
+  if (joinBtn) {
+    joinBtn.style.display = inRoom ? 'none' : '';
+    joinBtn.classList.toggle('primary', hasJoinCode);
+  }
   if (codeInput) codeInput.style.display = inRoom ? 'none' : '';
+
+  // Smart primary menu button: prevents typing a room code and accidentally clicking Start Solo!
+  if (ui.modalPrimaryBtn && state && state.mode === 'title') {
+    ui.modalPrimaryBtn.classList.remove('join-mode');
+    if (isGuest()) {
+      ui.modalPrimaryBtn.textContent = 'Waiting for host…';
+      ui.modalPrimaryBtn.disabled = true;
+    } else if (isHost()) {
+      ui.modalPrimaryBtn.textContent = 'Start Co-op';
+      ui.modalPrimaryBtn.disabled = false;
+    } else if (hasJoinCode) {
+      ui.modalPrimaryBtn.textContent = `Join Room ${typedCode}`;
+      ui.modalPrimaryBtn.classList.add('join-mode');
+      ui.modalPrimaryBtn.disabled = false;
+    } else {
+      ui.modalPrimaryBtn.textContent = 'Start Solo';
+      ui.modalPrimaryBtn.disabled = false;
+    }
+  }
 
   if (rosterEl && inRoom) {
     rosterEl.innerHTML = '';
@@ -262,6 +289,23 @@ function continueNextSector() {
 function syncSettingsUI() {
   const activeRaceId = (gameSettings && RACES[gameSettings.race]) ? gameSettings.race : 'human';
   const raceDef = RACES[activeRaceId];
+  const shipNameInput = document.getElementById('shipNameInput');
+  const shipNameDesc = document.getElementById('shipNameDesc');
+  const effShipName = (gameSettings && gameSettings.shipName) || 'SS Marigold';
+  const lockedShipName = !!(state && state.mode !== 'title') || isGuest();
+  if (shipNameInput) {
+    if (document.activeElement !== shipNameInput && shipNameInput.value !== effShipName) {
+      shipNameInput.value = effShipName;
+    }
+    shipNameInput.disabled = lockedShipName;
+    shipNameInput.title = isGuest() ? 'Set by host before launch' : lockedShipName ? 'Locked while in game' : 'Custom ship name';
+  }
+  if (shipNameDesc) {
+    shipNameDesc.textContent = isGuest() ? 'Set by host before launch' : 'Stenciled onto your hull & logs';
+  }
+  if (ui.modalTitle && state && state.mode === 'title') {
+    ui.modalTitle.textContent = effShipName;
+  }
   document.querySelectorAll('.race-btn').forEach((btn) => {
     const on = btn.dataset.race === activeRaceId;
     btn.classList.toggle('active', on);
@@ -480,10 +524,11 @@ function repairMostUrgent() {
 }
 
 function showGameOverModal() {
+  const sn = (gameSettings && gameSettings.shipName) || 'SS Marigold';
   showModal(
     'Hull Integrity Lost',
     'Ship Destroyed',
-    'The SS Marigold was destroyed. Ready for another run?',
+    `The ${sn} was destroyed. Ready for another run?`,
     'Restart Run',
     false
   );

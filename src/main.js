@@ -2,7 +2,7 @@
 import { CONFIG, ROOM_STAND_NORM, RACES, TURRET_PIVOT_FRAC_X, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_ASPECT_FALLBACK, ZOOM_MIN, ZOOM_MAX } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, ui } from './dom.js';
-import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode } from './state.js';
+import { state, setState, setAsteroids, asteroids, particles, asteroidField, roomRects, shipDoors, setWasManualWalking, lastAimClientX, lastAimClientY, aimByKeyboard, setLastAimClientX, setLastAimClientY, setAimByKeyboard, lastShipGeom, rafId, setRafId, lastTime, setLastTime, activePointers, pinchState, setPinchState, pinchSuppressTap, setPinchSuppressTap, dragState, setDragState, keysHeld, walkKeys, weaponKeys, uiAccum, setUiAccum, booted, setBooted, gameSettings, setColorblindMode, setShipName } from './state.js';
 import { findRoomContainingNorm, getNearbyInteractable, isBlasterActiveOnDeck, isWrenchActiveOnDeck, isInsideShipDeckNorm, toggleDock, toggleAirlockAtmo, syncCrewRaceHp, applyCrewDamage, activeFaultCount, clearAlertState, bfsRoomPath, worldCoordsToClient, makeInitialState, toggleOvercharge, isCrewInNav, setStationed, normalizeAngleRad, setWaypointFromMapClick, clearWaypoint, setHelmSteer, setThrottle, setShieldBiasPreset, isHelmStationed, isWeaponsStationed, isExteriorView, setMapMode, toggleMapMode, stepZoomOut, stepZoomIn, clampPan, setZoom, resetZoom, screenToWorld, clearHeldKeys } from './ship.js';
 import { getTurretGeomWorld, computeTurretAimTarget, getShipWorldVelocity, computeFreelancerLeadPip, aimTurretAtClientPoint, getEffectiveWeaponPower, fireSingleWeaponPulse } from './weapons.js';
 import { initStars, update, fireBlasterBolt, performCrewMelee, applyAsteroidSync, spawnRoomBurst } from './physics.js';
@@ -148,9 +148,21 @@ document.querySelectorAll('.throttle-preset').forEach(btn => {
 
 ui.modalPrimaryBtn.addEventListener('click', () => {
   AudioEngine.unlock();
-  if (state.mode === 'paused') togglePause();
-  else if (state.mode === 'victory') continueNextSector();
-  else startNewGame();
+  if (state.mode === 'paused') {
+    togglePause();
+  } else if (state.mode === 'victory') {
+    continueNextSector();
+  } else if (state.mode === 'title') {
+    if (isGuest()) return;
+    const typedCode = coopCodeInput ? String(coopCodeInput.value || '').trim().toUpperCase() : '';
+    if (netState.role === 'solo' && typedCode.length >= 4) {
+      joinRoom(typedCode, coopNameInput ? coopNameInput.value : netState.callsign, gameSettings.race);
+      return;
+    }
+    startNewGame();
+  } else {
+    startNewGame();
+  }
 });
 
 const unlockAudioOnFirstGesture = (e) => {
@@ -485,7 +497,21 @@ if (coopJoinBtn) {
     );
   });
 }
+const shipNameInput = document.getElementById('shipNameInput');
+if (shipNameInput) {
+  shipNameInput.addEventListener('input', () => {
+    if ((state && state.mode !== 'title') || isGuest()) return;
+    const nm = setShipName(shipNameInput.value);
+    if (ui.modalTitle && state && state.mode === 'title') ui.modalTitle.textContent = nm;
+  });
+  shipNameInput.addEventListener('blur', () => {
+    shipNameInput.value = gameSettings.shipName || 'SS Marigold';
+  });
+}
 if (coopCodeInput) {
+  coopCodeInput.addEventListener('input', () => {
+    syncCoopUI();
+  });
   coopCodeInput.addEventListener('keydown', (e) => {
     if (e.key === 'Enter') {
       e.preventDefault();

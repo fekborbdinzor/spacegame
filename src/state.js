@@ -85,12 +85,28 @@ function loadColorblindPref() {
   try { return localStorage.getItem('ss_marigold_colorblind') === '1'; } catch { return false; }
 }
 
+function loadShipNamePref() {
+  try {
+    const s = String(localStorage.getItem('ss_marigold_ship_name') || '').trim();
+    if (s) return s.slice(0, 20);
+  } catch {}
+  return 'SS Marigold';
+}
+
 // Persistent session/host settings (synced across restarts; colorblind is per-player local preference)
 export const gameSettings = {
   friendlyFire: false,
   race: 'human',
-  colorblind: loadColorblindPref()
+  colorblind: loadColorblindPref(),
+  shipName: loadShipNamePref()
 };
+
+export function setShipName(raw) {
+  const clean = String(raw || '').replace(/[\r\n\t<>]/g, '').trim().slice(0, 20);
+  gameSettings.shipName = clean || 'SS Marigold';
+  try { localStorage.setItem('ss_marigold_ship_name', gameSettings.shipName); } catch {}
+  return gameSettings.shipName;
+}
 
 export function setColorblindMode(on) {
   gameSettings.colorblind = !!on;

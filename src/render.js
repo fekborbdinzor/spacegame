@@ -1,7 +1,7 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
-import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
+import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, gameSettings, getStatusPalette } from './state.js';
 import { getCrewRace, isDockedAtOakhaven, isAirlockDoorLockedByAtmo, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
@@ -1297,16 +1297,24 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     ctx.stroke();
   }
 
-  // Stenciled hull markings: "SM"
+  // Stenciled hull markings derived live from custom Ship Name!
+  const rawShipName = String((gameSettings && gameSettings.shipName) || 'SS Marigold').trim().toUpperCase();
+  const shipWords = rawShipName.split(/\s+/).filter(Boolean);
+  const shipInitials = shipWords.length >= 2
+    ? (shipWords[0][0] + shipWords[1][0]).slice(0, 3)
+    : rawShipName.slice(0, 2);
+  const hullLabel = shipWords.length >= 2
+    ? shipWords.slice(1).join(' ').slice(0, 14)
+    : rawShipName.slice(0, 14);
   ctx.fillStyle = 'rgba(243, 224, 184, 0.52)';
   ctx.font = `800 ${Math.max(18, Math.round(shipH * 0.11))}px ui-sans-serif, system-ui, sans-serif`;
   ctx.textAlign = 'left';
   ctx.textBaseline = 'middle';
-  ctx.fillText('SM', sx + shipW * 0.18, sy + shipH * 0.69);
+  ctx.fillText(shipInitials, sx + shipW * 0.18, sy + shipH * 0.69);
 
   ctx.fillStyle = 'rgba(220, 200, 165, 0.34)';
   ctx.font = `700 ${Math.max(10, Math.round(shipH * 0.036))}px ui-sans-serif, system-ui, sans-serif`;
-  ctx.fillText('MARIGOLD', sx + shipW * 0.55, sy + shipH * 0.69);
+  ctx.fillText(hullLabel, sx + shipW * 0.55, sy + shipH * 0.69);
 
   // Warmly glowing forward bridge viewport at bow
   const viewGrad = ctx.createRadialGradient(

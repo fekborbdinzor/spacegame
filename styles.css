@@ -710,6 +710,26 @@ canvas#gameCanvas.map-cursor {
   transform: translateY(1px);
 }
 
+.primary-btn.join-mode {
+  background: linear-gradient(180deg, #5ccdb9, #3b9c8c);
+  color: #0b1918;
+  box-shadow: 0 4px 16px rgba(88, 192, 174, 0.35);
+}
+
+.primary-btn:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+  filter: none;
+  transform: none;
+}
+
+.ship-name-input {
+  flex: 0 0 156px;
+  max-width: 156px;
+  text-align: right;
+  font-weight: 600;
+}
+
 .kbd-row {
   display: flex;
   flex-wrap: wrap;

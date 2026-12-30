@@ -744,6 +744,7 @@ function buildShipSnapshot() {
     sbang: Math.round((Number(state.shieldBiasTargetAngle) || 0) * 1000) / 1000,
     wp: state.waypoint ? { x: Math.round(state.waypoint.x * 100) / 100, y: Math.round(state.waypoint.y * 100) / 100, label: state.waypoint.label, arrived: !!state.waypoint.arrived } : null,
     ff: gameSettings.friendlyFire ? 1 : 0,
+    sn: gameSettings.shipName || 'SS Marigold',
     inc: state.incomingAsteroid ? 1 : 0,
     dp: state.dockPhase || 'docked',
     dpt: state.dockPort || 'north',
@@ -871,9 +872,20 @@ function applyShipSnapshot(d) {
   }
 
   const nextFf = !!d.ff;
+  let settingsChanged = false;
   if (gameSettings.friendlyFire !== nextFf) {
     gameSettings.friendlyFire = nextFf;
-    if (typeof callbacks.onSettingsSync === 'function') callbacks.onSettingsSync();
+    settingsChanged = true;
+  }
+  if (typeof d.sn === 'string' && d.sn.trim()) {
+    const cleanSn = d.sn.trim().slice(0, 20);
+    if (gameSettings.shipName !== cleanSn) {
+      gameSettings.shipName = cleanSn;
+      settingsChanged = true;
+    }
+  }
+  if (settingsChanged && typeof callbacks.onSettingsSync === 'function') {
+    callbacks.onSettingsSync();
   }
 
   if (d.sys && state.systems) {
