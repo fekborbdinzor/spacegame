@@ -3772,6 +3772,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
   };
   const eq = getEquippedItem();
   const holsteringBlaster = !eq && !state.stationed && (Number(state.blasterDrawProg) || 0) > 0.02;
+  const returningHand = !eq && !holsteringBlaster && !state.stationed && (Number(state.handReturnProg) ?? 1) < 0.999;
   const shownEqId = eq ? eq.id : (holsteringBlaster ? 'blaster' : null);
   const shownDrawProg = shownEqId === 'blaster'
     ? Math.max(0, Math.min(1, Number(state.blasterDrawProg) ?? 1))
@@ -3788,6 +3789,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     skin: getRaceSkinIdx(getCrewRace().id),
     equippedId: shownEqId,
     drawProg: shownDrawProg,
+    handReturnProg: returningHand ? Math.max(0, Math.min(1, Number(state.handReturnProg) || 0)) : 1,
     recoil: Math.max(0, Number(state.blasterRecoil) || 0),
     flash: Math.max(0, Number(state.blasterFlash) || 0),
     wrenchActive: !!state.wrenchActive,
@@ -3852,16 +3854,19 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const equippedItem = actor.equippedId ? { id: actor.equippedId } : null;
   const holdingProp = !isOperating && (actor.crewState === 'repair' || actor.crewState === 'sip' || !!equippedItem);
   const rawDraw = actor.drawProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.drawProg) || 0));
+  const rawReturn = actor.handReturnProg === undefined ? 1 : Math.max(0, Math.min(1, Number(actor.handReturnProg) || 0));
   const eDraw = 1 - Math.pow(1 - rawDraw, 3); // snappy ease-out quick-draw curve!
   const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
-  const crossInv = isBlasterDraw ? (1 - eDraw) : 0;
-  // Rigid-length hinged forearm pivot (~8.7 px constant length!) from front-chest holster -> firing stance (9.0, 8.9)
-  // Zero rubbery stretching or giant bowed elbow!
-  const crossPivotAng = isBlasterDraw ? (-0.72 * (1 - eDraw)) : 0; // swings from -41° inward to 0° straight ahead
+  const isHandReturning = !isOperating && !equippedItem && rawReturn < 0.999;
+  const isArmPivot = isBlasterDraw || isHandReturning;
+  const eReturn = 1 - Math.pow(1 - rawReturn, 2); // gentle ease-out empty-hand return!
+  const crossInv = isBlasterDraw ? (1 - eDraw) : (isHandReturning ? (1 - eReturn) : 0);
+  // Rigid-length hinged forearm pivot (~8.7 px constant length!) from front-chest holster -> firing/resting stance (9.0, 8.9)
+  const crossPivotAng = isArmPivot ? (-0.72 * crossInv) : 0; // swings from -41° inward to 0° straight ahead
   const armLen = 8.6;
   const drawGripX = 0.4 + Math.cos(crossPivotAng) * armLen;
   const drawGripY = 8.9 + Math.sin(crossPivotAng) * armLen;
-  const drawRot = crossInv * -0.78;
+  const drawRot = isBlasterDraw ? (crossInv * -0.78) : 0;
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
@@ -3869,13 +3874,15 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   // Shared helper: renders the EXACT SAME roundedRect arm as static holding, hinged around the shoulder socket!
   // Guarantees 0.0 px jump in width, length, outline, or elbow position at eDraw = 1!
   const drawCrossDrawArm = (armCol, armH, strokeW, shX = 0.49, shY = 8.9, len = 8.41) => {
+    const useShX = isHandReturning ? (shX + (-0.5 - shX) * eReturn) : shX;
+    const useLen = isHandReturning ? (len - 1.21 * eReturn) : len;
     ctx.save();
-    ctx.translate(shX, shY);
+    ctx.translate(useShX, shY);
     ctx.rotate(crossPivotAng);
     ctx.fillStyle = armCol;
     ctx.strokeStyle = outline;
     ctx.lineWidth = strokeW;
-    roundedRect(0, -armH * 0.5, len, armH, armH * 0.5);
+    roundedRect(0, -armH * 0.5, useLen, armH, armH * 0.5);
     ctx.fill();
     ctx.stroke();
     ctx.restore();
@@ -3915,7 +3922,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
         roundedRect(1.5 + reachLeft * 0.45, -10.2, 6.2 + Math.max(0, reachLeft * 0.5), 3.6, 1.8);
         ctx.fill(); ctx.stroke();
       }
-      if (!isBlasterDraw) {
+      if (!isArmPivot) {
         roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
         ctx.fill(); ctx.stroke();
       } else {
@@ -3994,7 +4001,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = 1.25;
     roundedRect(-0.5 + reachLeft * 0.45, -10.8, 7.2 + Math.max(0, reachLeft * 0.55), 3.6, 1.1);
     ctx.fill(); ctx.stroke();
-    if (!isBlasterDraw) {
+    if (!isArmPivot) {
       roundedRect(-0.5 + reachRight * 0.45, 7.2, 7.2 + Math.max(0, reachRight * 0.55), 3.6, 1.1);
       ctx.fill(); ctx.stroke();
     } else {
@@ -4003,7 +4010,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fillStyle = '#d49b54';
     roundedRect(5.8 + reachLeft, -10.4, 2.6, 2.8, 0.8);
     ctx.fill(); ctx.stroke();
-    if (!isBlasterDraw) {
+    if (!isArmPivot) {
       roundedRect(5.8 + reachRight, 7.6, 2.6, 2.8, 0.8);
       ctx.fill(); ctx.stroke();
     }
@@ -4074,7 +4081,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.lineWidth = 1.35;
     roundedRect(-0.5 + reachLeft * 0.4, -12.0, 7.6 + Math.max(0, reachLeft * 0.5), 4.6, 1.4);
     ctx.fill(); ctx.stroke();
-    if (!isBlasterDraw) {
+    if (!isArmPivot) {
       roundedRect(-0.5 + reachRight * 0.4, 7.4, 7.6 + Math.max(0, reachRight * 0.5), 4.6, 1.4);
       ctx.fill(); ctx.stroke();
     } else {
@@ -4084,7 +4091,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.beginPath();
     ctx.arc(7.0 + reachLeft, -9.7, 2.6, 0, Math.PI * 2);
     ctx.fill(); ctx.stroke();
-    if (!isBlasterDraw) {
+    if (!isArmPivot) {
       ctx.beginPath();
       ctx.arc(7.0 + reachRight, 9.7, 2.6, 0, Math.PI * 2);
       ctx.fill(); ctx.stroke();
@@ -4319,11 +4326,11 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.fill(); ctx.stroke();
     }
     // Braided vine arms reaching forward
-    if (isBlasterDraw) {
+    if (isArmPivot) {
       drawCrossDrawArm(skin.body || '#4fa346', 3.0, 1.1, 0.4, 8.9, 8.5);
     }
     for (const [side, rch] of [[-1, reachLeft], [1, reachRight]]) {
-      if (side === 1 && isBlasterDraw) continue;
+      if (side === 1 && isArmPivot) continue;
       ctx.strokeStyle = fOut;
       ctx.lineWidth = 5.2;
       ctx.beginPath();
@@ -4429,7 +4436,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.fill();
   ctx.stroke();
   // Right arm & glove (drawn right here UNDER shoulders/helmet so the elbow tucks cleanly inside the socket!)
-  if (!isBlasterDraw) {
+  if (!isArmPivot) {
     roundedRect(-0.5 + reachRight * 0.45, 7.0, 7.2 + Math.max(0, reachRight * 0.55), 3.8, 1.9);
     ctx.fill();
     ctx.stroke();
@@ -4443,7 +4450,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.arc(6.8 + reachLeft, -8.9, 2.1, 0, Math.PI * 2);
   ctx.fill();
   ctx.stroke();
-  if (!isBlasterDraw) {
+  if (!isArmPivot) {
     ctx.beginPath();
     ctx.arc(6.8 + reachRight, 8.9, 2.1, 0, Math.PI * 2);
     ctx.fill();
@@ -4528,6 +4535,24 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   } // end race switch (human / android / ooze)
 
   // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
+  if (isHandReturning) {
+    // Phase 2 of holster: blaster is stowed — empty right hand swings smoothly back out to resting side!
+    const retLen = armLen - 2.2 * eReturn;
+    const rx = (0.4 * (1 - eReturn)) + Math.cos(crossPivotAng) * retLen;
+    const ry = 8.9 + Math.sin(crossPivotAng) * retLen;
+    const handCol = raceId === 'android' ? '#d49b54'
+      : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
+      : raceId === 'basalt' ? '#3b363c'
+      : raceId === 'flora' ? (skin.leaf || '#7fd65c')
+      : '#2d3748';
+    ctx.fillStyle = handCol;
+    ctx.strokeStyle = outline;
+    ctx.lineWidth = 1.25;
+    ctx.beginPath();
+    ctx.arc(rx, ry, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
+    ctx.fill();
+    ctx.stroke();
+  }
   if (actor.crewState === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {
     ctx.fillStyle = '#fff0a6';
     ctx.strokeStyle = '#e09a38';

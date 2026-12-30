@@ -1661,20 +1661,25 @@ function update(dt) {
     }
   }
 
-  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw (~0.26s) & holster (~0.22s) animation!
+  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw (~0.26s) & 2-beat holster (stow -> empty hand return)!
   const blasterDrawDur = 0.26;
-  const blasterHolsterDur = 0.22;
+  const blasterHolsterDur = 0.20;
+  const handReturnDur = 0.16;
   const blasterEqNow = isBlasterActiveOnDeck();
   if (blasterEqNow && !state.wasBlasterEquipped) {
+    // If re-drawing mid-return, pick up cleanly from where the hand already is!
     const curP = Math.max(0, Math.min(1, Number(state.blasterDrawProg) || 0));
     state.blasterDrawProg = curP;
     state.blasterDrawTimer = blasterDrawDur * (1 - curP);
+    state.handReturnProg = 1;
     AudioEngine.playBlasterDraw(0.095);
   } else if (!blasterEqNow && state.wasBlasterEquipped && !state.stationed && !state.mapMode) {
+    state.handReturnProg = 0; // armed to start returning once gun is stowed!
     AudioEngine.playBlasterDraw(0.065);
   }
   state.wasBlasterEquipped = blasterEqNow;
   if (blasterEqNow) {
+    state.handReturnProg = 1;
     if ((Number(state.blasterDrawTimer) || 0) > 0) {
       state.blasterDrawTimer = Math.max(0, state.blasterDrawTimer - dt);
       state.blasterDrawProg = Math.min(1, 1 - (state.blasterDrawTimer / blasterDrawDur));
@@ -1686,8 +1691,11 @@ function update(dt) {
     state.blasterDrawTimer = 0;
     if (state.stationed || state.mapMode) {
       state.blasterDrawProg = 0;
-    } else {
+      state.handReturnProg = 1;
+    } else if ((Number(state.blasterDrawProg) || 0) > 0) {
       state.blasterDrawProg = Math.max(0, (Number(state.blasterDrawProg) || 0) - dt / blasterHolsterDur);
+    } else if ((Number(state.handReturnProg) ?? 1) < 1) {
+      state.handReturnProg = Math.min(1, (Number(state.handReturnProg) || 0) + dt / handReturnDur);
     }
   }
   if (state.blasterCooldown > 0) state.blasterCooldown = Math.max(0, state.blasterCooldown - dt);
@@ -2958,12 +2966,26 @@ function fireBlasterBolt() {
     }
     return true;
   }
+  // Converge bolt directly from the offset right-hand muzzle onto the exact mouse cursor!
+  let boltAng = ang;
+  if (c.aimClientX !== null && c.aimClientY !== null) {
+    const tgt = screenToWorld(c.aimClientX, c.aimClientY);
+    const muzzlePxX = lastShipGeom.sx + spawnX * sw;
+    const muzzlePxY = lastShipGeom.sy + spawnY * sh;
+    const dxC = tgt.x - muzzlePxX;
+    const dyC = tgt.y - muzzlePxY;
+    if (Math.hypot(dxC, dyC) >= 18) {
+      const toCursor = Math.atan2(dyC, dxC);
+      const angDiff = Math.abs(normalizeAngleRad(toCursor - ang));
+      if (angDiff <= Math.PI * 0.35) boltAng = toCursor;
+    }
+  }
   const bolt = {
     nx: spawnX,
     ny: spawnY,
-    vx: cosA,
-    vy: sinA,
-    ang,
+    vx: Math.cos(boltAng),
+    vy: Math.sin(boltAng),
+    ang: boltAng,
     life: 1.15,
     maxLife: 1.15,
     eva: !!c.eva
