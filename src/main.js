@@ -492,6 +492,10 @@ canvas.addEventListener('contextmenu', (e) => {
     if (sensorsCanLead()) lockAsteroidAtClientPoint(e.clientX, e.clientY);
     return;
   }
+  if (isHelmStationed()) {
+    e.preventDefault(); // suppress browser context menu on Helm view too!
+    return;
+  }
   if (isExteriorView()) return;
   e.preventDefault();
   triggerDeckPingAt(e.clientX, e.clientY);
