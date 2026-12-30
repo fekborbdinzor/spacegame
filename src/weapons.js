@@ -491,9 +491,21 @@ function updateWeaponsAndPulses(dt) {
     } else if (oakShDown && movingInward) {
       const oakTurretR = 3.95 * SHIP_GRID.tileW;
       const oakHullR = OAKHAVEN_RING_OUTER_TILES * SHIP_GRID.tileW;
-      // Snipe the hub dome defense turret directly once the station shield is down!
-      if (prevOakDist > oakTurretR * 0.92 && curOakDist <= oakTurretR && (Number(state.oakhavenTurretHp) || 0) > 0) {
+      const spdSq = p.vx * p.vx + p.vy * p.vy;
+      const lineDistToHub = spdSq > 1e-8
+        ? Math.abs((oakCx - p.wx) * p.vy - (oakCy - p.wy) * p.vx) / Math.sqrt(spdSq)
+        : curOakDist;
+      const turretAlive = (Number(state.oakhavenTurretHp) || 0) > 0;
+      const aimingAtTurret = turretAlive && lineDistToHub <= oakTurretR;
+      // Snipe the raised hub dome defense turret directly once the station shield is down!
+      // Shots aimed toward the hub dome pass over the lower outer ring instead of being swallowed by oakHullR.
+      if (aimingAtTurret && prevOakDist > oakTurretR * 0.92 && curOakDist <= oakTurretR) {
         hit = true;
+        if (!state.oakhavenHostile) {
+          state.oakhavenHostile = true;
+          addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+          AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+        }
         const tDmg = (Number(p.pwr) || 1) >= 3 ? (Number(CONFIG.oakhavenMaxPowerCannonDmg) || 2) : 1;
         state.oakhavenTurretHp = Math.max(0, (Number(state.oakhavenTurretHp) || 0) - tDmg);
         const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;
@@ -509,7 +521,7 @@ function updateWeaponsAndPulses(dt) {
         pulses.splice(i, 1);
         continue;
       }
-      if (prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
+      if (!aimingAtTurret && prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
         hit = true;
         if (!state.oakhavenHostile) {
           state.oakhavenHostile = true;
