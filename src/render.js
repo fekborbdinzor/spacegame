@@ -579,9 +579,10 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       // Non-interactable, shootable Turret Control Core (5x5 CORE HUB upper-left: tx=7.1, ty=18.1)
       const tcx = ox + 7.1 * tileW;
       const tcy = oy + 18.1 * tileH;
-      const tMax = Math.max(1, Number(state && state.oakhavenTurretMaxHp) || Number(CONFIG.oakhavenTurretMaxHp) || 18);
-      const tCur = Math.max(0, Number(state && state.oakhavenTurretHp) ?? tMax);
-      const tOff = tCur <= 0;
+      const cMax = Math.max(1, Number(state && state.turretCtrlMaxHp) || Number(CONFIG.turretCtrlMaxHp) || 12);
+      const cCur = Math.max(0, Number(state && state.turretCtrlHp) ?? cMax);
+      const domeDead = (Number(state && state.oakhavenTurretHp) ?? 1) <= 0;
+      const tOff = cCur <= 0 || domeDead;
       ctx.save();
       ctx.fillStyle = tOff ? '#261a1b' : '#2d3749';
       ctx.strokeStyle = tOff ? '#6b3b3b' : (khost ? pal.bad : '#d49b54');
@@ -594,12 +595,12 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.font = '700 7.5px ui-sans-serif, system-ui, sans-serif';
       drawUprightText(tOff ? 'OFFLINE' : 'TURRET', tcx, tcy + 9, textCounterRot, { color: tOff ? '#b07070' : '#ffe2a3' });
       // Live HP bar directly beneath when damaged or hostile
-      if (tCur < tMax || khost) {
+      if (cCur < cMax || khost || domeDead) {
         const bw = 34;
         ctx.fillStyle = 'rgba(10, 14, 22, 0.9)';
         ctx.fillRect(tcx - bw * 0.5, tcy + 18, bw, 4.5);
         ctx.fillStyle = tOff ? '#5c3b3b' : pal.bad;
-        ctx.fillRect(tcx - bw * 0.5, tcy + 18, bw * (tCur / tMax), 4.5);
+        ctx.fillRect(tcx - bw * 0.5, tcy + 18, bw * (tOff ? 0 : cCur / cMax), 4.5);
       }
       ctx.restore();
     }

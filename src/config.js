@@ -27,9 +27,10 @@ const CONFIG = {
   oakhavenShieldRegen: 3.4,               // Continuous shield regen (HP/s); shrugs off 1-2 pip fire
   oakhavenShieldDownSec: 8.0,             // Reboot cooldown (s) after max-power fire shatters shield
   oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
-  oakhavenTurretMaxHp: 18,                // Destroyable hub dome defense turret HP
-  oakhavenOuterRingDestructible: true,    // Experimental: allow shattering the outer ring after dropping shield
-  oakhavenOuterRingMaxHp: 60,             // Outer ring armor HP (~30 max-power hits once shield is down)
+  oakhavenTurretMaxHp: 36,                // Armored hub dome defense turret HP (doubled from 18!)
+  turretCtrlMaxHp: 12,                    // Interior Core Hub Turret Control Core HP (much softer boarding target!)
+  oakhavenOuterRingDestructible: false,   // Disabled for now (set true to test shattering the outer ring!)
+  oakhavenOuterRingMaxHp: 600,            // Very tough outer ring armor HP (~300 max-power hits if enabled)
   oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
   oakhavenTurretBoltDmg: 21,              // Damage per defense bolt (1.5x from 14; absorbed by ship shields first)
   oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)
@@ -58,7 +59,7 @@ const CONFIG = {
   blasterCooldownSec: 0.42,               // Starter Pulse Blaster cooldown (~2.4 shots/s; tactical pace)
   machineBlasterCooldownSec: 0.18,        // Archived fast fire rate (~5.5 shots/s) for future Machine Blaster
   oakhavenBotMaxHp: 85,                   // Beefier station Security Bot HP (~5-6 blaster hits)
-  turretCtrlBlasterDmg: 2,                // Dmg per player blaster hit to interior Turret Control Core
+  turretCtrlBlasterDmg: 2,                // Dmg per player blaster hit to interior Turret Control Core (6 hits vs 12 HP)
   systemDestroyHullDmg: 12,               // Hull % chunk lost immediately when a system hits 0% maint
   medInjectorHeal: 45,                    // HP restored per Med Injector / Stimpack use
   medbayHealPerSec: 12,                   // Passive HP/s healed when standing beside the Clone Pod / Medbay

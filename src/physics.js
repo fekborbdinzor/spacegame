@@ -1736,7 +1736,7 @@ function update(dt) {
           }
         }
         // Player blaster vs Oakhaven interior Turret Control Core (5x5 CORE HUB upper-left: tx=7.1, ty=18.1)
-        if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && (Number(state.oakhavenTurretHp) || 0) > 0) {
+        if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && (Number(state.turretCtrlHp) || 0) > 0 && (Number(state.oakhavenTurretHp) || 0) > 0) {
           const tcx = SHIP_GRID.originX + 7.1 * SHIP_GRID.tileW;
           const tcy = SHIP_GRID.originY + 18.1 * SHIP_GRID.tileH;
           if (Math.hypot((nx - tcx) * sw, (ny - tcy) * sh) <= 18.0) {
@@ -1750,8 +1750,9 @@ function update(dt) {
                 addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
                 AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
               }
-              state.oakhavenTurretHp = Math.max(0, (Number(state.oakhavenTurretHp) || 0) - cDmg);
-              if (state.oakhavenTurretHp <= 0) {
+              state.turretCtrlHp = Math.max(0, (Number(state.turretCtrlHp) ?? 12) - cDmg);
+              if (state.turretCtrlHp <= 0) {
+                state.oakhavenTurretHp = 0;
                 AudioEngine.playAsteroidCrack();
                 addLog(`${CONFIG.originStation} Turret Control destroyed — dome turret DISABLED!`, 'ok');
                 syncUI();

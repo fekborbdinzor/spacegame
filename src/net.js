@@ -774,9 +774,10 @@ function buildShipSnapshot() {
     osa: Math.round((Number(state.oakhavenShieldHitAngle) || 0) * 100) / 100,
     ohs: state.oakhavenHostile ? 1 : 0,
     owl: Number(state.oakhavenWarnLevel) || 0,
-    oth: Math.round((Number(state.oakhavenTurretHp) ?? 18) * 10) / 10,
+    oth: Math.round((Number(state.oakhavenTurretHp) ?? 36) * 10) / 10,
+    tch: Math.round((Number(state.turretCtrlHp) ?? 12) * 10) / 10,
     ota: Math.round((Number(state.oakhavenTurretAngle) || 0) * 100) / 100,
-    orh: Math.round((Number(state.oakhavenRingHp) ?? 60) * 10) / 10,
+    orh: Math.round((Number(state.oakhavenRingHp) ?? 600) * 10) / 10,
     ord: state.oakhavenRingDestroyed ? 1 : 0,
     orf: Math.round((Number(state.oakhavenRingDamageFlash) || 0) * 100) / 100,
     scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
@@ -875,6 +876,7 @@ function applyShipSnapshot(d) {
   if (d.ohs !== undefined) state.oakhavenHostile = !!d.ohs;
   if (d.owl !== undefined) state.oakhavenWarnLevel = Number(d.owl) || 0;
   if (Number.isFinite(d.oth)) state.oakhavenTurretHp = d.oth;
+  if (Number.isFinite(d.tch)) state.turretCtrlHp = d.tch;
   if (Number.isFinite(d.ota)) state.oakhavenTurretAngle = d.ota;
   if (Number.isFinite(d.orh)) state.oakhavenRingHp = d.orh;
   if (d.ord !== undefined) state.oakhavenRingDestroyed = !!d.ord;

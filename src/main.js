@@ -385,14 +385,15 @@ registerNetCallbacks({
             }
           }
         } else if (payload.kind === 'turret_ctrl') {
-          if ((Number(state.oakhavenTurretHp) || 0) > 0) {
+          if ((Number(state.turretCtrlHp) || 0) > 0 && (Number(state.oakhavenTurretHp) || 0) > 0) {
             if (!state.oakhavenHostile) {
               state.oakhavenHostile = true;
               addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
               AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
             }
-            state.oakhavenTurretHp = Math.max(0, (Number(state.oakhavenTurretHp) || 0) - Math.max(0, Math.min(8, Number(payload.dmg) || 2)));
-            if (state.oakhavenTurretHp <= 0) {
+            state.turretCtrlHp = Math.max(0, (Number(state.turretCtrlHp) ?? 12) - Math.max(0, Math.min(8, Number(payload.dmg) || 2)));
+            if (state.turretCtrlHp <= 0) {
+              state.oakhavenTurretHp = 0;
               AudioEngine.playAsteroidCrack();
               addLog(`${senderName} destroyed Turret Control — dome turret DISABLED!`, 'ok');
               syncUI();
