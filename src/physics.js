@@ -1661,26 +1661,34 @@ function update(dt) {
     }
   }
 
-  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw animation (~0.26s; can't fire while drawing!)
+  // Decay Pulse Blaster recoil/flash/cooldown + quick-draw (~0.26s) & holster (~0.22s) animation!
   const blasterDrawDur = 0.26;
+  const blasterHolsterDur = 0.22;
   const blasterEqNow = isBlasterActiveOnDeck();
   if (blasterEqNow && !state.wasBlasterEquipped) {
-    state.blasterDrawTimer = blasterDrawDur;
-    state.blasterDrawProg = 0;
+    const curP = Math.max(0, Math.min(1, Number(state.blasterDrawProg) || 0));
+    state.blasterDrawProg = curP;
+    state.blasterDrawTimer = blasterDrawDur * (1 - curP);
     AudioEngine.playBlasterDraw(0.095);
+  } else if (!blasterEqNow && state.wasBlasterEquipped && !state.stationed && !state.mapMode) {
+    AudioEngine.playBlasterDraw(0.065);
   }
   state.wasBlasterEquipped = blasterEqNow;
   if (blasterEqNow) {
     if ((Number(state.blasterDrawTimer) || 0) > 0) {
       state.blasterDrawTimer = Math.max(0, state.blasterDrawTimer - dt);
-      state.blasterDrawProg = 1 - (state.blasterDrawTimer / blasterDrawDur);
+      state.blasterDrawProg = Math.min(1, 1 - (state.blasterDrawTimer / blasterDrawDur));
     } else {
       state.blasterDrawTimer = 0;
       state.blasterDrawProg = 1;
     }
   } else {
     state.blasterDrawTimer = 0;
-    state.blasterDrawProg = 0;
+    if (state.stationed || state.mapMode) {
+      state.blasterDrawProg = 0;
+    } else {
+      state.blasterDrawProg = Math.max(0, (Number(state.blasterDrawProg) || 0) - dt / blasterHolsterDur);
+    }
   }
   if (state.blasterCooldown > 0) state.blasterCooldown = Math.max(0, state.blasterCooldown - dt);
   if (state.blasterRecoil > 0) state.blasterRecoil = Math.max(0, state.blasterRecoil - dt * 9.5);

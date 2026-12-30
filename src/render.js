@@ -3771,6 +3771,11 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     turnRate: Number(state.turnRateDegPerSec) || 0
   };
   const eq = getEquippedItem();
+  const holsteringBlaster = !eq && !state.stationed && (Number(state.blasterDrawProg) || 0) > 0.02;
+  const shownEqId = eq ? eq.id : (holsteringBlaster ? 'blaster' : null);
+  const shownDrawProg = shownEqId === 'blaster'
+    ? Math.max(0, Math.min(1, Number(state.blasterDrawProg) ?? 1))
+    : 1;
   drawCrewmateSprite({
     x: state.crew.x,
     y: state.crew.y,
@@ -3781,8 +3786,8 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     crewState: state.crew.state || 'idle',
     raceId: getCrewRace().id,
     skin: getRaceSkinIdx(getCrewRace().id),
-    equippedId: eq ? eq.id : null,
-    drawProg: (eq && eq.id === 'blaster') ? Math.max(0, Math.min(1, Number(state.blasterDrawProg) ?? 1)) : 1,
+    equippedId: shownEqId,
+    drawProg: shownDrawProg,
     recoil: Math.max(0, Number(state.blasterRecoil) || 0),
     flash: Math.max(0, Number(state.blasterFlash) || 0),
     wrenchActive: !!state.wrenchActive,
@@ -3851,8 +3856,8 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const isBlasterDraw = !isOperating && equippedItem && equippedItem.id === 'blaster' && rawDraw < 0.999;
   const crossInv = isBlasterDraw ? (1 - eDraw) : 0;
   const crossArcX = isBlasterDraw ? Math.sin(eDraw * Math.PI) * 2.8 : 0;
-  // Blaster grip sweeps cleanly in front of helmet/shoulders: front-left chest (6.8, -3.8) -> right firing stance (8.4, 8.9)
-  const drawGripX = 8.4 - crossInv * 1.6 + crossArcX;
+  // Hand & blaster anchor match static holding pixel-for-pixel at eDraw=1: hand=(9.0, 8.9), blaster rear=-0.6 (x=8.4)!
+  const drawGripX = 9.0 - crossInv * 2.2 + crossArcX;
   const drawGripY = 8.9 - crossInv * 12.7;
   const drawRot = crossInv * -1.05;
   const kickBack = (equippedItem && equippedItem.id === 'blaster' && !isOperating) ? recoil * 2.2 : 0;
@@ -4553,15 +4558,16 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
         : raceId === 'flora' ? (skin.leaf || '#7fd65c')
         : '#2d3748';
       const armW = raceId === 'chitin' ? 2.1 : raceId === 'basalt' ? 4.4 : 3.6;
-      // Emerge cleanly from the FRONT edge of the right shoulder (never paints back on top of the shoulder pad or helmet!)
-      const shX = 4.2;
-      const shY = 8.3;
-      const ctrlX = Math.max(8.4, (shX + drawGripX) * 0.5 + 3.4);
+      // Round-capped outlined forearm starting cleanly at the outer front rim of the right shoulder (zero open seam, zero shoulder overlap!)
+      const shX = 4.6;
+      const shY = 8.8;
+      const ctrlX = Math.max(8.6, (shX + drawGripX) * 0.5 + 3.2);
       const ctrlY = (shY + drawGripY) * 0.5 + 1.8;
       ctx.save();
-      ctx.lineCap = 'butt';
+      ctx.lineCap = 'round';
+      ctx.lineJoin = 'round';
       ctx.strokeStyle = outline;
-      ctx.lineWidth = armW + 2.2;
+      ctx.lineWidth = armW + 2.4;
       ctx.beginPath();
       ctx.moveTo(shX, shY);
       ctx.quadraticCurveTo(ctrlX, ctrlY, drawGripX, drawGripY);
@@ -4571,6 +4577,16 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.stroke();
       ctx.restore();
 
+      // Hand/glove drawn UNDER the blaster (matches static holding Z-order & exact (9.0, 8.9) offset!)
+      ctx.fillStyle = handCol;
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.25;
+      ctx.beginPath();
+      ctx.arc(drawGripX, drawGripY, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
+      ctx.fill();
+      ctx.stroke();
+
+      // Blaster drawn ON TOP of hand, rear edge at -0.6 so eDraw=1 hits exact x=8.4 (matches static holding!)
       ctx.save();
       ctx.translate(drawGripX, drawGripY);
       ctx.rotate(drawRot);
@@ -4578,24 +4594,16 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       ctx.fillStyle = '#d49b54';
       ctx.strokeStyle = outline;
       ctx.lineWidth = 1.0;
-      roundedRect(0.4, -1.8, 7.8, 3.5, 1.1);
+      roundedRect(-0.6, -1.8, 7.8, 3.5, 1.1);
       ctx.fill();
       ctx.stroke();
       ctx.fillStyle = '#58c0ae';
-      ctx.fillRect(6.0, -1.2, 2.5, 2.3);
+      ctx.fillRect(5.0, -1.2, 2.5, 2.3);
       ctx.fillStyle = '#9ef0e4';
       ctx.beginPath();
-      ctx.arc(8.8, -0.05, 1.1, 0, Math.PI * 2);
+      ctx.arc(7.8, -0.05, 1.1, 0, Math.PI * 2);
       ctx.fill();
       ctx.restore();
-
-      ctx.fillStyle = handCol;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.2;
-      ctx.beginPath();
-      ctx.arc(drawGripX, drawGripY, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
     } else {
       ctx.fillStyle = '#d49b54';
       ctx.strokeStyle = outline;
