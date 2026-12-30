@@ -29,7 +29,7 @@ const CONFIG = {
   oakhavenMaxPowerCannonDmg: 2,           // 3-pip max-power plasma pulse dmg vs station shield (1-2 pips = 1)
   oakhavenTurretMaxHp: 18,                // Destroyable hub dome defense turret HP
   oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
-  oakhavenTurretBoltDmg: 7,               // Damage per defense bolt (absorbed by ship shields first)
+  oakhavenTurretBoltDmg: 14,              // Damage per defense bolt (doubled! absorbed by ship shields first)
   oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)
   scrapDropChance: 0.72,                  // Probability a shattered asteroid drops floating Salvage Scrap
   scrapPickupRadiusWorld: 1.05,           // Ship magnet-scoop radius for Scrap (EVA uses 0.6)
