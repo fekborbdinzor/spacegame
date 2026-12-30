@@ -4,8 +4,9 @@ import { state, shipDoors, asteroidField, gameSettings } from './state.js';
 import { getEquippedItem } from './inventory.js';
 
 const CREW_SEND_INTERVAL = 0.05;     // 20 Hz local crew pose updates
-const SNAPSHOT_SEND_INTERVAL = 0.085; // ~12 Hz host ship state snapshots
-const ASTEROID_SEND_INTERVAL = 0.16;  // ~6 Hz host nearby asteroid & turret pulse sync
+const SNAPSHOT_SEND_INTERVAL = 0.05; // 20 Hz host ship state snapshots (smooth turning & motion!)
+const ASTEROID_SEND_INTERVAL = 0.095; // ~10.5 Hz host nearby asteroid & turret pulse sync
+const PING_SEND_INTERVAL = 2.5;      // lightweight RTT ping probe every 2.5s
 const STORAGE_NAME_KEY = 'ss_marigold_callsign';
 const STORAGE_CONN_MODE_KEY = 'ss_marigold_conn_mode';
 const STORAGE_CUSTOM_URL_KEY = 'ss_marigold_custom_url';
@@ -83,6 +84,7 @@ export const netState = {
   callsign: loadSavedCallsign(),
   error: '',
   status: '',
+  pingMs: null,
   peers: [],            // roster summary [{ id, name, race, isHost }]
   remoteCrew: new Map(), // id -> interpolated peer render object
   deckPings: []         // active visual ping ripples [{ x, y, name, race, age, maxAge }]
@@ -93,6 +95,7 @@ let pendingAction = null;
 let crewSendAccum = 0;
 let snapSendAccum = 0;
 let astSendAccum = 0;
+let pingSendAccum = 0;
 let lastCrewSig = '';
 
 const callbacks = {
@@ -353,6 +356,16 @@ function handleServerMessage(msg) {
       notifyLobby();
       break;
 
+    case 'pong': {
+      const sent = Number(msg.t);
+      if (Number.isFinite(sent) && sent > 0) {
+        const rtt = Math.max(1, Math.min(9999, Math.round(performance.now() - sent)));
+        netState.pingMs = netState.pingMs === null ? rtt : Math.round(netState.pingMs * 0.65 + rtt * 0.35);
+        notifyLobby();
+      }
+      break;
+    }
+
     case 'room_joined':
       netState.role = msg.role === 'host' ? 'host' : 'guest';
       netState.code = msg.code || '';
@@ -364,6 +377,7 @@ function handleServerMessage(msg) {
       netState.remoteCrew.clear();
       syncPeersMap(msg.peers);
       lastCrewSig = '';
+      pingSendAccum = PING_SEND_INTERVAL; // measure ping immediately on join!
       sendCrewUpdateNow();
       if (netState.role === 'host') {
         sendShipSnapshotNow();
@@ -387,6 +401,7 @@ function handleServerMessage(msg) {
       netState.remoteCrew.clear();
       netState.error = '';
       netState.status = '';
+      netState.pingMs = null;
       notifyLobby();
       break;
 
@@ -409,6 +424,7 @@ function handleServerMessage(msg) {
       }
       // Push immediate pose & snapshot so the newcomer sees everyone instantly
       lastCrewSig = '';
+      pingSendAccum = PING_SEND_INTERVAL; // measure ping immediately on join!
       sendCrewUpdateNow();
       if (isHost()) sendShipSnapshotNow();
       notifyLobby();
@@ -944,6 +960,12 @@ export function tickMultiplayer(dt) {
   }
 
   if (!isConnected()) return;
+
+  pingSendAccum += dt;
+  if (pingSendAccum >= PING_SEND_INTERVAL) {
+    pingSendAccum = 0;
+    sendRaw({ type: 'ping', t: performance.now() });
+  }
 
   crewSendAccum += dt;
   if (crewSendAccum >= CREW_SEND_INTERVAL) {

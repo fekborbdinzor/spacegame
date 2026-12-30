@@ -56,10 +56,11 @@ function syncCoopUI() {
   const count = inRoom ? Math.max(1, netState.peers.length) : 0;
 
   if (statusEl) {
+    const pingTag = (inRoom && Number.isFinite(netState.pingMs)) ? ` · ${netState.pingMs}ms` : '';
     if (inRoom) {
       statusEl.textContent = netState.role === 'host'
-        ? `Hosting · ${count} aboard`
-        : `Guest · ${count} aboard`;
+        ? `Hosting · ${count} aboard${pingTag}`
+        : `Guest · ${count} aboard${pingTag}`;
       statusEl.classList.add('online');
     } else if (netState.connecting) {
       statusEl.textContent = 'Connecting…';
@@ -131,7 +132,8 @@ function syncCoopUI() {
 
   if (hudBtn) {
     hudBtn.style.display = inRoom ? '' : 'none';
-    if (hudText && inRoom) hudText.textContent = `${count} · ${netState.code}`;
+    const pingTag = Number.isFinite(netState.pingMs) ? ` · ${netState.pingMs}ms` : '';
+    if (hudText && inRoom) hudText.textContent = `${count} · ${netState.code}${pingTag}`;
   }
   if (ui.restartTopBtn) {
     const lockReset = isGuest();
