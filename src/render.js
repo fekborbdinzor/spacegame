@@ -454,12 +454,13 @@ function drawShipDoors(sx, sy, shipW, shipH, extraRects = null) {
   const fullyDocked = isDockedAtOakhaven() && (Number(state && state.collarExtend) || 0) >= 0.98;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.isAirlock && !fullyDocked) continue;
     if (d.isCollarInner && !extraRects) continue;
     const rA = roomRects[d.a] || (extraRects && extraRects[d.a]);
     const rB = roomRects[d.b] || (extraRects && extraRects[d.b]);
     if (d.standalone) {
       if (!extraRects) continue;
+    } else if (d.isAirlock) {
+      if (!rA) continue;
     } else if (!rA || !rB) {
       continue;
     }
@@ -2189,14 +2190,6 @@ function render() {
     ctx.stroke();
     drawRoomTileGrid(al, 'airlock');
     drawCornerRoomTag(al, 'AIRLOCK', shipTextCounterRot);
-    // Solid sealed bulkhead hatch bar on bottom of AIRLOCK whenever unsealed / undocked
-    if (!isDockedAtOakhaven() || (Number(state && state.collarExtend) || 0) < 0.98) {
-      ctx.fillStyle = '#384357';
-      ctx.strokeStyle = '#c29255';
-      ctx.lineWidth = 1.6;
-      ctx.fillRect(al.x + al.w * 0.16, al.y + al.h - 4, al.w * 0.68, 8);
-      ctx.strokeRect(al.x + al.w * 0.16, al.y + al.h - 4, al.w * 0.68, 8);
-    }
   }
 
   // Draw the 5 system rooms as clean open deck spaces
@@ -3245,7 +3238,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
   for (let i = 0; i < peers.length; i++) {
     const p = peers[i];
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
-    if (stationCovered && isCrewInOakhaven(p.x, p.y)) continue;
+    if (stationCovered && !p.eva && isCrewInOakhaven(p.x, p.y)) continue;
     drawCrewmateSprite({
       x: p.x,
       y: p.y,
@@ -3264,6 +3257,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
       maxHp: Math.max(1, Number(p.maxHp) || 100),
       hurtFlash: Number(p.hurtFlash) || 0,
       down: !!p.down,
+      eva: !!p.eva,
       label: p.name || 'Crew',
       textCounterRot
     }, sx, sy, shipW, shipH);
@@ -3272,7 +3266,7 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
 
 function drawCrewmate(sx, sy, shipW, shipH) {
   const stationCovered = !isDockedAtOakhaven() || getExteriorBlend() > 0.45;
-  if (stationCovered && isCrewInOakhaven(state.crew.x, state.crew.y)) return;
+  if (stationCovered && !state.crew.eva && isCrewInOakhaven(state.crew.x, state.crew.y)) return;
   const cx = sx + shipW * state.crew.x;
   const cy = sy + shipH * state.crew.y;
   window.__crewMetrics = {
@@ -3307,6 +3301,7 @@ function drawCrewmate(sx, sy, shipW, shipH) {
     maxHp: Math.max(1, Number(state.crew.maxHp) || 100),
     hurtFlash: Number(state.crew.hurtFlash) || 0,
     down: (Number(state.crew.respawnTimer) || 0) > 0,
+    eva: !!state.crew.eva,
     label: null,
     textCounterRot: 0
   }, sx, sy, shipW, shipH);
@@ -3331,10 +3326,19 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const flash = Math.max(0, Number(actor.flash) || 0);
 
   // Soft overhead contact shadow directly beneath the crewmate (no outer halo ring)
-  ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
-  ctx.beginPath();
-  ctx.ellipse(1.2, 1.8, 10.6, 9.6, 0, 0, Math.PI * 2);
-  ctx.fill();
+  if (!actor.eva) {
+    ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
+    ctx.beginPath();
+    ctx.ellipse(1.2, 1.8, 10.6, 9.6, 0, 0, Math.PI * 2);
+    ctx.fill();
+  } else {
+    // Subtle cyan EVA suit micro-thruster backpack rim glow in open space
+    ctx.strokeStyle = 'rgba(130, 224, 255, 0.55)';
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.arc(0, 0, 12.2, 0, Math.PI * 2);
+    ctx.stroke();
+  }
 
   // Top-down facing rotation (+X = forward toward visor/hands; 0 = nose-right)
   ctx.rotate(Number(actor.facingRad) || 0);

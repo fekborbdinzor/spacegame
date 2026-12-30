@@ -1401,7 +1401,7 @@ function update(dt) {
   const race = getCrewRace();
   const ignoreCol = !!race.ignorePropCollisions;
   const walkAspect = shipWalkAspect || (355 / 780);
-  const speedNorm = (CONFIG.crewWalkSpeed || 0.22) * (Number(race.speedMult) || 1.0); // scaled by race speed trait
+  const speedNorm = (CONFIG.crewWalkSpeed || 0.22) * (Number(race.speedMult) || 1.0) * (c.eva ? 1.15 : 1.0); // slight boost on EVA thrusters
   const canManualWalk = state.mode === 'playing' && !state.stationed && !state.mapMode;
   const mwX = canManualWalk ? ((walkKeys.d ? 1 : 0) - (walkKeys.a ? 1 : 0)) : 0;
   const mwY = canManualWalk ? ((walkKeys.s ? 1 : 0) - (walkKeys.w ? 1 : 0)) : 0;
@@ -1450,6 +1450,15 @@ function update(dt) {
       manualRoomChanged = true;
     }
     if (manualRoomChanged) syncUI();
+
+    // Subtle EVA micro-thruster puffs behind crewmate while floating in open space
+    if (c.eva && movedThisFrame && Math.random() < 0.45) {
+      const swP = Math.max(1, lastShipGeom.shipW || 780);
+      const shP = Math.max(1, lastShipGeom.shipH || 355);
+      const px = lastShipGeom.sx + c.x * swP - (mwX / uLen) * 11;
+      const py = lastShipGeom.sy + c.y * shP - ((mwY * walkAspect) / uLen) * 11;
+      spawnParticle(px, py, -(mwX / uLen) * (28 + Math.random() * 24), -((mwY * walkAspect) / uLen) * (28 + Math.random() * 24), 0.22 + Math.random() * 0.16, 1.8 + Math.random() * 1.4, '#b8f2ff');
+    }
   } else {
     if (wasManualWalking) {
       setWasManualWalking(false);
@@ -1592,7 +1601,7 @@ function update(dt) {
             break;
           }
         }
-        const obs = checkBoltStepObstacle(prevX, prevY, nx, ny);
+        const obs = b.eva ? { hit: false, door: null, prop: null } : checkBoltStepObstacle(prevX, prevY, nx, ny);
         if (obs.hit) {
           const hitDoor = obs.door;
           const hitProp = obs.prop;
@@ -1654,8 +1663,32 @@ function update(dt) {
     }
   }
 
-  // Safety recall: if the ship undocks while crew is inside Oakhaven Station, return them to ship AIRLOCK
-  if (!isDockedAtOakhaven() && isCrewInOakhaven(c.x, c.y)) {
+  // EVA spacewalk entry/exit via AIRLOCK hatch when undocked!
+  {
+    const airX0 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW;
+    const airX1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW;
+    const airTopY = SHIP_GRID.originY + 2 * SHIP_GRID.tileH;
+    const airBotY = SHIP_GRID.originY + 4 * SHIP_GRID.tileH;
+    const dockedNow = isDockedAtOakhaven();
+    if (!dockedNow && !c.eva && c.y > airBotY + 0.015 && c.x >= airX0 && c.x <= airX1) {
+      c.eva = true;
+      addLog('Stepping out into open space — EVA thrusters active!', 'cozy');
+      AudioEngine.playTone(180, 0.22, 'triangle', 0.07, 90);
+      syncUI();
+    } else if (c.eva && c.x >= airX0 && c.x <= airX1 && c.y >= airTopY && c.y <= airBotY - 0.02) {
+      c.eva = false;
+      c.targetRoom = 'airlock';
+      addLog('Back inside Airlock — mag-boots engaged.', 'ok');
+      AudioEngine.playTone(260, 0.14, 'sine', 0.06, 380);
+      syncUI();
+    } else if (dockedNow && c.eva && isCrewInOakhaven(c.x, c.y)) {
+      c.eva = false;
+      syncUI();
+    }
+  }
+
+  // Safety recall: if the ship undocks while crew is inside Oakhaven Station (not EVA), return them to ship AIRLOCK
+  if (!isDockedAtOakhaven() && !c.eva && isCrewInOakhaven(c.x, c.y)) {
     c.x = SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW;
     c.y = SHIP_GRID.originY + 3.0 * SHIP_GRID.tileH;
     c.tx = c.x;
@@ -1664,7 +1697,7 @@ function update(dt) {
     addLog('Airlock sealing on departure — returned to Airlock.', 'warn');
   }
 
-  // Smooth, zoom-independent On-Deck camera follow (stored in unzoomed world px so zoom stays dead-centered!)
+  // Smooth, zoom-independent On-Deck / EVA camera follow (stored in unzoomed world px so zoom stays dead-centered!)
   {
     const W = (viewportWrap && viewportWrap.clientWidth) || 1280;
     const H = (viewportWrap && viewportWrap.clientHeight) || 800;
@@ -1673,7 +1706,7 @@ function update(dt) {
     const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode;
     const headingDownToStation = c.y > SHIP_GRID.originY + 3.35 * SHIP_GRID.tileH && c.x > SHIP_GRID.originX + 7.5 * SHIP_GRID.tileW;
     const insideStation = c.y > SHIP_GRID.originY + 4.0 * SHIP_GRID.tileH;
-    if (onDeck && isDockedAtOakhaven() && (insideStation || headingDownToStation)) {
+    if (onDeck && (c.eva || (isDockedAtOakhaven() && (insideStation || headingDownToStation)))) {
       const sw = lastShipGeom.shipW || 780;
       const sh = lastShipGeom.shipH || 355;
       const crewLocalX = lastShipGeom.sx + c.x * sw;
@@ -1947,7 +1980,7 @@ function fireBlasterBolt() {
   let py = c.y;
   let muzzleBlocked = false;
   let blockedObs = null;
-  for (let rs = 1; rs <= raySteps; rs++) {
+  for (let rs = 1; !c.eva && rs <= raySteps; rs++) {
     const t = rs / raySteps;
     const rx = c.x + (mx - c.x) * t;
     const ry = c.y + (my - c.y) * t;
@@ -1963,7 +1996,7 @@ function fireBlasterBolt() {
     py = ry;
   }
   if (!Array.isArray(state.blasterBolts)) state.blasterBolts = [];
-  if (muzzleBlocked && blockedObs) {
+  if (muzzleBlocked && blockedObs && !c.eva) {
     // Immediate point-blank impact right on this side of the door/wall/prop (never shoots through!)
     const hitDoor = blockedObs.door;
     const hitProp = blockedObs.prop;
@@ -2026,7 +2059,8 @@ function fireBlasterBolt() {
     vy: sinA,
     ang,
     life: 1.15,
-    maxLife: 1.15
+    maxLife: 1.15,
+    eva: !!c.eva
   };
   state.blasterBolts.push(bolt);
   broadcastBlasterBolt(bolt);

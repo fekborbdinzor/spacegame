@@ -467,6 +467,7 @@ function handleServerMessage(msg) {
       if (Number.isFinite(Number(d.mhp))) peer.maxHp = Math.max(1, Number(d.mhp));
       if (Number.isFinite(Number(d.hf))) peer.hurtFlash = Number(d.hf);
       peer.down = !!d.dn;
+      peer.eva = !!d.eva;
       break;
     }
 
@@ -682,7 +683,8 @@ function buildCrewPayload() {
     hp: Math.round((Number(state.crew.hp) ?? 100) * 10) / 10,
     mhp: Math.max(1, Number(state.crew.maxHp) || 100),
     hf: Math.round((Number(state.crew.hurtFlash) || 0) * 100) / 100,
-    dn: (Number(state.crew.respawnTimer) || 0) > 0 ? 1 : 0
+    dn: (Number(state.crew.respawnTimer) || 0) > 0 ? 1 : 0,
+    eva: state.crew.eva ? 1 : 0
   };
 }
 

@@ -195,10 +195,6 @@ function findClosedDoorAtNorm(nx, ny) {
   const halfH = SHIP_GRID.tileW * 0.49;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.isAirlock && !docked) {
-      if (Math.abs(ny - d.ny) <= 0.028 && Math.abs(nx - d.nx) <= halfH) return d;
-      continue;
-    }
     if (d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
       if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= halfV) return d;
@@ -425,6 +421,10 @@ function isBlockedByLockedStationDoor(nx, ny) {
 }
 
 function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
+  if (state && state.crew && state.crew.eva) {
+    // Free EVA spacewalk in open space around the ship (clamped generously so you can't lose the ship)
+    return Math.abs(nx - 0.5) <= 12 && Math.abs(ny - 0.5) <= 24;
+  }
   if (!ignorePropCollisions && isBlockedBySolidProp(nx, ny)) return false;
   if (isBlockedByLockedStationDoor(nx, ny)) return false;
   const padX = 0.020; // keeps crewmate shoulders cleanly inside walls & closed doors
@@ -439,6 +439,15 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
   }
   if (docked && isPointInOakhavenTiles(nx, ny, 0.22)) {
     return true;
+  }
+  // Allow stepping straight out the undocked AIRLOCK hatch into EVA space!
+  if (!docked) {
+    const airX0 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW + 0.012;
+    const airX1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - 0.012;
+    const airBotY = SHIP_GRID.originY + 4 * SHIP_GRID.tileH;
+    if (nx >= airX0 && nx <= airX1 && ny >= airBotY - padY - 0.01 && ny <= airBotY + SHIP_GRID.tileH * 0.65) {
+      return true;
+    }
   }
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
@@ -628,11 +637,6 @@ function updateShipDoors(dt) {
   const path = state.crewPath || [];
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
-    if (d.isAirlock && !docked) {
-      d.open = Math.max(0, d.open - 6.0 * dt);
-      d.sounded = false;
-      continue;
-    }
     if (d.broken) {
       d.open = 1; // damaged out of HP -> jammed wide open until repaired with Deck Wrench
       continue;
@@ -810,7 +814,8 @@ function makeInitialState(keepStats = false) {
       respawnTimer: 0,
       hurtFlash: 0,
       meleeCooldown: 0,
-      acidLogCd: 0
+      acidLogCd: 0,
+      eva: false
     },
     asteroidSeed: Math.floor(Math.random() * 2147483647),
     inventory: makeInitialInventory(),
