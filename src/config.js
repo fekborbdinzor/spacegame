@@ -32,7 +32,7 @@ const CONFIG = {
   oakhavenOuterRingDestructible: false,   // Disabled for now (set true to test shattering the outer ring!)
   oakhavenOuterRingMaxHp: 600,            // Very tough outer ring armor HP (~300 max-power hits if enabled)
   oakhavenTurretFireInterval: 1.65,       // Seconds between hostile station defense shots
-  oakhavenTurretBoltDmg: 21,              // Damage per defense bolt (1.5x from 14; absorbed by ship shields first)
+  oakhavenTurretBoltDmg: 42,              // Damage per defense bolt (doubled from 21; absorbed by ship shields first)
   oakhavenTurretBoltSpeed: 6.2,           // Defense bolt speed (shipW/sec)
   scrapDropChance: 0.72,                  // Probability a shattered asteroid drops floating Salvage Scrap
   scrapPickupRadiusWorld: 1.05,           // Ship magnet-scoop radius for Scrap (EVA uses 0.6)

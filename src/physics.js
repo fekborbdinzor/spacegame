@@ -1289,9 +1289,11 @@ function update(dt) {
       state.oakhavenShieldHp = Math.min(oakShMax, (Number(state.oakhavenShieldHp) ?? oakShMax) + (Number(CONFIG.oakhavenShieldRegen) || 3.4) * dt);
     }
 
-    // Hostile Oakhaven Dome Defense Turret & world-space defense bolts (host-authoritative)
-    if (state.oakhavenTurretRecoil > 0) state.oakhavenTurretRecoil = Math.max(0, state.oakhavenTurretRecoil - dt * 5.5);
-    if (state.oakhavenTurretFlash > 0) state.oakhavenTurretFlash = Math.max(0, state.oakhavenTurretFlash - dt * 10.0);
+    // Hostile Oakhaven Dome Defense Turret & world-space defense bolts (alternating twin barrels!)
+    if (state.oakhavenTurretRecoilL > 0) state.oakhavenTurretRecoilL = Math.max(0, state.oakhavenTurretRecoilL - dt * 5.2);
+    if (state.oakhavenTurretRecoilR > 0) state.oakhavenTurretRecoilR = Math.max(0, state.oakhavenTurretRecoilR - dt * 5.2);
+    if (state.oakhavenTurretFlashL > 0) state.oakhavenTurretFlashL = Math.max(0, state.oakhavenTurretFlashL - dt * 9.5);
+    if (state.oakhavenTurretFlashR > 0) state.oakhavenTurretFlashR = Math.max(0, state.oakhavenTurretFlashR - dt * 9.5);
     if (!isGuest()) {
       const tHp = Number(state.oakhavenTurretHp) || 0;
       if (state.oakhavenHostile && tHp > 0 && !isDockedAtOakhaven()) {
@@ -1304,14 +1306,23 @@ function update(dt) {
           state.oakhavenTurretFireCd = (Number(state.oakhavenTurretFireCd) || 0) - dt;
           if (state.oakhavenTurretFireCd <= 0) {
             state.oakhavenTurretFireCd = Number(CONFIG.oakhavenTurretFireInterval) || 1.65;
-            state.oakhavenTurretRecoil = 1.0;
-            state.oakhavenTurretFlash = 1.0;
+            const sideIdx = state.oakhavenTurretBarrelSide ? 1 : 0;
+            state.oakhavenTurretBarrelSide = sideIdx ? 0 : 1;
+            if (sideIdx === 0) {
+              state.oakhavenTurretRecoilL = 1.0;
+              state.oakhavenTurretFlashL = 1.0;
+            } else {
+              state.oakhavenTurretRecoilR = 1.0;
+              state.oakhavenTurretFlashR = 1.0;
+            }
             const bSpd = Number(CONFIG.oakhavenTurretBoltSpeed) || 6.2;
-            const startR = 1.6 * SHIP_GRID.tileW;
+            const startR = 1.65 * SHIP_GRID.tileW;
+            const latOff = (sideIdx === 0 ? -0.19 : 0.19) * SHIP_GRID.tileW;
+            const perpAng = aimAng + Math.PI * 0.5;
             if (!Array.isArray(state.stationBolts)) state.stationBolts = [];
             state.stationBolts.push({
-              wx: OAKHAVEN_WORLD_CENTER.x + Math.cos(aimAng) * startR,
-              wy: OAKHAVEN_WORLD_CENTER.y + Math.sin(aimAng) * startR,
+              wx: OAKHAVEN_WORLD_CENTER.x + Math.cos(aimAng) * startR + Math.cos(perpAng) * latOff,
+              wy: OAKHAVEN_WORLD_CENTER.y + Math.sin(aimAng) * startR + Math.sin(perpAng) * latOff,
               vx: Math.cos(aimAng) * bSpd,
               vy: Math.sin(aimAng) * bSpd,
               ang: aimAng,
@@ -1548,12 +1559,21 @@ function update(dt) {
   const startCrewY = c.y;
 
   if (hasManualInput) {
+    let moveSpeedNorm = speedNorm;
+    const moveAng = Math.atan2(mwY * walkAspect, mwX);
     if (!isBlasterActiveOnDeck()) {
-      c.facingRad = Math.atan2(mwY * walkAspect, mwX);
+      c.facingRad = moveAng;
+    } else {
+      // Gradual backpedal slow-down: 0% penalty at 45° off dead-back, scaling smoothly up to 30% slower straight backwards!
+      const backAngleDiff = Math.abs(shortestAngleDiff(c.facingRad || 0, moveAng));
+      const degFromBack = (Math.PI - backAngleDiff) * (180 / Math.PI);
+      if (degFromBack < 45) {
+        moveSpeedNorm *= 1 - 0.30 * (1 - degFromBack / 45);
+      }
     }
     if (state.crewPath && state.crewPath.length > 0) state.crewPath.length = 0;
     const uLen = Math.hypot(mwX, mwY * walkAspect);
-    const stepDist = speedNorm * dt;
+    const stepDist = moveSpeedNorm * dt;
     const stepX = mwX !== 0 ? (mwX / uLen) * stepDist : 0;
     const stepY = mwY !== 0 ? ((mwY * walkAspect) / uLen) * (stepDist / walkAspect) : 0;
 

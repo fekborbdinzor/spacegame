@@ -380,9 +380,11 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.lineWidth = 2.0;
     ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Heavy armored rotating hub dome defense cannon (detailed octagonal turret ring + twin ribbed barrels + recoil!)
-    const tRec = Math.max(0, Number(state && state.oakhavenTurretRecoil) || 0) * tileW * 0.28;
-    const tFl = Math.max(0, Number(state && state.oakhavenTurretFlash) || 0);
+    // Heavy armored rotating hub dome defense cannon (detailed octagonal turret ring + alternating twin barrels!)
+    const tRecL = Math.max(0, Number(state && state.oakhavenTurretRecoilL) || 0) * tileW * 0.34;
+    const tRecR = Math.max(0, Number(state && state.oakhavenTurretRecoilR) || 0) * tileW * 0.34;
+    const tFlL = Math.max(0, Number(state && state.oakhavenTurretFlashL) || 0);
+    const tFlR = Math.max(0, Number(state && state.oakhavenTurretFlashR) || 0);
     ctx.save();
     // Base octagonal armored turret ring with corner bolts
     const ringR = Math.max(18, tileW * 1.15);
@@ -409,8 +411,12 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.fillStyle = 'rgba(0, 0, 0, 0.42)';
     roundedRect(-tileW * 0.65 + 3, -tileW * 0.56 + 4, tileW * 1.42, tileW * 1.12, 6);
     ctx.fill();
-    // Heavy twin ribbed barrels with cooling coils & brass muzzle brakes
-    for (const byOff of [-tileW * 0.28, tileW * 0.10]) {
+    // Heavy twin ribbed barrels with cooling coils & brass muzzle brakes (independent alternating recoil & flash!)
+    const barrels = [
+      { byOff: -tileW * 0.28, tRec: tRecL, tFl: tFlL },
+      { byOff:  tileW * 0.10, tRec: tRecR, tFl: tFlR }
+    ];
+    for (const { byOff, tRec, tFl } of barrels) {
       const bx0 = tileW * 0.22 - tRec;
       const bLen = tileW * 1.65;
       const bH = tileW * 0.18;
