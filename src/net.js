@@ -627,7 +627,8 @@ export function broadcastBlasterBolt(bolt) {
       vx: bolt.vx,
       vy: bolt.vy,
       ang: bolt.ang,
-      life: bolt.life
+      life: bolt.life,
+      eva: bolt.eva ? 1 : 0
     }
   });
 }

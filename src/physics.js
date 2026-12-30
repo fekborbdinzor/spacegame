@@ -1681,27 +1681,36 @@ function update(dt) {
             if (!shDown && (Number(state.oakhavenShieldHp) ?? shMax) > 0 && pDist > oakShR * 0.96 && oDist <= oakShR) {
               obs = { hit: true, door: null, prop: null };
               evaHitColor = '#8ce0ff';
-              if (!b.remote && !isGuest()) {
-                if (!state.oakhavenHostile) {
-                  state.oakhavenHostile = true;
-                  addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
-                  AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
-                }
-                state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? shMax) - 0.5);
-                state.oakhavenShieldFlash = 0.85;
-                state.oakhavenShieldHitAngle = Math.atan2(bWy - OAKHAVEN_WORLD_CENTER.y, bWx - OAKHAVEN_WORLD_CENTER.x);
-                if (state.oakhavenShieldHp <= 0) {
-                  state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
-                  addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
+              if (!b.remote) {
+                const hitAng = Math.atan2(bWy - OAKHAVEN_WORLD_CENTER.y, bWx - OAKHAVEN_WORLD_CENTER.x);
+                if (isGuest()) {
+                  sendShipCmd('blaster_hit', { kind: 'station_shield', dmg: 0.5, ang: hitAng });
+                } else {
+                  if (!state.oakhavenHostile) {
+                    state.oakhavenHostile = true;
+                    addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                    AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+                  }
+                  state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? shMax) - 0.5);
+                  state.oakhavenShieldFlash = 0.85;
+                  state.oakhavenShieldHitAngle = hitAng;
+                  if (state.oakhavenShieldHp <= 0) {
+                    state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
+                    addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
+                  }
                 }
               }
             } else if ((oDist <= oakOutR && oDist >= oakInR) || oDist <= oakHubR) {
               obs = { hit: true, door: null, prop: null };
               evaHitColor = '#ffb37a';
-              if (!b.remote && !isGuest() && !state.oakhavenHostile) {
-                state.oakhavenHostile = true;
-                addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
-                AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+              if (!b.remote) {
+                if (isGuest()) {
+                  sendShipCmd('blaster_hit', { kind: 'station_shield', dmg: 0 });
+                } else if (!state.oakhavenHostile) {
+                  state.oakhavenHostile = true;
+                  addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                  AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+                }
               }
             }
           }

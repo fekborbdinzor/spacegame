@@ -241,7 +241,8 @@ registerNetCallbacks({
       ang: Number(b.ang) || 0,
       life: Math.min(1.2, Number(b.life) || 1.0),
       maxLife: 1.15,
-      remote: true
+      remote: true,
+      eva: !!b.eva
     });
     AudioEngine.playBlaster();
   },
@@ -323,6 +324,23 @@ registerNetCallbacks({
               d.open = 1;
               AudioEngine.playAsteroidCrack();
               addLog(`${senderName} blasted a ${d.faction === 'station' ? 'station' : 'bulkhead'} door — jammed open!`, 'warn');
+            }
+          }
+        } else if (payload.kind === 'station_shield') {
+          const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
+          if (!state.oakhavenHostile) {
+            state.oakhavenHostile = true;
+            addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+            AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+          }
+          const dmg = Math.max(0, Math.min(5, Number.isFinite(Number(payload.dmg)) ? Number(payload.dmg) : 0.5));
+          if (dmg > 0 && (Number(state.oakhavenShieldDownTimer) || 0) <= 0) {
+            state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? oakShMax) - dmg);
+            state.oakhavenShieldFlash = 0.85;
+            if (Number.isFinite(Number(payload.ang))) state.oakhavenShieldHitAngle = Number(payload.ang);
+            if (state.oakhavenShieldHp <= 0) {
+              state.oakhavenShieldDownTimer = Number(CONFIG.oakhavenShieldDownSec) || 8.0;
+              addLog(`${CONFIG.originStation} shields DOWN! (${state.oakhavenShieldDownTimer.toFixed(0)}s reboot)`, 'warn');
             }
           }
         } else if (payload.kind === 'sys' && gameSettings.friendlyFire) {
