@@ -2605,19 +2605,21 @@ function render() {
     }
     ctx.restore();
   }
-  // Detached floating translucent prograde momentum chevron in Helm view (stays true even while ship spins!)
+  // Detached floating translucent prograde momentum chevron in Helm view (direction + magnitude!)
   if (state.stationed && state.stationPropId === 'nav' && !isDockedAtOakhaven() && (Number(state.velocity) || 0) > 0.002) {
+    const vel = Number(state.velocity) || 0;
+    const frac = Math.max(0, Math.min(1, vel / Math.max(0.1, CONFIG.maxForwardSpeed || 1.55)));
     const vAng = Math.atan2(Number(state.vy) || 0, Number(state.vx) || 0);
-    const orbitR = shipW * 0.72;
+    const orbitR = shipW * (0.58 + frac * 0.62); // extends outward with actual momentum magnitude!
     const ix = fShipCx + Math.cos(vAng) * orbitR;
     const iy = fShipCy + Math.sin(vAng) * orbitR;
     const invZ = 1 / Math.max(0.18, Math.min(1, state.zoom));
-    const s = Math.max(8, 11 * invZ);
+    const s = Math.max(7, (8 + frac * 6) * invZ);
     ctx.save();
     ctx.translate(ix, iy);
     ctx.rotate(vAng);
-    ctx.fillStyle = 'rgba(126, 232, 214, 0.48)';
-    ctx.strokeStyle = 'rgba(198, 255, 246, 0.78)';
+    ctx.fillStyle = `rgba(126, 232, 214, ${(0.28 + frac * 0.42).toFixed(3)})`;
+    ctx.strokeStyle = `rgba(198, 255, 246, ${(0.55 + frac * 0.40).toFixed(3)})`;
     ctx.lineWidth = Math.max(1.4, 1.8 * invZ);
     ctx.beginPath();
     ctx.moveTo(s * 1.15, 0);
@@ -2627,6 +2629,13 @@ function render() {
     ctx.closePath();
     ctx.fill();
     ctx.stroke();
+    ctx.restore();
+    // Crisp upright speed readout beside the chevron
+    ctx.save();
+    ctx.font = `700 ${Math.max(10, Math.round(11 * invZ))}px ui-sans-serif, system-ui, sans-serif`;
+    drawUprightText(`${vel.toFixed(2)}x`, ix + Math.cos(vAng) * (s * 2.1), iy + Math.sin(vAng) * (s * 2.1), -camRot, {
+      color: 'rgba(198, 255, 246, 0.85)'
+    });
     ctx.restore();
   }
 
