@@ -386,8 +386,8 @@ function toggleCargoCrate(forceState) {
 function registerHarmlessShotWarning(normX, normY, shooterName = '') {
   if (!state || state.oakhavenHostile) return false;
   const docked = isDockedAtOakhaven();
-  // Only get annoyed if the stray shot actually hits inside Oakhaven Station or its collar — never aboard your own ship!
-  const inStation = docked && isCrewInOakhaven(normX, normY);
+  // Only get annoyed if the shooter is genuinely inside Oakhaven Station or its collar (strict margin past airlock_collar!)
+  const inStation = docked && normY > SHIP_GRID.originY + 4.06 * SHIP_GRID.tileH;
   if (!inStation) return false;
   if ((Number(state.oakhavenWarnLevel) || 0) < 1) {
     state.oakhavenWarnLevel = 1;

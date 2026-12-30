@@ -4539,14 +4539,23 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   ctx.stroke();
   } // end race switch (human / android / ooze)
 
-  // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
-  if (isHandReturning) {
-    // Phase 2 of holster: blaster is stowed — empty right hand swings smoothly back out to resting side!
-    const retLen = armLen - 2.2 * eReturn;
-    const rx = (0.4 * (1 - eReturn)) + Math.cos(crossPivotAng) * retLen;
-    const ry = 8.9 + Math.sin(crossPivotAng) * retLen;
-    const handCol = raceId === 'android' ? '#d49b54'
-      : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
+  // Shared exact-shape animated hand helper (matches Android clamp & Chitin clawless leg pixel-for-pixel!)
+  const drawAnimatedHand = (hx, hy) => {
+    if (raceId === 'chitin') return; // Chitin's slim front leg ends directly at the grip (no big glove!)
+    if (raceId === 'android') {
+      ctx.save();
+      ctx.translate(hx, hy);
+      ctx.rotate(crossPivotAng);
+      ctx.fillStyle = '#d49b54';
+      ctx.strokeStyle = outline;
+      ctx.lineWidth = 1.25;
+      roundedRect(-1.3, -1.4, 2.6, 2.8, 0.8);
+      ctx.fill();
+      ctx.stroke();
+      ctx.restore();
+      return;
+    }
+    const handCol = raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
       : raceId === 'basalt' ? '#3b363c'
       : raceId === 'flora' ? (skin.leaf || '#7fd65c')
       : '#2d3748';
@@ -4554,9 +4563,18 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.strokeStyle = outline;
     ctx.lineWidth = 1.25;
     ctx.beginPath();
-    ctx.arc(rx, ry, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
+    ctx.arc(hx, hy, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
     ctx.fill();
     ctx.stroke();
+  };
+
+  // Repair torch / coffee mug / equipped inventory item held cleanly ahead of the right glove
+  if (isHandReturning) {
+    // Phase 2 of holster: blaster is stowed — empty right hand swings smoothly back out to resting side!
+    const retLen = armLen - 2.2 * eReturn;
+    const rx = (0.4 * (1 - eReturn)) + Math.cos(crossPivotAng) * retLen;
+    const ry = 8.9 + Math.sin(crossPivotAng) * retLen;
+    drawAnimatedHand(rx, ry);
   }
   if (actor.crewState === 'repair' && !(equippedItem && equippedItem.id === 'wrench')) {
     ctx.fillStyle = '#fff0a6';
@@ -4608,20 +4626,9 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       if (raceId === 'chitin') {
         drawCrossDrawArm(skin.leg || '#7a3e26', 1.4, 0.7, 2.0, 4.4, 8.2);
       }
-      const handCol = raceId === 'android' ? '#d49b54'
-        : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
-        : raceId === 'basalt' ? '#3b363c'
-        : raceId === 'flora' ? (skin.leaf || '#7fd65c')
-        : '#2d3748';
 
-      // Hand/glove drawn UNDER the blaster (matches static holding Z-order & exact (9.0, 8.9) offset!)
-      ctx.fillStyle = handCol;
-      ctx.strokeStyle = outline;
-      ctx.lineWidth = 1.25;
-      ctx.beginPath();
-      ctx.arc(drawGripX, drawGripY, raceId === 'basalt' ? 2.5 : 2.1, 0, Math.PI * 2);
-      ctx.fill();
-      ctx.stroke();
+      // Hand/glove drawn UNDER the blaster (matches static holding shape & exact (9.0, 8.9) offset!)
+      drawAnimatedHand(drawGripX, drawGripY);
 
       // Blaster drawn ON TOP of hand, rotated straight along the firing trajectory!
       ctx.save();

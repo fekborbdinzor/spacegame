@@ -2098,8 +2098,8 @@ function update(dt) {
             spawnParticle(hx, hy, Math.cos(ang) * spd, Math.sin(ang) * spd, 0.16 + Math.random() * 0.18, 1.8 + Math.random() * 1.5, col);
           }
           if (!b.remote && !b.bot && !b.eva && !damagedSomething && !state.oakhavenHostile) {
-            if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: hitNormX, y: hitNormY });
-            else registerHarmlessShotWarning(hitNormX, hitNormY);
+            if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: c.x, y: c.y });
+            else registerHarmlessShotWarning(c.x, c.y);
           }
           hit = true;
           break;
@@ -2984,8 +2984,8 @@ function fireBlasterBolt() {
     state.blasterFlash = 1.0;
     AudioEngine.playBlaster();
     if (!damagedSomething && !state.oakhavenHostile) {
-      if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: spawnX, y: spawnY });
-      else registerHarmlessShotWarning(spawnX, spawnY);
+      if (isGuest()) sendShipCmd('blaster_hit', { kind: 'warn_shot', x: c.x, y: c.y });
+      else registerHarmlessShotWarning(c.x, c.y);
     }
     return true;
   }
