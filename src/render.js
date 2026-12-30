@@ -3866,19 +3866,17 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
   const reachLeft = isOperating ? (4.8 + typeL) : (isWalkingAnim ? (-stride * 2.6) : 0);
   const reachRight = isOperating ? (4.8 + typeR) : (holdingProp ? (2.2 - kickBack) : (isWalkingAnim ? (stride * 2.6) : 0));
 
-  // Shared helper: renders the reaching cross-draw right forearm UNDER the shoulder cap & head (constant real arm length!)
-  const drawCrossDrawArm = (armCol, fillW, outW, shX = 0.4, shY = 8.9) => {
+  // Shared helper: renders the EXACT SAME roundedRect arm as static holding, hinged around the shoulder socket!
+  // Guarantees 0.0 px jump in width, length, outline, or elbow position at eDraw = 1!
+  const drawCrossDrawArm = (armCol, armH, strokeW, shX = 0.49, shY = 8.9, len = 8.41) => {
     ctx.save();
-    ctx.lineCap = 'round';
-    ctx.lineJoin = 'round';
+    ctx.translate(shX, shY);
+    ctx.rotate(crossPivotAng);
+    ctx.fillStyle = armCol;
     ctx.strokeStyle = outline;
-    ctx.lineWidth = outW;
-    ctx.beginPath();
-    ctx.moveTo(shX, shY);
-    ctx.lineTo(drawGripX, drawGripY);
-    ctx.stroke();
-    ctx.strokeStyle = armCol;
-    ctx.lineWidth = fillW;
+    ctx.lineWidth = strokeW;
+    roundedRect(0, -armH * 0.5, len, armH, armH * 0.5);
+    ctx.fill();
     ctx.stroke();
     ctx.restore();
   };
@@ -3921,7 +3919,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
         roundedRect(1.5 + reachRight * 0.45, 6.6, 6.2 + Math.max(0, reachRight * 0.5), 3.6, 1.8);
         ctx.fill(); ctx.stroke();
       } else {
-        drawCrossDrawArm(skin.arm || 'rgba(92, 232, 174, 0.86)', 2.6, 4.7, 1.5, 8.4);
+        drawCrossDrawArm(skin.arm || 'rgba(92, 232, 174, 0.86)', 3.6, 1.1, 2.49, 8.4, 7.3);
       }
     }
 
@@ -4000,7 +3998,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       roundedRect(-0.5 + reachRight * 0.45, 7.2, 7.2 + Math.max(0, reachRight * 0.55), 3.6, 1.1);
       ctx.fill(); ctx.stroke();
     } else {
-      drawCrossDrawArm('#6b7a90', 2.5, 4.8, 0.4, 8.9);
+      drawCrossDrawArm('#6b7a90', 3.6, 1.25, 0.49, 9.0, 8.41);
     }
     ctx.fillStyle = '#d49b54';
     roundedRect(5.8 + reachLeft, -10.4, 2.6, 2.8, 0.8);
@@ -4080,7 +4078,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       roundedRect(-0.5 + reachRight * 0.4, 7.4, 7.6 + Math.max(0, reachRight * 0.5), 4.6, 1.4);
       ctx.fill(); ctx.stroke();
     } else {
-      drawCrossDrawArm(skin.arm || '#534d52', 3.4, 5.8, 0.2, 9.5);
+      drawCrossDrawArm(skin.arm || '#534d52', 4.6, 1.35, 0.38, 9.7, 8.7);
     }
     ctx.fillStyle = '#3b363c';
     ctx.beginPath();
@@ -4322,7 +4320,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     }
     // Braided vine arms reaching forward
     if (isBlasterDraw) {
-      drawCrossDrawArm(skin.body || '#4fa346', 3.0, 5.2, 0.2, 8.6);
+      drawCrossDrawArm(skin.body || '#4fa346', 3.0, 1.1, 0.4, 8.9, 8.5);
     }
     for (const [side, rch] of [[-1, reachLeft], [1, reachRight]]) {
       if (side === 1 && isBlasterDraw) continue;
@@ -4436,7 +4434,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
     ctx.fill();
     ctx.stroke();
   } else {
-    drawCrossDrawArm(skin.arm || '#e3a246', 2.6, 5.0, 0.4, 8.9);
+    drawCrossDrawArm(skin.arm || '#e3a246', 3.8, 1.25, 0.49, 8.9, 8.41);
   }
 
   // Dark-slate gloves
@@ -4578,7 +4576,7 @@ function drawCrewmateSprite(actor, sx, sy, shipW, shipH) {
       // Forearm was already rendered UNDER the shoulder cap for exact Z-order & thickness!
       // Chitin renders its slim front leg here since it has no shoulder pad layer.
       if (raceId === 'chitin') {
-        drawCrossDrawArm(skin.leg || '#7a3e26', 1.25, 2.6, 2.0, 4.4);
+        drawCrossDrawArm(skin.leg || '#7a3e26', 1.4, 0.7, 2.0, 4.4, 8.2);
       }
       const handCol = raceId === 'android' ? '#d49b54'
         : raceId === 'ooze' ? (skin.arm || 'rgba(92, 232, 174, 0.90)')
