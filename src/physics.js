@@ -1894,14 +1894,27 @@ function update(dt) {
     if (Math.abs(state.deckFollowX) < 0.25 && tgtFx === 0) state.deckFollowX = 0;
     if (Math.abs(state.deckFollowY) < 0.25 && tgtFy === 0) state.deckFollowY = 0;
 
-    // Dynamic cursor-biased camera while in Weapons turret (balances smoothly between ship & cursor!)
+    // Un-cheesable cursor-biased turret camera (hard-capped in ship-relative world space, stronger bias when zoomed in!)
     let tgtTx = 0;
     let tgtTy = 0;
     if (state.mode === 'playing' && !state.mapMode && state.stationed && state.stationPropId === 'weapons' && state.lastAimClientX !== undefined) {
+      const zNow = Math.max(0.10, Number(state.zoom) || 0.16);
+      const swRef = Math.max(1, lastShipGeom.shipW || 780);
       const dx = (Number(state.lastAimClientX) || W * 0.5) - W * 0.5;
       const dy = (Number(state.lastAimClientY) || H * 0.5) - H * 0.5;
-      tgtTx = Math.max(-W * 0.20, Math.min(W * 0.20, -dx * 0.28));
-      tgtTy = Math.max(-H * 0.20, Math.min(H * 0.20, -dy * 0.28));
+      // Smoothly increase cursor bias as you zoom in (0.30 at far zoom -> 0.58 zoomed in!)
+      const zoomBias = Math.max(0.30, Math.min(0.58, 0.25 + zNow * 0.35));
+      // Hard max look radius in WORLD space (3.2 ship lengths from ship center — impossible to cheese infinitely!)
+      const maxLookPx = 3.2 * swRef * zNow;
+      let desX = Math.max(-W * 0.40, Math.min(W * 0.40, -dx * zoomBias));
+      let desY = Math.max(-H * 0.40, Math.min(H * 0.40, -dy * zoomBias));
+      const desLen = Math.hypot(desX, desY);
+      if (desLen > maxLookPx) {
+        desX = (desX / desLen) * maxLookPx;
+        desY = (desY / desLen) * maxLookPx;
+      }
+      tgtTx = desX;
+      tgtTy = desY;
     }
     const tAlpha = Math.min(1, dt * 6.5);
     state.turretCamX = (Number(state.turretCamX) || 0) + (tgtTx - (Number(state.turretCamX) || 0)) * tAlpha;

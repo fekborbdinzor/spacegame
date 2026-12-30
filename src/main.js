@@ -893,6 +893,10 @@ if (ui.mapClearWpBtn) ui.mapClearWpBtn.addEventListener('click', clearWaypoint);
 canvas.addEventListener('wheel', (e) => {
   e.preventDefault();
   if (state.mapMode) return;
+  if (isWeaponsStationed()) {
+    state.lastAimClientX = e.clientX;
+    state.lastAimClientY = e.clientY;
+  }
   const step = state.zoom <= 0.22 ? 0.025 : state.zoom <= 0.4 ? 0.04 : state.zoom <= 0.7 ? 0.06 : 0.1;
   if (e.deltaY > 0) {
     if (state.zoom <= ZOOM_MIN + 0.001) return;

@@ -1656,6 +1656,12 @@ kbd {
   box-shadow: 0 0 8px rgba(108, 180, 238, 0.38);
 }
 
+.sys-pip.on-weapons {
+  background: linear-gradient(180deg, #ffb485, #d46534);
+  border-color: #ffd7ba;
+  box-shadow: 0 0 8px rgba(255, 157, 107, 0.42);
+}
+
 .repair-btn {
   width: 100%;
   padding: 5px 8px;
@@ -2777,6 +2783,7 @@ body.map-open .log-overlay {
 .ctx-pdot.on-shields { background: #6cb4ee; border-color: #a9d6fb; box-shadow: 0 0 6px rgba(108, 180, 238, 0.45); }
 .ctx-pdot.on-engines { background: #58c0ae; border-color: #9be4d7; box-shadow: 0 0 6px rgba(88, 192, 174, 0.45); }
 .ctx-pdot.on-sensors { background: #f2b45a; border-color: #ffe0ad; box-shadow: 0 0 6px rgba(242, 180, 90, 0.45); }
+.ctx-pdot.on-weapons { background: #ff9d6b; border-color: #ffd4b8; box-shadow: 0 0 6px rgba(255, 157, 107, 0.48); }
 .ctx-pdot.fault { background: #e35d6a; border-color: #ff9aa3; }
 .sensor-tier-legend {
   display: grid;
