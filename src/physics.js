@@ -1811,9 +1811,15 @@ function update(dt) {
               }
             }
           }
-          // Spawn crisp impact sparks (coral/amber when Friendly Fire damages a door/console; teal otherwise)
-          const hx = lastShipGeom.sx + b.nx * sw;
-          const hy = lastShipGeom.sy + b.ny * sh;
+          // Spawn impact sparks right ON the actual door face / contact point (never floating in mid-air!)
+          let hitNormX = nx;
+          let hitNormY = ny;
+          if (hitDoor) {
+            if (hitDoor.dir === 'v') hitNormX = hitDoor.nx;
+            else hitNormY = hitDoor.ny;
+          }
+          const hx = lastShipGeom.sx + hitNormX * sw;
+          const hy = lastShipGeom.sy + hitNormY * sh;
           const sparkCount = (hitDoor && hitDoor.broken) ? 14 : 6;
           for (let k = 0; k < sparkCount; k++) {
             const ang = Math.atan2(-b.vy, -b.vx) + (Math.random() - 0.5) * (hitDoor && hitDoor.broken ? 2.4 : 1.4);

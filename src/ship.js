@@ -191,15 +191,15 @@ function getNearbyInteractable(nx, ny) {
 
 function findClosedDoorAtNorm(nx, ny) {
   const docked = isDockedAtOakhaven();
-  const halfV = SHIP_GRID.tileH * 0.49;
-  const halfH = SHIP_GRID.tileW * 0.49;
+  const halfV = SHIP_GRID.tileH * 0.45; // matches visual 0.86x door frame
+  const halfH = SHIP_GRID.tileW * 0.45;
   for (let i = 0; i < shipDoors.length; i++) {
     const d = shipDoors[i];
     if (d.broken || d.open >= 0.35) continue;
     if (d.dir === 'v') {
-      if (Math.abs(nx - d.nx) <= 0.015 && Math.abs(ny - d.ny) <= halfV) return d;
+      if (Math.abs(nx - d.nx) <= 0.0055 && Math.abs(ny - d.ny) <= halfV) return d;
     } else {
-      if (Math.abs(ny - d.ny) <= 0.028 && Math.abs(nx - d.nx) <= halfH) return d;
+      if (Math.abs(ny - d.ny) <= 0.011 && Math.abs(nx - d.nx) <= halfH) return d;
     }
   }
   return null;
@@ -536,13 +536,18 @@ function isWalkableCrewNorm(nx, ny, ignorePropCollisions = false) {
     if (d.dir === 'v') {
       const left = rA.x0 < rB.x0 ? rA : rB;
       const right = rA.x0 < rB.x0 ? rB : rA;
-      if (nx >= left.x1 - padX - 0.001 && nx <= right.x0 + padX + 0.001 && Math.abs(ny - d.ny) <= 0.048) {
+      // Clamp doorway pass-through inside the shared wall's [y0+padY, y1-padY] so you can never sink past a room wall!
+      const minY = Math.max(d.ny - 0.048, Math.max(left.y0, right.y0) + padY);
+      const maxY = Math.min(d.ny + 0.048, Math.min(left.y1, right.y1) - padY);
+      if (nx >= left.x1 - padX - 0.001 && nx <= right.x0 + padX + 0.001 && ny >= minY && ny <= maxY) {
         return true;
       }
     } else {
       const top = rA.y0 < rB.y0 ? rA : rB;
       const bot = rA.y0 < rB.y0 ? rB : rA;
-      if (ny >= top.y1 - padY - 0.001 && ny <= bot.y0 + padY + 0.001 && Math.abs(nx - d.nx) <= 0.024) {
+      const minX = Math.max(d.nx - 0.024, Math.max(top.x0, bot.x0) + padX);
+      const maxX = Math.min(d.nx + 0.024, Math.min(top.x1, bot.x1) - padX);
+      if (ny >= top.y1 - padY - 0.001 && ny <= bot.y0 + padY + 0.001 && nx >= minX && nx <= maxX) {
         return true;
       }
     }
