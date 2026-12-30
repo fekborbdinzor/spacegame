@@ -3003,9 +3003,10 @@ function drawShipProps(sx, sy, shipW, shipH) {
       ctx.fillStyle = col;
       ctx.fillRect(px + 5, py + ph * 0.86 - fillH, pw - 10, fillH);
       if (isNear) {
+        const dockedLock = isDockedAtOakhaven() && tgtV >= 0.5;
         ctx.save();
         ctx.font = '700 10px ui-sans-serif, system-ui, sans-serif';
-        drawUprightText(cyc ? '…' : (tgtV >= 0.5 ? '[E] VAC' : '[E] ATMO'), cx, py - 10, counterRot, { color: col });
+        drawUprightText(cyc ? '…' : (dockedLock ? 'DOCKED' : (tgtV >= 0.5 ? '[E] VAC' : '[E] ATMO')), cx, py - 10, counterRot, { color: dockedLock ? 'rgba(220, 210, 190, 0.55)' : col });
         ctx.restore();
       }
     } else if (p.id === 'nav') {

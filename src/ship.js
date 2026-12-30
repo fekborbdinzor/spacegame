@@ -446,6 +446,12 @@ function toggleAirlockAtmo(fromRemote = false) {
   }
   const curTarget = Number(state.airlockTargetAtmo);
   const next = (Number.isFinite(curTarget) ? curTarget : 1) >= 0.5 ? 0 : 1;
+  if (next === 0 && isDockedAtOakhaven()) {
+    AudioEngine.playTone(170, 0.08, 'triangle', 0.07, 130);
+    addLog(`Airlock sealed to ${CONFIG.originStation} — cannot vent while docked.`, 'cozy');
+    syncUI();
+    return false;
+  }
   state.airlockTargetAtmo = next;
   if (next === 0) {
     AudioEngine.playTone(300, 0.28, 'sawtooth', 0.045, 90);
