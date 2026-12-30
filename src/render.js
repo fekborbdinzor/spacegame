@@ -2,7 +2,7 @@
 import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
-import { getCrewRace, isDockedAtOakhaven, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, isDockedAtOakhaven, isCrewInOakhaven, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -295,15 +295,26 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.lineWidth = 3.2;
     ctx.beginPath(); ctx.arc(0, 0, domeR, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
 
-    // Glowing inner command skylight & beacon
-    ctx.fillStyle = 'rgba(255, 224, 160, 0.22)';
-    ctx.strokeStyle = docked ? pal.good : pal.warn;
+    // Glowing inner command skylight & beacon (shifts coral-red when hostile!)
+    const oakHostile = !!(state && state.oakhavenHostile);
+    ctx.fillStyle = oakHostile ? 'rgba(238, 111, 87, 0.24)' : 'rgba(255, 224, 160, 0.22)';
+    ctx.strokeStyle = oakHostile ? pal.bad : (docked ? pal.good : pal.warn);
     ctx.lineWidth = 2.0;
     ctx.beginPath(); ctx.arc(0, 0, domeR * 0.44, 0, Math.PI * 2); ctx.fill(); ctx.stroke();
-    ctx.fillStyle = docked ? pal.good : pal.warn;
+    ctx.fillStyle = oakHostile ? pal.bad : (docked ? pal.good : pal.warn);
     ctx.globalAlpha = pulse;
     ctx.beginPath(); ctx.arc(0, 0, Math.max(5, tileW * 0.28), 0, Math.PI * 2); ctx.fill();
     ctx.globalAlpha = 1;
+
+    // Stenciled "OHS" hull decal on the armored hub dome (matching SS Marigold's "SM" decal)
+    ctx.save();
+    ctx.rotate(textCounterRot);
+    ctx.fillStyle = 'rgba(243, 224, 184, 0.42)';
+    ctx.font = `800 ${Math.max(18, Math.round(tileW * 1.1))}px ui-sans-serif, system-ui, sans-serif`;
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText('OHS', 0, domeR * 0.72);
+    ctx.restore();
 
     ctx.restore();
   } else {
@@ -371,12 +382,21 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       if (lbl) drawCornerRoomTag(r, lbl, textCounterRot);
     }
 
-    // 5) Subtle seam outline around the 5x5 CORE HUB
+    // 5) Subtle seam outline & stenciled "OHS" floor decal inside the 5x5 CORE HUB
     const hubRct = rects.st_hub;
     if (hubRct) {
-      ctx.strokeStyle = 'rgba(218, 170, 96, 0.55)';
+      ctx.strokeStyle = state && state.oakhavenHostile ? 'rgba(238, 111, 87, 0.72)' : 'rgba(218, 170, 96, 0.55)';
       ctx.lineWidth = 1.6;
       ctx.strokeRect(hubRct.x, hubRct.y, hubRct.w, hubRct.h);
+      ctx.save();
+      ctx.translate(hubRct.x + hubRct.w * 0.5, hubRct.y + hubRct.h * 0.5);
+      ctx.rotate(textCounterRot);
+      ctx.fillStyle = 'rgba(243, 224, 184, 0.14)';
+      ctx.font = `800 ${Math.max(24, Math.round(tileW * 1.35))}px ui-sans-serif, system-ui, sans-serif`;
+      ctx.textAlign = 'center';
+      ctx.textBaseline = 'middle';
+      ctx.fillText('OHS', 0, 0);
+      ctx.restore();
     }
   }
 
@@ -397,7 +417,9 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.arc(0, 0, shieldR, 0, Math.PI * 2);
       ctx.fillStyle = `rgba(92, 198, 255, ${(0.025 + shFlash * 0.08).toFixed(3)})`;
       ctx.fill();
-      ctx.strokeStyle = `rgba(116, 214, 255, ${(0.16 + frac * 0.16 + shFlash * 0.48).toFixed(3)})`;
+      ctx.strokeStyle = (state && state.oakhavenHostile)
+        ? `rgba(255, 130, 110, ${(0.18 + frac * 0.16 + shFlash * 0.48).toFixed(3)})`
+        : `rgba(116, 214, 255, ${(0.16 + frac * 0.16 + shFlash * 0.48).toFixed(3)})`;
       ctx.lineWidth = 2.0 + shFlash * 3.0;
       ctx.stroke();
       // Localized glowing hit-ripple arc facing the incoming cannon pulse
@@ -422,14 +444,6 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       ctx.restore();
     }
   }
-
-  // 6) Upright station nameplate below the southern outer ring
-  ctx.save();
-  ctx.font = `700 ${Math.max(14, Math.round(tileW * 0.42))}px ui-sans-serif, system-ui, sans-serif`;
-  drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 28, textCounterRot, {
-    color: 'rgba(235, 224, 200, 0.90)'
-  });
-  ctx.restore();
 
   ctx.restore();
   return showCover ? null : rects;
@@ -2141,9 +2155,9 @@ function render() {
   ctx.lineTo(roomRects.sensors.x + roomRects.sensors.w * 0.45, roomRects.sensors.y + roomRects.sensors.h);
   ctx.stroke();
 
-  // Draw Galley (empty open deck bay; slightly lighter than exterior hull #252b38)
+  // Draw Galley (empty open deck bay; clearly lighter than exterior hull #252b38)
   const g = roomRects.galley;
-  ctx.fillStyle = '#363230';
+  ctx.fillStyle = '#453f3c';
   ctx.strokeStyle = '#6f5c44';
   ctx.lineWidth = 1.6;
   roundedRect(g.x, g.y, g.w, g.h, 4);
@@ -2155,7 +2169,7 @@ function render() {
 
   // Draw Navigation bay (open deck space; physical Helm console sits at bow window)
   const n = roomRects.nav;
-  ctx.fillStyle = '#2c3546';
+  ctx.fillStyle = '#384356';
   ctx.strokeStyle = state.stationPropId === 'nav' ? '#f2b45a' : '#6c624e';
   ctx.lineWidth = state.stationPropId === 'nav' ? 2.1 : 1.6;
   roundedRect(n.x, n.y, n.w, n.h, 4);
@@ -2167,7 +2181,7 @@ function render() {
   // Draw the 1x2 bow AIRLOCK bay right under NAV (docking hatch to Oakhaven Station below!)
   const al = roomRects.airlock;
   if (al) {
-    ctx.fillStyle = '#2d3748';
+    ctx.fillStyle = '#394458';
     ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#6c624e';
     ctx.lineWidth = 1.6;
     roundedRect(al.x, al.y, al.w, al.h, 3);
@@ -2905,7 +2919,7 @@ function drawRoom(key, r) {
   ctx.save();
   ctx.fillStyle = hasFault
     ? (blinkOn ? 'rgba(84, 30, 28, 0.88)' : 'rgba(46, 22, 22, 0.88)')
-    : '#303848';
+    : '#3d4759';
   const isWorn = !hasFault && sys.maint <= CONFIG.acuteFailureThreshold;
   ctx.strokeStyle = hasFault
     ? '#ee6f57'
@@ -3227,9 +3241,11 @@ function drawDeckPings(sx, sy, shipW, shipH, textCounterRot = 0) {
 function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
   const peers = getRemoteCrewList();
   if (!peers || peers.length === 0) return;
+  const stationCovered = !isDockedAtOakhaven() || getExteriorBlend() > 0.45;
   for (let i = 0; i < peers.length; i++) {
     const p = peers[i];
     if (!p || !Number.isFinite(p.x) || !Number.isFinite(p.y)) continue;
+    if (stationCovered && isCrewInOakhaven(p.x, p.y)) continue;
     drawCrewmateSprite({
       x: p.x,
       y: p.y,
@@ -3255,6 +3271,8 @@ function drawRemoteCrewmates(sx, sy, shipW, shipH, textCounterRot = 0) {
 }
 
 function drawCrewmate(sx, sy, shipW, shipH) {
+  const stationCovered = !isDockedAtOakhaven() || getExteriorBlend() > 0.45;
+  if (stationCovered && isCrewInOakhaven(state.crew.x, state.crew.y)) return;
   const cx = sx + shipW * state.crew.x;
   const cy = sy + shipH * state.crew.y;
   window.__crewMetrics = {

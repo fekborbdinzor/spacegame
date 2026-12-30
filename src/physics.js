@@ -1606,6 +1606,11 @@ function update(dt) {
               AudioEngine.playTone(210, 0.08, 'sawtooth', 0.06, 115);
             } else {
               hitDoor.hp = Math.max(0, hitDoor.hp - dDmg);
+              if (hitDoor.faction === 'station' && !state.oakhavenHostile) {
+                state.oakhavenHostile = true;
+                addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+                AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+              }
               if (hitDoor.hp <= 0 && !hitDoor.broken) {
                 hitDoor.broken = true;
                 hitDoor.open = 1;

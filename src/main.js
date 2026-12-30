@@ -310,6 +310,11 @@ registerNetCallbacks({
           if (d && (d.faction === 'station' || gameSettings.friendlyFire)) {
             const dmg = Math.max(0, Math.min(50, Number(payload.dmg) || 25));
             d.hp = Math.max(0, d.hp - dmg);
+            if (d.faction === 'station' && !state.oakhavenHostile) {
+              state.oakhavenHostile = true;
+              addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+              AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+            }
             if (d.hp <= 0 && !d.broken) {
               d.broken = true;
               d.open = 1;

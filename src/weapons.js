@@ -452,6 +452,11 @@ function updateWeaponsAndPulses(dt) {
     const oakShMax = Math.max(1, Number(state.oakhavenShieldMax) || Number(CONFIG.oakhavenShieldMax) || 28);
     if (!oakShDown && (Number(state.oakhavenShieldHp) ?? oakShMax) > 0 && movingInward && prevOakDist > oakShieldR * 0.96 && curOakDist <= oakShieldR) {
       hit = true;
+      if (!state.oakhavenHostile) {
+        state.oakhavenHostile = true;
+        addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+        AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+      }
       const dmg = (Number(p.pwr) || 1) >= 3 ? (Number(CONFIG.oakhavenMaxPowerCannonDmg) || 2) : 1;
       state.oakhavenShieldHp = Math.max(0, (Number(state.oakhavenShieldHp) ?? oakShMax) - dmg);
       state.oakhavenShieldFlash = 1;
@@ -473,6 +478,11 @@ function updateWeaponsAndPulses(dt) {
       const oakHullR = OAKHAVEN_RING_OUTER_TILES * SHIP_GRID.tileW;
       if (prevOakDist > oakHullR * 0.96 && curOakDist <= oakHullR) {
         hit = true;
+        if (!state.oakhavenHostile) {
+          state.oakhavenHostile = true;
+          addLog(`${CONFIG.originStation} has turned HOSTILE — station bulkheads locked!`, 'warn');
+          AudioEngine.playTone(150, 0.24, 'sawtooth', 0.08, 95);
+        }
         state.oakhavenShieldFlash = 0.7;
         state.oakhavenShieldHitAngle = Math.atan2(p.wy - oakCy, p.wx - oakCx);
         const sxPos = (lastShipGeom.sx + lastShipGeom.shipW * 0.5) + (p.wx - state.shipX) * shipWRef;

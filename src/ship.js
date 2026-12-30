@@ -545,6 +545,12 @@ function updateShipDoors(dt) {
       d.open = 1; // damaged out of HP -> jammed wide open until repaired with Deck Wrench
       continue;
     }
+    if (d.faction === 'station' && state.oakhavenHostile) {
+      // Hostile station locks intact bulkheads (players must blast them open!)
+      d.open = Math.max(0, d.open - 5.5 * dt);
+      d.sounded = false;
+      continue;
+    }
     const dist = Math.hypot(cx - d.nx, cy - d.ny);
     let onUpcomingPath = false;
     const lookLimit = Math.min(path.length, 3);
@@ -655,6 +661,7 @@ function makeInitialState(keepStats = false) {
     oakhavenShieldDownTimer: 0,
     oakhavenShieldFlash: 0,
     oakhavenShieldHitAngle: 0,
+    oakhavenHostile: false,
     explosionTimer: 0,
     explosionDuration: 2.45,
     coreFlash: 0,
