@@ -2211,6 +2211,7 @@ function render() {
     ctx.fill();
   }
 
+  const engPower = state.systems.engines.fault === 'stall' ? 0 : state.systems.engines.power;
   // Active Brake [B]: bright 4-corner retro-thruster jets selling stopping weight!
   if (isBrakeActive() && engPower > 0 && (Number(state.velocity) || 0) > 0.005) {
     const bLen = 22 * (0.8 + Math.random() * 0.35);
@@ -2257,7 +2258,6 @@ function render() {
   }
 
   // Engine thruster plumes: strictly from ACTIVE thrust (zero plumes while holding cruise speed or coasting!)
-  const engPower = state.systems.engines.fault === 'stall' ? 0 : state.systems.engines.power;
   const thrVal = Math.max(-100, Math.min(100, Number(state.throttle) || 0));
   const thrustDir = Number(state.engineThrustDir) || 0;
   const fwdFrac = thrustDir > 0 ? Math.max(0.35, Math.abs(thrVal) / 100) : (thrVal > 0 ? thrVal / 100 : 0);
