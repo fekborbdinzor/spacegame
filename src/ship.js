@@ -16,8 +16,8 @@ function isDockedAtOakhaven() {
 }
 
 function isCrewInOakhaven(nx, ny) {
-  const x = nx !== undefined ? nx : (state && state.crew ? state.crew.x : 0);
-  return x < SHIP_GRID.originX;
+  const y = ny !== undefined ? ny : (state && state.crew ? state.crew.y : 0);
+  return y > SHIP_GRID.originY + 4 * SHIP_GRID.tileH;
 }
 
 function makeShipDoors() {
@@ -229,13 +229,9 @@ function isInsideShipDeckNorm(nx, ny) {
   const padY = 0.026;
   const x0 = SHIP_GRID.originX + padX;
   const y0 = SHIP_GRID.originY + padY;
-  const midY = SHIP_GRID.originY + 2 * SHIP_GRID.tileH;
   const y1 = SHIP_GRID.originY + 4 * SHIP_GRID.tileH - padY;
-  const topX1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - padX;
-  const botX1 = SHIP_GRID.originX + 8 * SHIP_GRID.tileW - padX;
-  const inTopRow = nx >= x0 && nx <= topX1 && ny >= y0 && ny <= midY;
-  const inBotRow = nx >= x0 && nx <= botX1 && ny >= midY && ny <= y1;
-  if (inTopRow || inBotRow) return true;
+  const x1 = SHIP_GRID.originX + 9 * SHIP_GRID.tileW - padX;
+  if (nx >= x0 && nx <= x1 && ny >= y0 && ny <= y1) return true;
   if (isDockedAtOakhaven()) {
     const sKeys = Object.keys(OAKHAVEN_NORM_BOUNDS);
     for (let i = 0; i < sKeys.length; i++) {

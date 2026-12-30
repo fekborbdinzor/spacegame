@@ -1541,24 +1541,26 @@ function update(dt) {
     }
   }
 
-  // Safety recall: if the ship undocks while crew is inside Oakhaven Station, return them to Galley
+  // Safety recall: if the ship undocks while crew is inside Oakhaven Station, return them to ship AIRLOCK
   if (!isDockedAtOakhaven() && isCrewInOakhaven(c.x, c.y)) {
-    c.x = SHIP_GRID.originX + 0.55 * SHIP_GRID.tileW;
-    c.y = SHIP_GRID.originY + 0.85 * SHIP_GRID.tileH;
+    c.x = SHIP_GRID.originX + 8.5 * SHIP_GRID.tileW;
+    c.y = SHIP_GRID.originY + 3.0 * SHIP_GRID.tileH;
     c.tx = c.x;
     c.ty = c.y;
-    c.targetRoom = 'galley';
-    addLog('Airlock sealing on departure — returned to Galley.', 'warn');
+    c.targetRoom = 'airlock';
+    addLog('Airlock sealing on departure — returned to Airlock.', 'warn');
   }
 
-  // Smooth On-Deck camera follow when walking out into Oakhaven Station (0,0 locked when aboard ship)
+  // Smooth On-Deck camera follow when walking down through AIRLOCK into Oakhaven Station
   {
     const W = (viewportWrap && viewportWrap.clientWidth) || 1280;
     const H = (viewportWrap && viewportWrap.clientHeight) || 800;
     let tgtFx = 0;
     let tgtFy = 0;
     const onDeck = state.mode === 'playing' && !state.stationed && !state.mapMode && state.zoom >= 0.4;
-    if (onDeck && isDockedAtOakhaven() && c.x < SHIP_GRID.originX + 0.6 * SHIP_GRID.tileW) {
+    const headingDownToStation = c.y > SHIP_GRID.originY + 3.35 * SHIP_GRID.tileH && c.x > SHIP_GRID.originX + 7.5 * SHIP_GRID.tileW;
+    const insideStation = c.y > SHIP_GRID.originY + 4.0 * SHIP_GRID.tileH;
+    if (onDeck && isDockedAtOakhaven() && (insideStation || headingDownToStation)) {
       const sw = lastShipGeom.shipW || 780;
       const sh = lastShipGeom.shipH || 355;
       const crewLocalX = lastShipGeom.sx + c.x * sw;

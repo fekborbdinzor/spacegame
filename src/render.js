@@ -1,5 +1,5 @@
 // Canvas 2D rendering routines (decoupled from simulation state transitions).
-import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_GRID, OAKHAVEN_ATRIUMS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
+import { CONFIG, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_GRID, OAKHAVEN_ATRIUMS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, getStatusPalette } from './state.js';
 import { getCrewRace, isDockedAtOakhaven, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
@@ -33,46 +33,115 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
   const rects = buildOakhavenRects(sx, sy, shipW, shipH);
   const timeSec = performance.now() * 0.001;
 
+  // Circular orbital ring center & radii (wraps cleanly around ALL pure square-grid rooms!)
+  const ringCx = ox + OAKHAVEN_CENTER_TILE.cx * tileW;
+  const ringCy = oy + OAKHAVEN_CENTER_TILE.cy * tileH;
+  const outerR = OAKHAVEN_RING_OUTER_TILES * tileW;
+  const innerR = OAKHAVEN_RING_INNER_TILES * tileW;
+  const midR = (outerR + innerR) * 0.5;
+
   ctx.save();
 
-  // Outer brass structural hull backing for the crisp 14x10 square-grid ring (no curved walls!)
-  const hullX = ox - 16 * tileW - 8;
-  const hullY = oy - 4 * tileH - 8;
-  const hullW = 14 * tileW + 16;
-  const hullH = 10 * tileH + 16;
-  ctx.fillStyle = '#242b38';
+  // 1) Classic circular orbital ring shell & radial truss spokes (outer silhouette!)
+  ctx.save();
+  ctx.translate(ringCx, ringCy);
+
+  // Subtle recessed metallic ring shadow
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR + 6, 0, Math.PI * 2);
+  ctx.fillStyle = 'rgba(8, 12, 20, 0.35)';
+  ctx.fill();
+
+  // 8 structural radial spoke struts tying the ring to the central hub dome
+  ctx.strokeStyle = '#333d50';
+  ctx.lineWidth = Math.max(8, tileW * 0.24);
+  ctx.beginPath();
+  for (let i = 0; i < 8; i++) {
+    const a = (i * Math.PI) / 4;
+    ctx.moveTo(Math.cos(a) * (tileW * 1.4), Math.sin(a) * (tileW * 1.4));
+    ctx.lineTo(Math.cos(a) * outerR, Math.sin(a) * outerR);
+  }
+  ctx.stroke();
+
+  // Dark metallic circular ring annulus (evenodd cutout leaves open space in the middle!)
+  ctx.beginPath();
+  ctx.arc(0, 0, outerR, 0, Math.PI * 2, false);
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2, true);
+  ctx.fillStyle = '#222936';
+  ctx.fill('evenodd');
+
+  // Brass outer & inner circular trims
   ctx.strokeStyle = '#c29255';
   ctx.lineWidth = 3.2;
   ctx.beginPath();
-  ctx.rect(hullX, hullY, hullW, hullH);
-  // Cut out the two crisp rectangular 6x2 star-viewing space atriums
-  for (const at of OAKHAVEN_ATRIUMS) {
-    ctx.rect(ox + at.c * tileW, oy + at.r * tileH, at.w * tileW, at.h * tileH);
-  }
-  ctx.fill('evenodd');
-  ctx.strokeRect(hullX, hullY, hullW, hullH);
+  ctx.arc(0, 0, outerR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.lineWidth = 2.0;
+  ctx.beginPath();
+  ctx.arc(0, 0, innerR, 0, Math.PI * 2);
+  ctx.stroke();
 
-  // Docking airlock bridge frame (connecting Oakhaven Docking Bay straight into Ship Galley)
-  if (docked) {
-    ctx.fillStyle = '#252f40';
-    ctx.strokeStyle = '#c29255';
-    ctx.lineWidth = 2.6;
-    ctx.fillRect(ox - 2 * tileW, oy - 4, 2 * tileW, 2 * tileH + 8);
-    ctx.strokeRect(ox - 2 * tileW, oy - 4, 2 * tileW, 2 * tileH + 8);
-  }
+  // Subtle dashed structural seam around mid-ring
+  ctx.save();
+  ctx.setLineDash([12, 16]);
+  ctx.strokeStyle = 'rgba(218, 170, 96, 0.22)';
+  ctx.lineWidth = 1.4;
+  ctx.beginPath();
+  ctx.arc(0, 0, midR, 0, Math.PI * 2);
+  ctx.stroke();
+  ctx.restore();
 
-  // Draw each orthogonal square-grid station room
+  // Pulsing perimeter navigation beacons around the outer ring
+  const pulse = 0.45 + 0.55 * Math.sin(timeSec * 3.4);
+  ctx.fillStyle = docked ? pal.good : pal.warn;
+  ctx.globalAlpha = pulse;
+  for (let i = 0; i < 12; i++) {
+    const a = (i * Math.PI * 2) / 12;
+    ctx.beginPath();
+    ctx.arc(Math.cos(a) * (outerR - 7), Math.sin(a) * (outerR - 7), 3.6, 0, Math.PI * 2);
+    ctx.fill();
+  }
+  ctx.globalAlpha = 1;
+
+  // Central round command hub dome backing (sits right behind the square-grid CORE HUB room)
+  const hubR = tileW * 2.35;
+  const hubGrad = ctx.createRadialGradient(-hubR * 0.25, -hubR * 0.25, hubR * 0.1, 0, 0, hubR);
+  hubGrad.addColorStop(0, '#3e485c');
+  hubGrad.addColorStop(0.6, '#262e3e');
+  hubGrad.addColorStop(1, '#181e2a');
+  ctx.fillStyle = hubGrad;
+  ctx.strokeStyle = '#c29255';
+  ctx.lineWidth = 2.6;
+  ctx.beginPath();
+  ctx.arc(0, 0, hubR, 0, Math.PI * 2);
+  ctx.fill();
+  ctx.stroke();
+
+  ctx.restore(); // end ringCx/ringCy
+
+  // 2) Vertical docking collar truss frame connecting NORTH RING straight up to ship AIRLOCK
+  const spG = OAKHAVEN_GRID.st_spoke;
+  const spX = ox + spG.c * tileW;
+  const spY = oy + spG.r * tileH;
+  const spH = spG.h * tileH;
+  ctx.fillStyle = '#242d3d';
+  ctx.strokeStyle = '#c29255';
+  ctx.lineWidth = 2.6;
+  ctx.fillRect(spX - 4, spY - 2, tileW + 8, spH + 4);
+  ctx.strokeRect(spX - 4, spY - 2, tileW + 8, spH + 4);
+
+  // 3) Crisp PURE SQUARE-GRID walkable interior rooms (zero curved walls, zero diagonal-only seams!)
   for (const [key, r] of Object.entries(rects)) {
-    if (key === 'st_airlock' && !docked) continue;
-    ctx.fillStyle = key === 'st_airlock' ? '#1f2938' : '#18202c';
-    ctx.strokeStyle = '#625a48';
-    ctx.lineWidth = 1.4;
+    if (key === 'st_spoke' && !docked) continue;
+    ctx.fillStyle = key === 'st_spoke' ? '#202a39' : '#18202c';
+    ctx.strokeStyle = '#a87d4b';
+    ctx.lineWidth = 1.8;
     ctx.fillRect(r.x, r.y, r.w, r.h);
     ctx.strokeRect(r.x, r.y, r.w, r.h);
 
     // Exact square tile grid lines matching SS Marigold
     const g = OAKHAVEN_GRID[key];
-    ctx.strokeStyle = 'rgba(218, 170, 96, 0.14)';
+    ctx.strokeStyle = 'rgba(218, 170, 96, 0.16)';
     ctx.lineWidth = 1;
     ctx.beginPath();
     for (let c = 1; c < g.w; c++) {
@@ -87,40 +156,38 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     }
     ctx.stroke();
 
-    // Subtle corner room tag
     if (r.label) {
       drawCornerRoomTag(r, r.label, textCounterRot);
     }
   }
 
-  // Crisp brass rims around the two 6x2 open space atriums
-  ctx.strokeStyle = '#c29255';
-  ctx.lineWidth = 2.4;
+  // 4) Two crisp 3x2 glass-railed space-viewing atriums (open starlight windows!)
   for (const at of OAKHAVEN_ATRIUMS) {
     const ax = ox + at.c * tileW;
     const ay = oy + at.r * tileH;
-    ctx.strokeRect(ax, ay, at.w * tileW, at.h * tileH);
-    // Faint glass rail inner inset line
-    ctx.strokeStyle = 'rgba(130, 210, 230, 0.30)';
-    ctx.lineWidth = 1.2;
-    ctx.strokeRect(ax + 4, ay + 4, at.w * tileW - 8, at.h * tileH - 8);
+    const aw = at.w * tileW;
+    const ah = at.h * tileH;
+    ctx.fillStyle = 'rgba(10, 16, 26, 0.58)';
+    ctx.fillRect(ax, ay, aw, ah);
     ctx.strokeStyle = '#c29255';
-    ctx.lineWidth = 2.4;
+    ctx.lineWidth = 2.0;
+    ctx.strokeRect(ax, ay, aw, ah);
+    ctx.strokeStyle = 'rgba(130, 210, 230, 0.34)';
+    ctx.lineWidth = 1.2;
+    ctx.strokeRect(ax + 4, ay + 4, aw - 8, ah - 8);
   }
 
-  // Subtle pulsing beacon strips along the docking airlock collar
-  const pulse = 0.45 + 0.55 * Math.sin(timeSec * 3.5);
+  // 5) Docking collar beacon lights right under ship AIRLOCK
   ctx.fillStyle = docked ? pal.good : pal.warn;
   ctx.globalAlpha = pulse;
-  const collarX = ox - 2 * tileW + 2;
-  ctx.fillRect(collarX, oy + 4, 4, 10);
-  ctx.fillRect(collarX, oy + 2 * tileH - 14, 4, 10);
+  ctx.fillRect(spX + 5, spY + 2, 10, 4);
+  ctx.fillRect(spX + tileW - 15, spY + 2, 10, 4);
   ctx.globalAlpha = 1;
 
-  // Upright station nameplate above the north promenade
+  // 6) Upright station nameplate below the southern outer ring
   ctx.save();
   ctx.font = '700 12px ui-sans-serif, system-ui, sans-serif';
-  drawUprightText(CONFIG.originStation.toUpperCase(), ox - 9 * tileW, oy - 4 * tileH - 22, textCounterRot, {
+  drawUprightText(CONFIG.originStation.toUpperCase(), ringCx, ringCy + outerR + 22, textCounterRot, {
     color: 'rgba(235, 224, 200, 0.90)'
   });
   ctx.restore();
@@ -1772,31 +1839,6 @@ function render() {
   ctx.fill();
 
   // Structural plating bay filling the empty 1x2 space beneath Nav's protruding bow tile (col 8, rows 2..3)
-  {
-    const bayX = gridLeftX + 8 * tileW;
-    const bayY = gridTopY + 2 * tileH;
-    const bayW = tileW;
-    const bayH = 2 * tileH;
-    ctx.save();
-    ctx.fillStyle = '#141923';
-    ctx.strokeStyle = 'rgba(108, 120, 148, 0.28)';
-    ctx.lineWidth = 1.2;
-    ctx.fillRect(bayX, bayY, bayW, bayH);
-    ctx.strokeRect(bayX, bayY, bayW, bayH);
-    ctx.beginPath();
-    ctx.rect(bayX, bayY, bayW, bayH);
-    ctx.clip();
-    ctx.strokeStyle = 'rgba(168, 125, 75, 0.14)';
-    ctx.lineWidth = 1.2;
-    const step = Math.max(8, tileH * 0.28);
-    for (let d = -bayH; d < bayW + bayH; d += step) {
-      ctx.moveTo(bayX + d, bayY);
-      ctx.lineTo(bayX + d - bayH * 0.65, bayY + bayH);
-    }
-    ctx.stroke();
-    ctx.restore();
-  }
-
   // Cockpit observation glass at bow
   const glassGrad = ctx.createLinearGradient(sx + shipW * 0.88, sy + shipH * 0.3, sx + shipW * 0.97, sy + shipH * 0.7);
   glassGrad.addColorStop(0, 'rgba(122, 206, 212, 0.55)');
@@ -1870,6 +1912,19 @@ function render() {
   ctx.stroke();
   drawRoomTileGrid(n, 'nav');
   drawCornerRoomTag(n, 'NAV', shipTextCounterRot);
+
+  // Draw the 1x2 bow AIRLOCK bay right under NAV (docking hatch to Oakhaven Station below!)
+  const al = roomRects.airlock;
+  if (al) {
+    ctx.fillStyle = '#1d2633';
+    ctx.strokeStyle = isDockedAtOakhaven() ? getStatusPalette().good : '#6c624e';
+    ctx.lineWidth = 1.6;
+    roundedRect(al.x, al.y, al.w, al.h, 3);
+    ctx.fill();
+    ctx.stroke();
+    drawRoomTileGrid(al, 'airlock');
+    drawCornerRoomTag(al, 'AIRLOCK', shipTextCounterRot);
+  }
 
   // Draw the 5 system rooms as clean open deck spaces
   for (const key of sysKeys) {
