@@ -1311,6 +1311,22 @@ window.addEventListener('keydown', (e) => {
       return;
     }
   }
+  if (k === 'x' && isCrewInNav() && !e.repeat) {
+    // All-stop & center helm!
+    state.turnLockDir = 0;
+    setThrottle(0, true);
+    setHelmSteer(0, true);
+    addLog('All stop — helm centered.', 'cozy');
+    syncUI();
+    return;
+  }
+  if (k === 'c' && isCrewInNav() && !e.repeat) {
+    // Center helm lever (unlocks permanent turn too!)
+    state.turnLockDir = 0;
+    setHelmSteer(0, true);
+    syncUI();
+    return;
+  }
   if (k in keysHeld) {
     if (!isCrewInNav()) return;
     // Shift + W/A/S/D fires cardinal RCS nudge thrusters WITHOUT changing throttle or helm steering!
@@ -1319,8 +1335,23 @@ window.addEventListener('keydown', (e) => {
       keysHeld[k] = false;
       return;
     }
+    // Alt + A/D locks in a permanent turn sequence until C, X, or pressing A/D again!
+    if (e.altKey && (k === 'a' || k === 'd') && !e.repeat) {
+      e.preventDefault();
+      const lockDir = k === 'd' ? 1 : -1;
+      state.turnLockDir = state.turnLockDir === lockDir ? 0 : lockDir;
+      if (state.turnLockDir !== 0) {
+        setHelmSteer(state.turnLockDir * 100, true);
+        addLog(`Helm turn locked ${state.turnLockDir > 0 ? 'STARBOARD' : 'PORT'} (C or A/D to unlock).`, 'cozy');
+      } else {
+        setHelmSteer(0, true);
+      }
+      syncUI();
+      return;
+    }
     if (!e.repeat) {
       keysHeld[k] = true;
+      if (k === 'a' || k === 'd') state.turnLockDir = 0;
       if (k === 'b') {
         syncUI();
         return;

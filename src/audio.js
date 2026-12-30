@@ -232,6 +232,40 @@ const AudioEngine = {
     src.stop(now + dur);
   },
 
+  // Soft airy gas-hiss burst for Shift+WASD RCS nudge thrusters
+  playRcsHiss(vol = 0.042) {
+    if (!this.ctx || !this.enabled) return;
+    const now = this.ctx.currentTime;
+    const dur = 0.14;
+    const len = Math.floor(this.ctx.sampleRate * dur);
+    const buf = this.ctx.createBuffer(1, len, this.ctx.sampleRate);
+    const data = buf.getChannelData(0);
+    for (let i = 0; i < len; i++) {
+      const env = Math.sin((i / len) * Math.PI);
+      data[i] = (Math.random() * 2 - 1) * env;
+    }
+    const src = this.ctx.createBufferSource();
+    src.buffer = buf;
+    const hp = this.ctx.createBiquadFilter();
+    hp.type = 'bandpass';
+    hp.frequency.setValueAtTime(2400, now);
+    hp.Q.setValueAtTime(0.85, now);
+    const g = this.ctx.createGain();
+    g.gain.setValueAtTime(vol, now);
+    g.gain.exponentialRampToValueAtTime(0.001, now + dur);
+    src.connect(hp);
+    hp.connect(g);
+    g.connect(this.master);
+    src.start(now);
+    src.stop(now + dur);
+  },
+
+  // Subtle soft chime/drop when engines settle cleanly into target cruise speed
+  playCruiseLock() {
+    if (!this.ctx || !this.enabled) return;
+    this.playTone(195, 0.11, 'sine', 0.036, 152);
+  },
+
   // Snappy sci-fi sidearm pew for the player Pulse Blaster
   playBlaster() {
     if (!this.ctx || !this.enabled) return;

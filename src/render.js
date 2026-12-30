@@ -2,7 +2,7 @@
 import { CONFIG, RACE_SKINS, sysKeys, SHIP_GRID, ROOM_GRID, OAKHAVEN_CENTER_TILE, OAKHAVEN_RING_OUTER_TILES, OAKHAVEN_RING_INNER_TILES, OAKHAVEN_TILES, OAKHAVEN_TILE_SET, OAKHAVEN_GRID, OAKHAVEN_DOCK_PORTS, SHIP_PROPS, TURRET_PIVOT_FRAC_X, TURRET_PIVOT_FRAC_Y, TURRET_BARREL_START_H, TURRET_BARREL_LEN_H, TURRET_BARREL_OFF_H } from './config.js';
 import { canvas, ctx, viewportWrap } from './dom.js';
 import { state, stars, particles, asteroids, asteroidField, shockwaves, fireballs, debris, roomRects, setRoomRects, shipDoors, setShipWalkAspect, lastRoomNorms, lastShipGeom, setLastShipGeom, setLastMapMetrics, currentDpr, setCurrentDpr, gameSettings, getStatusPalette, getRaceSkinIdx } from './state.js';
-import { getCrewRace, isDockedAtOakhaven, isAirlockDoorLockedByAtmo, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
+import { getCrewRace, isDockedAtOakhaven, isAirlockDoorLockedByAtmo, isCrewInOakhaven, checkBoltStepObstacle, getActiveDockPort, getOakhavenDockStatus, sensorsOnline, getEffectiveShieldPower, getEffectiveEnginePower, getEffectiveSpeedMult, isCrewInNav, isBrakeActive, getMotionState, formatHeadingDeg, getDistAndBearingToWaypoint, activeFaultCount, getMaxShieldHp, shortestAngleDiff, isWeaponsStationed, getExteriorBlend, getCameraRotation } from './ship.js';
 import { computeTurretAimTarget, computeFreelancerLeadPip, getEffectiveWeaponPower } from './weapons.js';
 import { computeAsteroidWorldPath, getKestrelBeltRadii } from './physics.js';
 import { getEquippedItem } from './inventory.js';
@@ -341,6 +341,27 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
         ctx.arc( bayW * 0.36, bayTop + 6, 4.2, 0, Math.PI * 2);
         ctx.fill();
         ctx.globalAlpha = 1;
+        // In-world projected docking alignment bracket when approaching this port!
+        if (state && state.dockPhase === 'free' && !state.oakhavenHostile && !state.oakhavenRingDestroyed) {
+          const dStat = getOakhavenDockStatus();
+          if (dStat && dStat.port && dStat.port.id === p.id && dStat.dist <= 6.0) {
+            const bCol = dStat.canDock ? pal.good : pal.warn;
+            const brW = tileW * 2.2;
+            const brY = bayTop - tileW * 0.55;
+            const brH = tileW * 0.72;
+            ctx.strokeStyle = bCol;
+            ctx.lineWidth = dStat.canDock ? 3.2 : 2.2;
+            ctx.globalAlpha = 0.62 + 0.34 * pulse;
+            ctx.beginPath();
+            ctx.moveTo(-brW * 0.5, brY + brH * 0.4); ctx.lineTo(-brW * 0.5, brY); ctx.lineTo(-brW * 0.25, brY);
+            ctx.moveTo( brW * 0.25, brY); ctx.lineTo( brW * 0.5, brY); ctx.lineTo( brW * 0.5, brY + brH * 0.4);
+            ctx.stroke();
+            ctx.globalAlpha = 1;
+            const lbl = dStat.canDock ? 'DOCK READY [U]' : `${dStat.dist.toFixed(1)}u · ${dStat.speed.toFixed(2)}spd · ${Math.round(dStat.angErrDeg)}°`;
+            ctx.font = '700 10.5px ui-sans-serif, system-ui, sans-serif';
+            drawUprightText(lbl, 0, brY - 12, textCounterRot - p.heading, { color: bCol });
+          }
+        }
         ctx.restore();
       }
 
@@ -2188,6 +2209,28 @@ function render() {
     ctx.lineTo(sx + shipW * 0.82 + 4, puffY);
     ctx.closePath();
     ctx.fill();
+  }
+
+  // Active Brake [B]: bright 4-corner retro-thruster jets selling stopping weight!
+  if (isBrakeActive() && engPower > 0 && (Number(state.velocity) || 0) > 0.005) {
+    const bLen = 22 * (0.8 + Math.random() * 0.35);
+    const drawBrakeJet = (x0, y0, dx, dy) => {
+      const g = ctx.createLinearGradient(x0, y0, x0 + dx * bLen, y0 + dy * bLen);
+      g.addColorStop(0, 'rgba(255, 224, 150, 0.94)');
+      g.addColorStop(0.45, 'rgba(130, 210, 255, 0.65)');
+      g.addColorStop(1, 'rgba(130, 210, 255, 0)');
+      ctx.fillStyle = g;
+      ctx.beginPath();
+      ctx.moveTo(x0 - dy * 4.5, y0 + dx * 4.5);
+      ctx.lineTo(x0 + dx * bLen, y0 + dy * bLen);
+      ctx.lineTo(x0 + dy * 4.5, y0 - dx * 4.5);
+      ctx.closePath();
+      ctx.fill();
+    };
+    drawBrakeJet(sx + shipW * 0.08, sy + shipH * 0.14, -0.7, -0.7);
+    drawBrakeJet(sx + shipW * 0.08, sy + shipH * 0.90, -0.7,  0.7);
+    drawBrakeJet(sx + shipW * 0.86, sy + shipH * 0.18,  0.7, -0.7);
+    drawBrakeJet(sx + shipW * 0.86, sy + shipH * 0.86,  0.7,  0.7);
   }
 
   // Cardinal Shift+WASD RCS nudge thruster puffs (fire from opposite side of hull!)

@@ -724,6 +724,7 @@ function update(dt) {
 
     const steerDir = (keysHeld.d ? 1 : 0) - (keysHeld.a ? 1 : 0);
     if (steerDir !== 0) {
+      state.turnLockDir = 0;
       if ((state.helmDetentPause || 0) > 0) {
         state.helmDetentPause = Math.max(0, state.helmDetentPause - dt);
       } else {
@@ -755,15 +756,37 @@ function update(dt) {
       }
     } else {
       state.helmDetentPause = 0;
+      // Auto-return steering lever smoothly to 0° when A/D released (unless locked via Alt+A / Alt+D!)
+      if (!state.turnLockDir && (Number(state.helmSteer) || 0) !== 0) {
+        const retRate = (Number(CONFIG.helmAutoReturnRatePerSec) || 210) * dt;
+        const curPos = Number(state.helmLeverFloat ?? state.helmSteer) || 0;
+        const detent = Math.max(0, Number(CONFIG.helmDetentPct) || 8);
+        if (Math.abs(curPos) <= Math.max(retRate, detent)) {
+          setHelmSteer(0, false);
+        } else {
+          const nextPos = curPos - Math.sign(curPos) * retRate;
+          state.helmLeverFloat = nextPos;
+          const rounded = Math.round(nextPos);
+          const sign = rounded < 0 ? -1 : 1;
+          const frac = Math.max(0, (Math.abs(rounded) - detent) / Math.max(1, 100 - detent));
+          state.helmSteer = rounded;
+          state.turnRateDegPerSec = sign * frac * (Number(CONFIG.maxTurnDegPerSec) || 38);
+        }
+      }
     }
   }
 
   // 2D Newtonian velocity, heading & coasting physics (zero drag in space; locked while docked/undocking/docking!)
   if (state.mode === 'playing' && !isShipMotionLocked()) {
-    // Smooth helm rotation (exact 0°/s while snapped inside center detent)
-    const turnRate = Number(state.turnRateDegPerSec) || 0;
-    if (turnRate !== 0) {
-      state.heading = normalizeAngleRad((Number(state.heading) || 0) + (turnRate * Math.PI / 180) * dt);
+    // Steering angular inertia: brief weighty ramp up/down toward commanded turn rate!
+    const targetTurnRate = Number(state.turnRateDegPerSec) || 0;
+    const prevLiveTurn = Number(state.liveTurnRateDegPerSec) || 0;
+    const maxTurnStep = (Number(CONFIG.helmTurnRampDegPerSec) || 95) * dt;
+    const turnErr = targetTurnRate - prevLiveTurn;
+    const liveTurn = Math.abs(turnErr) <= maxTurnStep ? targetTurnRate : (prevLiveTurn + Math.sign(turnErr) * maxTurnStep);
+    state.liveTurnRateDegPerSec = liveTurn;
+    if (Math.abs(liveTurn) > 0.01) {
+      state.heading = normalizeAngleRad((Number(state.heading) || 0) + (liveTurn * Math.PI / 180) * dt);
     }
 
     const effEngPhys = getEffectiveEnginePower();
@@ -778,6 +801,7 @@ function update(dt) {
     const sideX = -fwdY;
     const sideY = fwdX;
     // Throttle = Target forward/reverse cruise speed (constant engine accel until target speed is reached!)
+    const prevThrustDir = Number(state.engineThrustDir) || 0;
     state.engineThrustDir = 0;
     const shouldDriveSpeed = (thrFracPhys !== 0) || (gameSettings.autoStopAtZeroThrottle !== false);
     if (shouldDriveSpeed && engAccelMult > 0 && !isBrakeActive()) {
@@ -795,18 +819,50 @@ function update(dt) {
         state.engineThrustDir = dv > 0 ? 1 : -1;
       }
     }
-    // Cardinal Shift+WASD RCS nudge thrusters (works cleanly without shifting throttle or steering!)
+    // Subtle audio drop when engines settle cleanly into a non-zero target cruise speed!
+    if (prevThrustDir !== 0 && state.engineThrustDir === 0 && thrFracPhys !== 0 && !isBrakeActive()) {
+      AudioEngine.playCruiseLock();
+    }
+    // Cardinal Shift+WASD RCS nudge thrusters (softer accel & capped low max speed for fine docking!)
     const rcsFwd = isCrewInNav() ? ((rcsKeys.w ? 1 : 0) - (rcsKeys.s ? 1 : 0)) : 0;
     const rcsSide = isCrewInNav() ? ((rcsKeys.d ? 1 : 0) - (rcsKeys.a ? 1 : 0)) : 0;
     state.rcsNudgeFwd = (engAccelMult > 0) ? rcsFwd : 0;
     state.rcsNudgeSide = (engAccelMult > 0) ? rcsSide : 0;
     if ((rcsFwd !== 0 || rcsSide !== 0) && engAccelMult > 0) {
+      state.rcsHissCd = (Number(state.rcsHissCd) || 0) - dt;
+      if (state.rcsHissCd <= 0) {
+        state.rcsHissCd = 0.16;
+        AudioEngine.playRcsHiss(0.04);
+      }
       const nLen = Math.hypot(rcsFwd, rcsSide) || 1;
-      const nAccel = (Number(CONFIG.rcsNudgeAccelPerSec) || 0.42) * engAccelMult * dt;
+      const nAccel = (Number(CONFIG.rcsNudgeAccelPerSec) || 0.20) * engAccelMult * dt;
+      const nCap = Number(CONFIG.rcsNudgeMaxSpeed) || 0.55;
       const nf = rcsFwd / nLen;
       const ns = rcsSide / nLen;
-      state.vx = (Number(state.vx) || 0) + (fwdX * nf + sideX * ns) * nAccel;
-      state.vy = (Number(state.vy) || 0) + (fwdY * nf + sideY * ns) * nAccel;
+      const curSpdR = Math.hypot(Number(state.vx) || 0, Number(state.vy) || 0);
+      const tryVx = (Number(state.vx) || 0) + (fwdX * nf + sideX * ns) * nAccel;
+      const tryVy = (Number(state.vy) || 0) + (fwdY * nf + sideY * ns) * nAccel;
+      const trySpdR = Math.hypot(tryVx, tryVy);
+      if (trySpdR <= nCap || trySpdR <= curSpdR) {
+        state.vx = tryVx;
+        state.vy = tryVy;
+      }
+    } else {
+      state.rcsHissCd = 0;
+    }
+    // Auto-damp lateral (sideways) drift smoothly so cornering feels crisp & upgrade-friendly!
+    if (engAccelMult > 0 && rcsSide === 0 && !isBrakeActive()) {
+      const vxL = Number(state.vx) || 0;
+      const vyL = Number(state.vy) || 0;
+      const curSide = vxL * sideX + vyL * sideY;
+      if (Math.abs(curSide) > 0.0005) {
+        const dampRate = (Number(CONFIG.lateralDampRatePerSec) || 1.05) * engAccelMult;
+        const keep = Math.exp(-dampRate * dt);
+        const newSide = curSide * keep;
+        const dSide = newSide - curSide;
+        state.vx = vxL + sideX * dSide;
+        state.vy = vyL + sideY * dSide;
+      }
     }
     const spdNow = Math.hypot(Number(state.vx) || 0, Number(state.vy) || 0);
     if (spdNow > CONFIG.maxForwardSpeed) {
