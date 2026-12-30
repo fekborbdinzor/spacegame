@@ -1247,8 +1247,19 @@ window.addEventListener('pagehide', () => {
   } catch {}
 });
 
+let _altUsedTurnCombo = false;
 window.addEventListener('keyup', (e) => {
   const k = e.key.toLowerCase();
+  if (k === 'alt') {
+    // Tapping Alt by itself cleanly unlocks any active Alt+A / Alt+D turn-lock!
+    if (!_altUsedTurnCombo && state && state.turnLockDir && isCrewInNav()) {
+      state.turnLockDir = 0;
+      setHelmSteer(0, true);
+      addLog('Helm turn unlocked.', 'cozy');
+      syncUI();
+    }
+    _altUsedTurnCombo = false;
+  }
   if (k in walkKeys) {
     walkKeys[k] = false;
   }
@@ -1281,6 +1292,7 @@ window.addEventListener('keydown', (e) => {
   if (e.altKey) {
     if (isCrewInNav() && (kRaw === 'a' || kRaw === 'd')) {
       e.preventDefault();
+      _altUsedTurnCombo = true;
       if (!e.repeat) {
         const lockDir = kRaw === 'd' ? 1 : -1;
         state.turnLockDir = state.turnLockDir === lockDir ? 0 : lockDir;

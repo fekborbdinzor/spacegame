@@ -456,11 +456,22 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
       // Brass muzzle brake collar
       ctx.fillStyle = tDead ? '#4f3333' : '#d49b54';
       ctx.fillRect(bx0 + bLen - tileW * 0.16, byOff - 1.5, tileW * 0.16, bH + 3);
-      // Muzzle flash blast when firing!
+      // Forward-flaring muzzle flash blast starting cleanly at the barrel tip (never overlaps back over barrel!)
       if (!tDead && tFl > 0.05) {
-        ctx.fillStyle = `rgba(255, 160, 120, ${(tFl * 0.85).toFixed(3)})`;
+        const mxF = bx0 + bLen + 1;
+        const myF = byOff + bH * 0.5;
+        const fLen = tileW * (0.55 + tFl * 0.65);
+        const fW = tileW * (0.20 + tFl * 0.16);
+        const fg = ctx.createLinearGradient(mxF, myF, mxF + fLen, myF);
+        fg.addColorStop(0, `rgba(255, 245, 200, ${(tFl * 0.95).toFixed(3)})`);
+        fg.addColorStop(0.45, `rgba(255, 145, 100, ${(tFl * 0.78).toFixed(3)})`);
+        fg.addColorStop(1, 'rgba(255, 110, 80, 0)');
+        ctx.fillStyle = fg;
         ctx.beginPath();
-        ctx.arc(bx0 + bLen + 6, byOff + bH * 0.5, tileW * (0.24 + tFl * 0.30), 0, Math.PI * 2);
+        ctx.moveTo(mxF, myF - bH * 0.45);
+        ctx.quadraticCurveTo(mxF + fLen * 0.4, myF - fW, mxF + fLen, myF);
+        ctx.quadraticCurveTo(mxF + fLen * 0.4, myF + fW, mxF, myF + bH * 0.45);
+        ctx.closePath();
         ctx.fill();
       }
     }
@@ -1655,18 +1666,23 @@ function drawExteriorHull(sx, sy, shipW, shipH, blend) {
     ctx.stroke();
     const mfL = Number(state.turretFlashL) || 0;
     const mfR = Number(state.turretFlashR) || 0;
-    if (mfL > 0.04) {
-      ctx.fillStyle = `rgba(255, 224, 150, ${0.85 * mfL})`;
+    const drawShipMuzzleFlash = (mxF, myF, mf) => {
+      const fLen = 10 + mf * 16;
+      const fW = 4.2 + mf * 4.5;
+      const fg = ctx.createLinearGradient(mxF, myF, mxF + fLen, myF);
+      fg.addColorStop(0, `rgba(255, 248, 215, ${(0.95 * mf).toFixed(3)})`);
+      fg.addColorStop(0.45, `rgba(255, 198, 118, ${(0.75 * mf).toFixed(3)})`);
+      fg.addColorStop(1, 'rgba(255, 140, 80, 0)');
+      ctx.fillStyle = fg;
       ctx.beginPath();
-      ctx.arc(bStartL + bLenL + 2, -bOff, 5.5 + mfL * 5, 0, Math.PI * 2);
+      ctx.moveTo(mxF, myF - 2.2);
+      ctx.quadraticCurveTo(mxF + fLen * 0.38, myF - fW, mxF + fLen, myF);
+      ctx.quadraticCurveTo(mxF + fLen * 0.38, myF + fW, mxF, myF + 2.2);
+      ctx.closePath();
       ctx.fill();
-    }
-    if (mfR > 0.04) {
-      ctx.fillStyle = `rgba(255, 224, 150, ${0.85 * mfR})`;
-      ctx.beginPath();
-      ctx.arc(bStartR + bLenR + 2, bOff, 5.5 + mfR * 5, 0, Math.PI * 2);
-      ctx.fill();
-    }
+    };
+    if (mfL > 0.04) drawShipMuzzleFlash(bStartL + bLenL, -bOff, mfL);
+    if (mfR > 0.04) drawShipMuzzleFlash(bStartR + bLenR,  bOff, mfR);
     ctx.restore();
   }
 
