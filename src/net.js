@@ -21,10 +21,35 @@ const RACE_NAMES = {
   flora:   ['Fern', 'Ivy', 'Clover', 'Briar', 'Moss', 'Sprout', 'Nettle', 'Thistle', 'Leaf', 'Kudzu', 'Vinea', 'Sage', 'Reed', 'Petal', 'Bud', 'Willow']
 };
 
+const _nameBags = {};
+
+function _shuffleNames(arr) {
+  const a = arr.slice();
+  for (let i = a.length - 1; i > 0; i--) {
+    const j = Math.floor(Math.random() * (i + 1));
+    [a[i], a[j]] = [a[j], a[i]];
+  }
+  return a;
+}
+
 export function pickRandomNameForRace(raceId, exclude = '') {
-  const pool = RACE_NAMES[raceId] || RACE_NAMES.human;
-  const filtered = pool.length > 1 ? pool.filter((n) => n !== exclude) : pool;
-  return filtered[Math.floor(Math.random() * filtered.length)] || 'John';
+  const key = RACE_NAMES[raceId] ? raceId : 'human';
+  const pool = RACE_NAMES[key];
+  if (!Array.isArray(_nameBags[key]) || _nameBags[key].length === 0) {
+    let bag = _shuffleNames(pool);
+    // Avoid showing the exact same name back-to-back across a reshuffle!
+    if (bag.length > 1 && bag[bag.length - 1] === exclude) {
+      [bag[bag.length - 1], bag[0]] = [bag[0], bag[bag.length - 1]];
+    }
+    _nameBags[key] = bag;
+  }
+  let picked = _nameBags[key].pop();
+  if (picked === exclude && _nameBags[key].length > 0) {
+    const next = _nameBags[key].pop();
+    _nameBags[key].unshift(picked);
+    picked = next;
+  }
+  return picked || 'John';
 }
 
 function loadConnMode() {

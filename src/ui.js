@@ -310,9 +310,26 @@ function syncSettingsUI() {
     ui.modalTitle.textContent = effShipName;
   }
   document.querySelectorAll('.race-btn').forEach((btn) => {
-    const on = btn.dataset.race === activeRaceId;
+    const rId = btn.dataset.race;
+    const on = rId === activeRaceId;
     btn.classList.toggle('active', on);
     btn.setAttribute('aria-checked', on ? 'true' : 'false');
+    // Live skin-color preview directly on every race selector SVG!
+    const rPool = (RACE_SKINS && RACE_SKINS[rId]) || [];
+    const rIdx = Math.max(0, Math.min(Math.max(0, rPool.length - 1), getRaceSkinIdx(rId)));
+    const rSkin = rPool[rIdx];
+    if (rSkin) {
+      btn.querySelectorAll('[data-sk-fill]').forEach((el) => {
+        const key = el.dataset.skFill;
+        if (rSkin[key]) el.setAttribute('fill', rSkin[key]);
+      });
+      btn.querySelectorAll('[data-sk-stroke]').forEach((el) => {
+        const key = el.dataset.skStroke;
+        if (key === 'seamRgb' && rSkin.seam) el.setAttribute('stroke', `rgb(${rSkin.seam})`);
+        else if (key === 'stripeRgb' && rSkin.stripe) el.setAttribute('stroke', `rgb(${rSkin.stripe})`);
+        else if (rSkin[key]) el.setAttribute('stroke', rSkin[key]);
+      });
+    }
   });
   const rt = document.getElementById('raceTagline');
   if (rt && raceDef) rt.textContent = raceDef.tagline;
