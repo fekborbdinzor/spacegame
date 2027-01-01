@@ -2376,15 +2376,32 @@ function update(dt) {
         }
       }
       bt.alert = hostileAll || warnedAll || !!armedWatchTarget;
-      // Snappy human-like reaction delay (~0.34–0.46s staggered) + smooth 0.26s draw animation!
+      // Snappy human-like reaction delays (staggered draw ~0.34–0.48s, staggered stow ~0.56–0.80s)
+      // + 2-phase stow -> empty-hand return matching the player's cross-draw rig!
       const baseBotDelay = 0.34 + ((i * 0.037) % 0.14);
+      const baseBotStowDelay = 0.56 + ((i * 0.053) % 0.24);
+      const botHandReturnDur = 0.16;
+      if (bt.handReturnProg === undefined) bt.handReturnProg = 1;
       if (bt.alert) {
-        if (bt.drawDelay === undefined || (!bt._wasAlert && (Number(bt.drawProg) || 0) <= 0.05)) {
+        bt.stowDelay = baseBotStowDelay;
+        bt._stowSounded = false;
+        const curDraw = Number(bt.drawProg) || 0;
+        if (bt.drawDelay === undefined || (!bt._wasAlert && curDraw <= 0.05 && bt.handReturnProg >= 0.99)) {
           bt.drawDelay = baseBotDelay;
+        } else if (!bt._wasAlert && curDraw > 0.05) {
+          bt.drawDelay = 0; // already mid-stow or armed -> raise immediately
         }
         if (bt.drawDelay > 0) {
           bt.drawDelay = Math.max(0, bt.drawDelay - dt);
+          // Finish any in-progress empty-hand return cleanly while reacting
+          if (bt.handReturnProg < 1) {
+            bt.handReturnProg = Math.min(1, bt.handReturnProg + dt / botHandReturnDur);
+          }
         } else {
+          if (bt.handReturnProg < 1) {
+            bt.drawProg = Math.max(0, 1 - bt.handReturnProg);
+            bt.handReturnProg = 1;
+          }
           if ((Number(bt.drawProg) || 0) < 0.02) {
             AudioEngine.playBlasterDraw(0.06);
           }
@@ -2392,7 +2409,34 @@ function update(dt) {
         }
       } else {
         bt.drawDelay = baseBotDelay;
-        bt.drawProg = Math.max(0, (Number(bt.drawProg) || 0) - dt / 0.22);
+        const curDraw = Number(bt.drawProg) || 0;
+        if (curDraw > 0) {
+          if (bt.stowDelay === undefined || bt._wasAlert) {
+            bt.stowDelay = baseBotStowDelay;
+          }
+          if (bt.stowDelay > 0) {
+            bt.stowDelay = Math.max(0, bt.stowDelay - dt);
+          } else {
+            if (!bt._stowSounded) {
+              bt._stowSounded = true;
+              AudioEngine.playBlasterDraw(0.05);
+            }
+            const nextDraw = Math.max(0, curDraw - dt / 0.22);
+            if (nextDraw <= 0.02) {
+              bt.drawProg = 0;
+              bt.handReturnProg = 0; // start Phase 2 empty-hand return with zero snap!
+              bt._stowSounded = false;
+            } else {
+              bt.drawProg = nextDraw;
+            }
+          }
+        } else {
+          bt.stowDelay = baseBotStowDelay;
+          bt._stowSounded = false;
+          if (bt.handReturnProg < 1) {
+            bt.handReturnProg = Math.min(1, bt.handReturnProg + dt / botHandReturnDur);
+          }
+        }
       }
       bt._wasAlert = bt.alert;
       // When hostile, rally from anywhere on the station OR chase players aboard SS Marigold!

@@ -2564,6 +2564,7 @@ function render() {
       if (extCover && isCrewInOakhaven(bt.x, bt.y)) continue;
       const bDraw = Math.max(0, Math.min(1, bt.drawProg === undefined ? (bt.alert ? 1 : 0) : Number(bt.drawProg)));
       const drawn = bDraw > 0.02;
+      const bHandRet = !drawn ? Math.max(0, Math.min(1, bt.handReturnProg === undefined ? 1 : Number(bt.handReturnProg))) : 1;
       drawCrewmateSprite({
         x: bt.x,
         y: bt.y,
@@ -2575,6 +2576,7 @@ function render() {
         raceId: 'android',
         equippedId: drawn ? 'blaster' : null,
         drawProg: bDraw,
+        handReturnProg: bHandRet,
         recoil: 0,
         flash: 0,
         hp: bt.hp,

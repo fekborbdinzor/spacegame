@@ -901,7 +901,7 @@ function buildShipSnapshot() {
     scr: Math.max(0, Math.floor(Number(state.scrap) || 0)),
     scd: Array.isArray(state.scrapDrops) ? state.scrapDrops.slice(0, 24).map((s) => [Math.round(s.wx * 100) / 100, Math.round(s.wy * 100) / 100, s.amt || 1]) : [],
     stb: Array.isArray(state.stationBolts) ? state.stationBolts.slice(0, 16).map((b) => [Math.round(b.wx * 100) / 100, Math.round(b.wy * 100) / 100, Math.round(b.ang * 100) / 100]) : [],
-    bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.x * 10000) / 10000, Math.round(bt.y * 10000) / 10000, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0, bt.alert ? 1 : 0]) : [],
+    bots: Array.isArray(state.stationBots) ? state.stationBots.map((bt) => [bt.id, Math.round(bt.x * 10000) / 10000, Math.round(bt.y * 10000) / 10000, Math.round(bt.facingRad * 100) / 100, Math.round(bt.hp), bt.dead ? 1 : 0, bt.alert ? 1 : 0, Math.round(Math.max(0, Math.min(1, Number(bt.drawProg) || 0)) * 100) / 100, Math.round(Math.max(0, Math.min(1, bt.handReturnProg === undefined ? 1 : Number(bt.handReturnProg))) * 100) / 100]) : [],
     dec: Array.isArray(state.decals) ? state.decals.slice(-24).map((dc) => [Math.round(dc.x * 1000) / 1000, Math.round(dc.y * 1000) / 1000, dc.race, Math.round((dc.seed || 0) * 100) / 100]) : [],
     cbh: Math.round(Number(state.cloneBayHp) ?? 100),
     cbd: state.cloneBayDisabled ? 1 : 0,
@@ -1031,6 +1031,8 @@ function applyShipSnapshot(d) {
       if (bt) {
         bt.x = row[1]; bt.y = row[2]; bt.facingRad = row[3]; bt.hp = row[4]; bt.dead = !!row[5];
         if (row[6] !== undefined) bt.alert = !!row[6];
+        if (row[7] !== undefined) bt.drawProg = Math.max(0, Math.min(1, Number(row[7]) || 0));
+        if (row[8] !== undefined) bt.handReturnProg = Math.max(0, Math.min(1, Number(row[8]) || 0));
       }
     }
   }
