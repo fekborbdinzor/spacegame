@@ -166,17 +166,24 @@ function updateZoomUI() {
   if (!ui.zoomResetBtn || !state) return;
   const pct = Math.round(state.zoom * 100);
   if (state.mapMode) {
-    ui.zoomResetBtn.textContent = 'MAP';
-    ui.zoomResetBtn.title = 'Voyage Map open — click Map or Close Map to return to your zoom';
+    ui.zoomResetBtn.textContent = 'MAP ▾';
+    ui.zoomResetBtn.title = 'Voyage Map open — click for zoom presets';
     ui.zoomOutBtn.disabled = true;
     ui.zoomInBtn.disabled = true;
   } else {
-    ui.zoomResetBtn.textContent = `${pct}%`;
+    ui.zoomResetBtn.textContent = `${pct}% ▾`;
     ui.zoomResetBtn.title = isExteriorView()
-      ? 'Exterior Hull View — click to reset to 100% interior (0)'
-      : 'Reset zoom (0)';
+      ? 'Exterior Hull View — click for zoom presets (0 to reset)'
+      : 'Click for zoom presets (0 to reset)';
     ui.zoomOutBtn.disabled = state.zoom <= ZOOM_MIN + 0.001;
     ui.zoomInBtn.disabled = state.zoom >= ZOOM_MAX - 0.001;
+  }
+  if (ui.zoomMenu) {
+    ui.zoomMenu.querySelectorAll('.zoom-menu-item').forEach((btn) => {
+      const target = Number(btn.dataset.zoom);
+      const isActive = !state.mapMode && Number.isFinite(target) && Math.abs(state.zoom - target) <= 0.025;
+      btn.classList.toggle('active', isActive);
+    });
   }
   if (ui.navMapBtn) {
     ui.navMapBtn.classList.toggle('active', !!state.mapMode);

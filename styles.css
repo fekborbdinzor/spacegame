@@ -346,6 +346,12 @@ body {
   cursor: not-allowed;
 }
 
+.zoom-wrap {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+}
+
 .zoom-group {
   display: inline-flex;
   align-items: center;
@@ -353,6 +359,69 @@ body {
   border-radius: 8px;
   background: var(--bg-panel-elev);
   overflow: hidden;
+}
+
+.zoom-menu {
+  position: absolute;
+  top: calc(100% + 6px);
+  left: 50%;
+  transform: translateX(-50%);
+  min-width: 118px;
+  padding: 4px;
+  display: none;
+  flex-direction: column;
+  gap: 2px;
+  border: 1px solid var(--border-warm);
+  border-radius: 10px;
+  background: var(--bg-panel-elev);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.55);
+  z-index: 1200;
+}
+
+.zoom-menu.open {
+  display: flex;
+}
+
+.zoom-menu-item {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 6px 9px;
+  border: none;
+  border-radius: 6px;
+  background: transparent;
+  color: var(--text-main);
+  font-size: 11.5px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+  cursor: pointer;
+  text-align: left;
+  transition: background 0.12s ease, color 0.12s ease;
+}
+
+.zoom-menu-item:hover {
+  background: #273044;
+  color: var(--accent-amber);
+}
+
+.zoom-menu-item.active {
+  background: rgba(242, 180, 90, 0.16);
+  color: var(--accent-amber);
+}
+
+.zoom-menu-tag {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  color: var(--text-muted);
+}
+
+.zoom-menu-item.active .zoom-menu-tag {
+  color: var(--accent-amber);
+  opacity: 0.85;
 }
 
 .zoom-btn {
@@ -380,11 +449,12 @@ body {
 }
 
 .zoom-btn.readout {
-  min-width: 44px;
+  min-width: 56px;
   font-size: 10.5px;
   border-left: 1px solid #2d3648;
   border-right: 1px solid #2d3648;
   color: var(--text-muted);
+  white-space: nowrap;
 }
 
 .zoom-btn.readout:hover {
@@ -1990,8 +2060,9 @@ kbd {
   }
 
   .zoom-btn.readout {
-    min-width: 40px;
+    min-width: 50px;
     font-size: 10px;
+    white-space: nowrap;
   }
 
   .cam-mode-group {

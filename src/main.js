@@ -792,9 +792,34 @@ document.querySelectorAll('.repair-btn').forEach(btn => {
   btn.addEventListener('click', () => startRepair(btn.dataset.sys));
 });
 
-ui.zoomInBtn.addEventListener('click', stepZoomIn);
-ui.zoomOutBtn.addEventListener('click', stepZoomOut);
-ui.zoomResetBtn.addEventListener('click', resetZoom);
+const closeZoomMenu = () => {
+  if (ui.zoomMenu) ui.zoomMenu.classList.remove('open');
+  if (ui.zoomResetBtn) ui.zoomResetBtn.setAttribute('aria-expanded', 'false');
+};
+ui.zoomInBtn.addEventListener('click', () => { closeZoomMenu(); stepZoomIn(); });
+ui.zoomOutBtn.addEventListener('click', () => { closeZoomMenu(); stepZoomOut(); });
+ui.zoomResetBtn.addEventListener('click', (e) => {
+  e.stopPropagation();
+  if (!ui.zoomMenu) { resetZoom(); return; }
+  const open = ui.zoomMenu.classList.toggle('open');
+  ui.zoomResetBtn.setAttribute('aria-expanded', open ? 'true' : 'false');
+});
+if (ui.zoomMenu) {
+  ui.zoomMenu.addEventListener('click', (e) => {
+    const item = e.target.closest('.zoom-menu-item');
+    if (!item) return;
+    const val = Number(item.dataset.zoom);
+    if (!Number.isFinite(val)) return;
+    if (state && state.mapMode) setMapMode(false);
+    setZoom(val);
+    closeZoomMenu();
+  });
+  document.addEventListener('click', (e) => {
+    if (!ui.zoomMenu.classList.contains('open')) return;
+    if (ui.zoomWrap && ui.zoomWrap.contains(e.target)) return;
+    closeZoomMenu();
+  });
+}
 if (ui.stationToggleBtn) {
   ui.stationToggleBtn.addEventListener('click', () => {
     if (!state || state.mode !== 'playing' || (state.crewPath && state.crewPath.length > 0)) return;
@@ -1464,6 +1489,7 @@ window.addEventListener('keydown', (e) => {
     return;
   }
   if (k === 'escape') {
+    if (ui.zoomMenu && ui.zoomMenu.classList.contains('open')) { closeZoomMenu(); return; }
     if (state && state.inventory && state.inventory.open) { toggleInventoryOpen(false); return; }
     if (state && state.mapMode) { setMapMode(false); return; }
     if (state && state.stationed) { setStationed(false); return; }

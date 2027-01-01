@@ -29,10 +29,21 @@
       </div>
 
       <div class="hud-actions">
-        <div class="zoom-group" role="group" aria-label="Zoom controls">
-          <button class="zoom-btn" id="zoomOutBtn" title="Zoom out (−)">−</button>
-          <button class="zoom-btn readout" id="zoomResetBtn" title="Reset zoom (0)">200%</button>
-          <button class="zoom-btn" id="zoomInBtn" title="Zoom in (+)">+</button>
+        <div class="zoom-wrap" id="zoomWrap">
+          <div class="zoom-group" role="group" aria-label="Zoom controls">
+            <button class="zoom-btn" id="zoomOutBtn" title="Zoom out (−)">−</button>
+            <button class="zoom-btn readout" id="zoomResetBtn" aria-haspopup="menu" aria-expanded="false" aria-controls="zoomMenu" title="Click for zoom presets (0 to reset)">200% ▾</button>
+            <button class="zoom-btn" id="zoomInBtn" title="Zoom in (+)">+</button>
+          </div>
+          <div class="zoom-menu" id="zoomMenu" role="menu" aria-label="Zoom presets">
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="4.0"><span>400%</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="3.0"><span>300%</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="2.0"><span>200%</span><span class="zoom-menu-tag">default</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="1.5"><span>150%</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="1.0"><span>100%</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="0.5"><span>50%</span></button>
+            <button type="button" class="zoom-menu-item" role="menuitem" data-zoom="0.25"><span>25%</span></button>
+          </div>
         </div>
         <button class="icon-btn coop-hud-btn" id="coopHudBtn" type="button" style="display:none;" title="Co-op Room — click to manage">👥 <span id="coopHudText">1 · ----</span></button>
         <button class="icon-btn active" id="audioBtn" title="Toggle synthesized audio (M)">🔊 Sound On</button>
