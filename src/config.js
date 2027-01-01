@@ -180,7 +180,7 @@ const CONFIG = {
 
   // Camera zoom & exterior hull view
   zoomMin: 0.1,                           // Minimum zoom out before entering live tactical map mode
-  zoomMax: 2.0,                           // Maximum zoom in
+  zoomMax: 4.0,                           // Maximum zoom in
   zoomStep: 0.15,                         // Zoom step per button click / hotkey
   onDeckZoom: 2.0,                        // Standard On Deck zoomed-in nose-right view (200%)
   helmZoom: 0.24,                         // Stationed Helm exterior view (clear ship & asteroid readability!)
