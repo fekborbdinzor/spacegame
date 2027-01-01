@@ -464,6 +464,12 @@ const SHIP_PROPS = [
   { id: 'airlock_ctrl_ext', room: 'shields', station: 'airlock', label: 'Airlock', tx: 7.78, ty: 3.00, w: 0.30, h: 0.54, solid: false, interactRadius: 1.05 }
 ];
 
+// Solid interior props inside Oakhaven Station's 5x5 Core Hub (exact visual tile sizes)
+const OAKHAVEN_PROPS = [
+  { id: 'oakhaven_kiosk',       label: 'Kiosk',          tx: 8.5, ty: 19.5, w: 0.53, h: 0.53, solid: true, isStationProp: true },
+  { id: 'oakhaven_turret_ctrl', label: 'Turret Control', tx: 7.1, ty: 18.1, w: 0.50, h: 0.50, solid: true, isStationProp: true }
+];
+
 /* ---------- PARTICLE CAP ---------- */
 const MAX_PARTICLES = 400;
 
@@ -681,6 +687,7 @@ export {
   DOOR_GRID_DEFS,
   CREW_COLLISION_RADIUS_TILES,
   SHIP_PROPS,
+  OAKHAVEN_PROPS,
   MAX_PARTICLES,
   TURRET_PIVOT_FRAC_X,
   TURRET_PIVOT_FRAC_Y,

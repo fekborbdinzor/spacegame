@@ -2000,7 +2000,7 @@ function update(dt) {
         if (!b.remote && !b.bot && !b.eva && isDockedAtOakhaven() && (Number(state.turretCtrlHp) || 0) > 0 && (Number(state.oakhavenTurretHp) || 0) > 0) {
           const tcx = SHIP_GRID.originX + 7.1 * SHIP_GRID.tileW;
           const tcy = SHIP_GRID.originY + 18.1 * SHIP_GRID.tileH;
-          if (Math.hypot((nx - tcx) * sw, (ny - tcy) * sh) <= 18.0) {
+          if (Math.abs((nx - tcx) * sw) <= 19.0 && Math.abs((ny - tcy) * sh) <= 19.0) {
             const cDmg = Number(CONFIG.turretCtrlBlasterDmg) || 2;
             if (isGuest()) {
               sendShipCmd('blaster_hit', { kind: 'turret_ctrl', dmg: cDmg });
@@ -2913,7 +2913,7 @@ function update(dt) {
       if (state.oakhavenHostile && dockedAcid && (Number(state.turretCtrlHp) || 0) > 0 && (Number(state.oakhavenTurretHp) || 0) > 0) {
         const tcx = SHIP_GRID.originX + 7.1 * SHIP_GRID.tileW;
         const tcy = SHIP_GRID.originY + 18.1 * SHIP_GRID.tileH;
-        if (Math.hypot((c.x - tcx) * sw, (c.y - tcy) * sh) <= 28) {
+        if (Math.hypot((c.x - tcx) * sw, (c.y - tcy) * sh) <= 36) {
           if (guestMode) {
             if (sendGuestTick) sendShipCmd('blaster_hit', { kind: 'turret_ctrl', dmg: acidDps * 0.25 });
           } else {

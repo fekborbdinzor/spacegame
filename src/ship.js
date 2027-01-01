@@ -1,5 +1,5 @@
 // Ship layout, power/overcharge, doors, BFS pathfinding, shields, helm, and camera math.
-import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, ROOM_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
+import { CONFIG, BASE_POWER_BUDGET, MAX_SYS_PIPS, sysKeys, DOOR_APRON, SHIP_GRID, ROOM_GRID, DOOR_GRID_DEFS, OAKHAVEN_DOCK_RADIUS_WORLD, OAKHAVEN_WORLD_CENTER, OAKHAVEN_DOCK_PORTS, OAKHAVEN_TILE_SET, OAKHAVEN_TILE_MAP, OAKHAVEN_GRID, OAKHAVEN_NORM_BOUNDS, OAKHAVEN_DOORS, OAKHAVEN_PROPS, CREW_COLLISION_RADIUS_TILES, SHIP_PROPS, ROOM_STAND_NORM, RACES, ZOOM_MIN, ZOOM_MAX, ZOOM_STEP } from './config.js';
 import { AudioEngine } from './audio.js';
 import { canvas, viewportWrap, ui } from './dom.js';
 import { state, asteroids, asteroidField, shipDoors, setShipDoors, lastRoomNorms, lastShipGeom, lastMapMetrics, keysHeld, rcsKeys, walkKeys, weaponKeys, gameSettings } from './state.js';
@@ -156,7 +156,7 @@ function getPropById(id) {
   return null;
 }
 
-function findPropAtNorm(nx, ny) {
+function findPropAtNorm(nx, ny, stationPadTiles) {
   const rx = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileW;
   const ry = CREW_COLLISION_RADIUS_TILES * SHIP_GRID.tileH;
   for (let i = 0; i < SHIP_PROPS.length; i++) {
@@ -167,11 +167,24 @@ function findPropAtNorm(nx, ny) {
       return p;
     }
   }
+  if (isDockedAtOakhaven() && Array.isArray(OAKHAVEN_PROPS)) {
+    const sPad = stationPadTiles !== undefined ? stationPadTiles : CREW_COLLISION_RADIUS_TILES;
+    const srx = sPad * SHIP_GRID.tileW;
+    const sry = sPad * SHIP_GRID.tileH;
+    for (let i = 0; i < OAKHAVEN_PROPS.length; i++) {
+      const p = OAKHAVEN_PROPS[i];
+      if (!p.solid) continue;
+      const r = getPropNormRect(p);
+      if (nx > r.x0 - srx && nx < r.x1 + srx && ny > r.y0 - sry && ny < r.y1 + sry) {
+        return p;
+      }
+    }
+  }
   return null;
 }
 
-function isBlockedBySolidProp(nx, ny) {
-  return !!findPropAtNorm(nx, ny);
+function isBlockedBySolidProp(nx, ny, stationPadTiles) {
+  return !!findPropAtNorm(nx, ny, stationPadTiles);
 }
 
 function getNearbyInteractable(nx, ny) {
@@ -274,8 +287,8 @@ function checkBoltStepObstacle(prevX, prevY, nx, ny) {
   // 1) Check closed doors anywhere along the step
   const doorHit = findClosedDoorAtNorm(nx, ny) || findClosedDoorAtNorm((prevX + nx) * 0.5, (prevY + ny) * 0.5);
   if (doorHit) return { hit: true, door: doorHit, prop: null };
-  // 2) Check solid console props
-  const propHit = findPropAtNorm(nx, ny);
+  // 2) Check solid console & station Core Hub props (tight 0.04-tile bolt pad on station props!)
+  const propHit = findPropAtNorm(nx, ny, 0.04);
   if (propHit) return { hit: true, door: null, prop: propHit };
   // 3) Check interior ship bulkhead walls (crossing between two different ship rooms without an open door!)
   const rPrev = getShipRoomAtExactNorm(prevX, prevY);
@@ -312,7 +325,7 @@ function checkBoltStepObstacle(prevX, prevY, nx, ny) {
 }
 
 function isBoltPassableNorm(nx, ny) {
-  if (isBlockedBySolidProp(nx, ny)) return false;
+  if (isBlockedBySolidProp(nx, ny, 0.04)) return false;
   if (findClosedDoorAtNorm(nx, ny)) return false;
   const keys = Object.keys(lastRoomNorms);
   for (let i = 0; i < keys.length; i++) {
