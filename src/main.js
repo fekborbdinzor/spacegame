@@ -620,7 +620,7 @@ const coopCopyBtn = document.getElementById('coopCopyBtn');
 const coopLeaveBtn = document.getElementById('coopLeaveBtn');
 const coopHudBtn = document.getElementById('coopHudBtn');
 
-document.querySelectorAll('.coop-mode-btn').forEach((btn) => {
+document.querySelectorAll('.coop-mode-btn[data-conn-mode]').forEach((btn) => {
   btn.addEventListener('click', () => {
     const mode = btn.dataset.connMode;
     AudioEngine.playClick();
