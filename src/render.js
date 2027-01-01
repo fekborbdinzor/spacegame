@@ -2562,7 +2562,7 @@ function render() {
       const bt = state.stationBots[i];
       if (!bt || bt.dead) continue;
       if (extCover && isCrewInOakhaven(bt.x, bt.y)) continue;
-      const bDraw = Math.max(0, Math.min(1, bt.drawProg === undefined ? (bt.alert ? 1 : 0) : Number(bt.drawProg)));
+      const bDraw = Math.max(0, Math.min(1, Number(bt.drawProg) || 0));
       const drawn = bDraw > 0.02;
       const bHandRet = !drawn ? Math.max(0, Math.min(1, bt.handReturnProg === undefined ? 1 : Number(bt.handReturnProg))) : 1;
       drawCrewmateSprite({

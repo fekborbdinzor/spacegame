@@ -925,6 +925,8 @@ function makeInitialStationBots() {
     maxHp: bHp,
     fireCd: 0.8 + Math.random() * 0.6,
     hurtFlash: 0,
+    drawProg: 0,
+    handReturnProg: 1,
     dead: false
   });
   return [

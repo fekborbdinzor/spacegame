@@ -2381,6 +2381,7 @@ function update(dt) {
       const baseBotDelay = 0.34 + ((i * 0.037) % 0.14);
       const baseBotStowDelay = 0.56 + ((i * 0.053) % 0.24);
       const botHandReturnDur = 0.16;
+      if (bt.drawProg === undefined) bt.drawProg = 0;
       if (bt.handReturnProg === undefined) bt.handReturnProg = 1;
       if (bt.alert) {
         bt.stowDelay = baseBotStowDelay;
