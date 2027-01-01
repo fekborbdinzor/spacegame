@@ -561,6 +561,98 @@ function drawOakhavenStation(sx, sy, shipW, shipH, docked, textCounterRot = 0) {
     ctx.moveTo(cjRight - 8, cjY); ctx.lineTo(cjRight + 8, cjY);
     ctx.stroke();
 
+    // Retracted extendable collar housings & interior airlock bays on the 3 inactive dock ports
+    // (Leaves the active extended collar at angle 0 completely untouched!)
+    const dockPortAngles = [0, Math.PI * 0.5, Math.PI, -Math.PI * 0.5];
+    for (let di = 0; di < dockPortAngles.length; di++) {
+      const ang = dockPortAngles[di];
+      if (ang === 0 && cExt > 0.02) continue;
+      ctx.save();
+      ctx.translate(ringCx, ringCy);
+      ctx.rotate(ang);
+      const wallY = -13.5 * tileH;
+      const halfCW = tileW * 0.5;
+      const stubH = tileH * 0.28;
+      const apronH = tileH * 0.34;
+
+      // Subtle interior floor threshold apron & amber warning ticks showing where the collar opens
+      ctx.fillStyle = '#1d2635';
+      ctx.fillRect(-halfCW * 1.12, wallY + 1, tileW * 1.12, apronH);
+      ctx.save();
+      ctx.beginPath();
+      ctx.rect(-halfCW * 1.12, wallY + apronH - 5, tileW * 1.12, 5);
+      ctx.clip();
+      ctx.strokeStyle = 'rgba(242, 180, 90, 0.38)';
+      ctx.lineWidth = 3.5;
+      for (let sxH = -halfCW * 1.4; sxH < halfCW * 1.4; sxH += 9) {
+        ctx.beginPath();
+        ctx.moveTo(sxH, wallY + apronH + 1);
+        ctx.lineTo(sxH + 7, wallY + apronH - 6);
+        ctx.stroke();
+      }
+      ctx.restore();
+      ctx.strokeStyle = 'rgba(194, 146, 85, 0.32)';
+      ctx.lineWidth = 1.2;
+      ctx.strokeRect(-halfCW * 1.12, wallY + 1, tileW * 1.12, apronH);
+
+      // Compact retracted accordion collar stub protruding just outside the outer wall
+      ctx.fillStyle = '#202938';
+      ctx.fillRect(-halfCW, wallY - stubH, tileW, stubH + 1);
+      // Folded collar bellows ribs
+      ctx.strokeStyle = 'rgba(218, 170, 96, 0.42)';
+      ctx.lineWidth = 1.3;
+      const rib1 = wallY - stubH * 0.34;
+      const rib2 = wallY - stubH * 0.67;
+      ctx.beginPath();
+      ctx.moveTo(-halfCW + 2, rib1); ctx.lineTo(halfCW - 2, rib1);
+      ctx.moveTo(-halfCW + 2, rib2); ctx.lineTo(halfCW - 2, rib2);
+      ctx.stroke();
+      // Brass housing frame + sealed outer cap
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 2.2;
+      ctx.beginPath();
+      ctx.moveTo(-halfCW, wallY + 1);
+      ctx.lineTo(-halfCW, wallY - stubH);
+      ctx.lineTo(halfCW, wallY - stubH);
+      ctx.lineTo(halfCW, wallY + 1);
+      ctx.stroke();
+      // Dark backing bar & standby amber collar lights
+      ctx.fillStyle = '#364256';
+      ctx.fillRect(-halfCW + 1.5, wallY - stubH + 1, tileW - 3, 5);
+      ctx.fillStyle = pal.warn;
+      ctx.globalAlpha = 0.4 + 0.55 * pulse;
+      ctx.fillRect(-halfCW + 5, wallY - stubH + 1.5, 9, 3.5);
+      ctx.fillRect(halfCW - 14, wallY - stubH + 1.5, 9, 3.5);
+      ctx.globalAlpha = 1;
+
+      // Flush twin-leaf sealed bulkhead hatch across the inner wall face
+      ctx.fillStyle = '#2d3749';
+      ctx.fillRect(-halfCW + 2, wallY - 3, tileW - 4, 7);
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 1.4;
+      ctx.strokeRect(-halfCW + 2, wallY - 3, tileW - 4, 7);
+      // Center seam + locking latches
+      ctx.strokeStyle = '#141a24';
+      ctx.lineWidth = 1.5;
+      ctx.beginPath();
+      ctx.moveTo(0, wallY - 3);
+      ctx.lineTo(0, wallY + 4);
+      ctx.stroke();
+      ctx.fillStyle = '#f2b45a';
+      ctx.fillRect(-5, wallY - 0.5, 3, 2);
+      ctx.fillRect(2, wallY - 0.5, 3, 2);
+
+      // Matching brass wall shoulders flanking the doorway
+      ctx.strokeStyle = '#c29255';
+      ctx.lineWidth = 3.0;
+      ctx.beginPath();
+      ctx.moveTo(-halfCW - 8, wallY); ctx.lineTo(-halfCW + 8, wallY);
+      ctx.moveTo(halfCW - 8, wallY); ctx.lineTo(halfCW + 8, wallY);
+      ctx.stroke();
+
+      ctx.restore();
+    }
+
     // 4) Subtle room/hub corner labels (rotated to match the active docking port!)
     const portOrder = ['north', 'east', 'south', 'west'];
     const portNames = { north: 'NORTH DOCK', east: 'EAST DOCK', south: 'SOUTH DOCK', west: 'WEST DOCK' };
