@@ -558,7 +558,8 @@ const RACE_SKINS = {
     { name: 'Cobalt',  body: '#3b82d6', arm: '#2f6cb8', visor: '#102438' },
     { name: 'Emerald', body: '#3ca36e', arm: '#2e8a59', visor: '#102b24' },
     { name: 'Gold',    body: '#e6c84f', arm: '#ccb03a', visor: '#242938' },
-    { name: 'Violet',  body: '#8b5cd6', arm: '#7247ba', visor: '#1a1630' }
+    { name: 'Violet',  body: '#8b5cd6', arm: '#7247ba', visor: '#1a1630' },
+    { name: 'Black',   body: '#2c3038', arm: '#20242b', visor: '#101d28' }
   ],
   android: [
     { name: 'Cyan',     body: '#8b9ab0', head: '#b4c2d4', visor: '#7ee8ff', core: '#e6fbff', trim: '#c98a4a' },
